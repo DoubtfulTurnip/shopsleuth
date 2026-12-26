@@ -121,6 +121,15 @@ class MerchantResearchTests(TestCase):
         self.assertTrue(report["shopping"]["merchant"]["coverage"]["registry_verified"])
         self.assertEqual(report["shopping"]["merchant"]["identity"]["status"],"reported")
         self.assertNotIn(investigate.SCOPE,report["limitations"])
+        lookup.return_value={"source":"NZBN official register","url":"https://www.nzbn.govt.nz/",
+                             "facts":["Official domain match; company in liquidation"],"signals":["registry_domain_match","registry_registration_concern"]}
+        with patch("shopsleuth.nzbn",new=SimpleNamespace(lookup=lookup),create=True), \
+             patch.object(investigate,"site",return_value=[row]), \
+             patch.object(research,"collect",return_value=([],[],[],[],[])):
+            concern=investigate.investigate(HOME,(),settings={"NZBN_API_KEY":"fixture"})
+        self.assertEqual(concern["recommendation"],"Caution")
+        self.assertEqual(concern["decision"]["label"],"Check carefully")
+        self.assertIn("company status", " ".join(concern["shopping"]["warnings"]))
         lookup.reset_mock()
         row["merchant_nzbns"].append("9429046331595")
         with patch("shopsleuth.nzbn",new=SimpleNamespace(lookup=lookup),create=True), \
