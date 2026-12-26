@@ -20,6 +20,7 @@ const healthStatus = document.querySelector("#health-status");
 const refreshHealth = document.querySelector("#refresh-health");
 
 const localProviders = new Set(["searxng", "ollama", "firecrawl", "browserless"]);
+const securityProviders = new Set(["web_risk", "urlscan", "urlscan_private", "checkphish", "phishtank", "urlhaus", "dns_context", "rdap_context", "nzbn"]);
 
 function lockField(control, variable, editable, hint = null, detail = "", source = "unset", credential = null) {
   if (!control) return;
@@ -126,7 +127,10 @@ function show(settings) {
     const card = form.closest("details");
     card.hidden = false;
     const chip = card.querySelector(".provider-state");
-    chip.textContent = !settings.editable ? "Unavailable" : provider.conflict ? "Conflicting env" : provider.active ? "Active" : provider.enabled ? "Not ready" : "Off";
+    const security = securityProviders.has(form.dataset.provider);
+    chip.textContent = !settings.editable ? "Unavailable" : provider.conflict ? "Conflicting env"
+      : provider.active ? (security ? "On" : "Active")
+      : provider.enabled ? (security ? "Needs setup" : "Not ready") : "Off";
     chip.dataset.active = String(provider.active);
     const status = form.querySelector(".provider-status");
     const details = [!settings.editable ? "Storage unavailable" : provider.active ? "Active"
@@ -173,6 +177,12 @@ function show(settings) {
       status.textContent = (provider.active ? "Active." : "Off.") + " " +
         (provider.missing.length ? "Required before enabling: " + provider.missing.join(", ") + "." : "Ready to enable. Configuration complete.") +
         " Credential: " + (provider.credential_configured ? "set" : "not set") + ".";
+    } else if (security) {
+      if (!settings.editable) status.textContent = "Settings are unavailable.";
+      else if (provider.active) status.textContent = "On: configured for checks. Test the saved connection to verify the service is working.";
+      else if (provider.enabled) status.textContent = "Needs setup: check the API key and any required limits before testing.";
+      else if (provider.configured) status.textContent = "Off: ready to use when enabled.";
+      else status.textContent = "Off: add an API key before enabling this provider.";
     } else status.textContent = details.join(" · ");
     form.elements.enabled.checked = provider.enabled;
     form.elements.enabled.dataset.initial = String(provider.enabled);

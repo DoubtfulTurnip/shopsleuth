@@ -134,3 +134,6 @@
 .security-unavailable { margin-top: 1rem; }
 .security-unavailable dt { margin-top: .65rem; }
 .security-unavailable dd { color: var(--muted); margin: .2rem 0 .55rem; }
+
+.security-unavailable > summary { cursor: pointer; font-weight: 650; min-height: 44px; padding-block: .6rem; }
+.admin-provider-list > .provider-group-title + .field-help { margin: 0 0 .2rem; }
