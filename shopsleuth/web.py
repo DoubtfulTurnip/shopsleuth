@@ -20,8 +20,6 @@ from .regions import REGIONS, DEFAULT_REGION
 from .settings import InvalidSettings, RevisionConflict, SettingsUnavailable, app_policy, read_settings, save_settings, worker_settings, evidence_scope
 
 
-ADMIN_AGE = 20 * 60
-
 
 class StoredSession(dict, SessionMixin):
     def __init__(self, sid, data=None, expires=None):
@@ -97,12 +95,11 @@ def create_app(settings=None):
         return bool(session.get("owner") and session.get("admin_group") in app.config["OIDC_ADMIN_GROUPS"])
 
     def has_admin_access():
-        return known_admin() and session.get("admin_until", 0) > int(time.time())
-
-    def refresh_target():
-        if request.path.startswith(("/admin/identity", "/api/admin/identity")):
-            return "identity"
-        return "admin"
+        # Admin is an authorization role, not a second authentication session.
+        # The signed-in session was established with verified provider claims;
+        # explicit account sync re-evaluates them and the deployment group
+        # allowlist is still enforced on every privileged request.
+        return known_admin()
 
 
     identity_http.register(app, database, has_admin_access)
@@ -145,14 +142,6 @@ def create_app(settings=None):
                 if confirmation_required(request.endpoint, request.get_json(silent=True)):
                     if request.headers.get("X-Confirm-Destructive") != "yes":
                         return jsonify(error="Confirm this action before continuing."), 400
-        # Renew expired administrator claims through the existing provider session,
-        # never grant privileges on the basis of an old group alone. API writes
-        # fail closed and must be retried explicitly after refresh.
-        if known_admin() and not has_admin_access():
-            if request.path.startswith("/api/admin/"):
-                return jsonify(error="Administrator access needs refreshing.", refresh_url="/account/refresh?return=" + refresh_target()), 403
-            if request.method == "GET" and request.path.startswith("/admin/"):
-                return redirect("/account/refresh?return=" + refresh_target())
         return None
 
     @app.after_request
@@ -498,7 +487,7 @@ def create_app(settings=None):
         session.pop("admin_group", None)
         session.pop("admin_until", None)
         if admin_group:
-            session.update(admin_group=admin_group, admin_until=int(time.time()) + ADMIN_AGE)
+            session["admin_group"] = admin_group
         session.needs_save = True
         try:
             identity_store.observe(database, owner, claim, bool(admin_group), app.config["SECRET_KEY"],
@@ -555,7 +544,7 @@ def create_app(settings=None):
             if owner != session["owner"]:
                 raise ValueError("Different account")
         except Exception:
-            # A failed refresh does not restore any expired admin privilege.
+            # A failed explicit refresh cannot change the verified role.
             app.logger.warning("OIDC account refresh rejected")
             return "Account refresh could not be completed. Return to your profile and try again.", 400
         if not allowed:

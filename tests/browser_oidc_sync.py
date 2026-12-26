@@ -38,6 +38,9 @@ def exercise(browser, base, database, width):
     page.get_by_role("link",name="Admin settings",exact=True).click()
     expect(page.get_by_role("heading",name="Admin settings",exact=True)).to_be_visible()
     assert context.cookies()[0]["value"] == SID
+    page.goto(base+"/profile")
+    page.get_by_role("link",name="Refresh account from sign-in provider").click()
+    expect(page.get_by_role("status").filter(has_text="Account and group membership refreshed.")).to_be_visible()
     page.goto(base+"/admin/identity")
     expect(page.get_by_role("heading",name="Login button icon")).to_be_visible()
     expect(page.locator("#login-icon-form")).to_be_visible()
