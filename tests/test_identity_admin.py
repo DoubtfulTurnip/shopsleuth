@@ -152,15 +152,15 @@ class IdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Both OIDC_RECOVERY_CLIENT_ID"):
             create_app(self.config | {"OIDC_RECOVERY_CLIENT_SECRET": None})
 
-    def test_expired_admin_can_read_neither_settings_nor_directory(self):
+    def test_legacy_admin_timer_does_not_interrupt_verified_admin(self):
         self.admin()
         sid = self.client.get_cookie("__Host-shopsleuth").value
         with db.connection(self.path) as con:
             data = json.loads(con.execute("SELECT data FROM sessions WHERE id=?", (sid,)).fetchone()[0])
             data["admin_until"] = 0
             con.execute("UPDATE sessions SET data=? WHERE id=?", (json.dumps(data), sid))
-        self.assertEqual(self.client.get(BASE).status_code, 403)
-        self.assertEqual(self.client.get(BASE+"/users").status_code, 403)
+        self.assertEqual(self.client.get(BASE).status_code, 200)
+        self.assertEqual(self.client.get(BASE+"/users").status_code, 200)
 
     def test_runtime_protocol_options_are_staged_even_when_client_is_env_owned(self):
         self.app = create_app(self.config | {"OIDC_CLIENT_ID": "env-client", "OIDC_CLIENT_SECRET": SECRET,
