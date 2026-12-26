@@ -39,9 +39,12 @@ def sightings(host,key):
                       "This is historical website observation, not a safety or reputation verdict. No scan was submitted."]}]
 
 
-def lookup(url,blocked,settings):
+def lookup(url,blocked,settings,reserve_security=None):
     key=provider_setting("URLSCAN_API_KEY",settings)
     if not key or not safe_public_url(url) or not approved_domain(url,blocked):
         return []
     host=urlsplit(normalise(url,blocked)).hostname
+    if reserve_security is not None and not reserve_security("urlscan"):
+        from .db import SecurityAllowance
+        raise SecurityAllowance()
     return sightings(host,key)

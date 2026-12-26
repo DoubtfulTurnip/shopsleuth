@@ -105,7 +105,7 @@ def probe_connection(key):
     _read_entity(FIXTURE, key)
 
 
-def lookup(number, expected_domain, key):
+def lookup(number, expected_domain, key, reserve_security=None):
     """One exact identifier, caller has verified its association to the site.
 
     A copied NZBN alone is NOT evidence of identity. Only output a corporate
@@ -116,6 +116,9 @@ def lookup(number, expected_domain, key):
     expected = _domain(expected_domain)
     if not expected or not valid_number(number):
         return None
+    if reserve_security is not None and not reserve_security("nzbn"):
+        from .db import SecurityAllowance
+        raise SecurityAllowance()
     data = _read_entity(number, key)
     if data.get("entityTypeCode") not in COMPANY_TYPES:
         return {"source": LABEL, "url": REGISTER,

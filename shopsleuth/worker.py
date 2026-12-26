@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from .config import Config
 from .policy import release
-from .db import claim, finish, initialise, reserve_render, reserve_active_scan, worker_checkin, record_fetch
+from .db import claim, finish, initialise, reserve_render, worker_checkin, record_fetch, ScanAllowance
 from .investigate import investigate
 from .settings import worker_settings, evidence_scope, FEED_PROVIDERS, KEYS
 from .redaction import redact_credentials
@@ -50,7 +50,11 @@ def run():
                     record_fetch(path, tier, outcome)
                 except sqlite3.Error:
                     logging.warning("Fetch diagnostics unavailable")
-            options = {"settings": settings, "record_fetch": tally, "region": job["region"]}
+            from .settings import reserve_security, reserve_scan
+            def security_reservation(name):
+                return reserve_security(path,Config.SHOPSLEUTH_SETTINGS_KEY,name)
+            options = {"settings": settings, "record_fetch": tally, "region": job["region"],
+                       "reserve_security":security_reservation}
             if job["product_hint"]:
                 hint = product_details.decode(Config.SECRET_KEY, job["product_hint"])
                 if hint is not None:
@@ -78,14 +82,16 @@ def run():
             if any(settings.get(KEYS[name]) for name in FEED_PROVIDERS):
                 from .threat_feeds import lookup
                 options["feed_lookup"] = lambda name, target: lookup(
-                    path, Config.SHOPSLEUTH_SETTINGS_KEY, name, settings[KEYS[name]], target)
+                    path, Config.SHOPSLEUTH_SETTINGS_KEY, name, settings[KEYS[name]], target, reserve_security=security_reservation)
             consent=json.loads(job["active_scans"])
             if consent:
                 from .active_scans import run_scan
                 def scan_lookup(name,target):
                     limit=settings.get("active_scan_limits",{}).get(name)
-                    if not limit or not settings.get(KEYS[name]) or not reserve_active_scan(path,name,limit):
-                        raise ValueError("Scan allowance unavailable")
+                    if not limit or not settings.get(KEYS[name]):
+                        raise ValueError("Scan not configured")
+                    if not reserve_scan(path,Config.SHOPSLEUTH_SETTINGS_KEY,name,limit,settings.get("scan_monthly_limits",{}).get(name,0)):
+                        raise ScanAllowance()
                     return run_scan(name,settings[KEYS[name]],target)
                 options.update(active_scans=consent,scan_lookup=scan_lookup)
             if settings.get("fetch_tools"):

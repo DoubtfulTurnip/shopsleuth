@@ -53,32 +53,50 @@
     </section>
     {% for section_id, section_title, providers in [
       ('search-tools', 'Search & AI', [('searxng', 'Local search (SearXNG)'), ('brave', 'Brave Search'), ('openrouter', 'OpenRouter'), ('openai', 'OpenAI (direct)'), ('groq', 'Groq (direct)'), ('ollama', 'Ollama (local)')]),
-      ('security-reputation', 'Security & reputation', [('web_risk', 'Google Web Risk'), ('urlscan', 'urlscan.io (public history)'), ('urlscan_private', 'urlscan.io (private active scan)'), ('checkphish', 'CheckPhish (active scan)'), ('phishtank', 'PhishTank (local phishing feed)'), ('urlhaus', 'URLhaus (local malware feed)'), ('dns_context', 'Public DNS context'), ('rdap_context', 'Domain registration (RDAP)'), ('nzbn', 'NZBN official business register')])
+      ('security-reputation', 'Security & reputation', [('web_risk', 'Google Web Risk'), ('urlscan', 'urlscan.io (past reports)'), ('urlscan_private', 'urlscan.io (new scan)'), ('checkphish', 'CheckPhish (new scan)'), ('phishtank', 'PhishTank (phishing link list)'), ('urlhaus', 'URLhaus (malware link list)'), ('dns_context', 'Google Public DNS (domain details)'), ('rdap_context', 'Domain registration (RDAP)'), ('nzbn', 'NZBN official business register')])
     ] %}
     <section class="admin-section" aria-labelledby="{{ section_id }}" data-admin-section="{{ section_id }}">
     <h2 id="{{ section_id }}" tabindex="-1">{{ section_title }}</h2>
     {% if section_id == 'security-reputation' %}
-    <p>Choose which services check for known risks or provide website information. Open a provider to configure or test it. A source with no known match is not proof that a shop is safe.</p>
-    <p class="field-help">PhishTank and URLhaus download public lists and compare links locally; no shopper's link is submitted. The urlscan history card only checks public host history. Active scanners are separate opt-in checks. Google Web Risk checks the eligible public URL with Google.</p>
+    <p>Choose checks based on your provider plan. An API key does not tell ShopSleuth whether your account is free or paid. Set any available usage cap to fit your plan. These caps are not billing guarantees. A clean result is not proof of safety.</p>
     {% endif %}
     <div class="provider-grid admin-provider-list">
     {% for name, title in providers %}
     {% if name in ('searxng', 'openrouter', 'web_risk', 'urlscan_private', 'phishtank', 'dns_context', 'nzbn') %}
     <h3 class="provider-group-title">
-      {{ {'searxng': 'Search providers', 'openrouter': 'AI providers', 'web_risk': 'Website reputation checks', 'urlscan_private': 'Opt-in active scans', 'phishtank': 'Local threat feeds', 'dns_context': 'Domain information', 'nzbn': 'Business register'}[name] }}
+      {{ {'searxng': 'Search providers', 'openrouter': 'AI providers', 'web_risk': 'Look up known threats and past reports', 'urlscan_private': 'Request a new website scan', 'phishtank': 'Check downloaded lists of unsafe links', 'dns_context': 'Check website domain details', 'nzbn': 'Check business registration'}[name] }}
     </h3>
+    {% if name == 'web_risk' %}<p class="field-help">Send a public link or its website address to look up existing information; this does not start a scan.</p>
+    {% elif name == 'urlscan_private' %}<p class="field-help">The scanner visits an eligible public product link only if the shopper chooses it for that check. The provider may retain the link and scan data.</p>
+    {% elif name == 'phishtank' %}<p class="field-help">ShopSleuth downloads lists of known unsafe links and checks them on its own server. Shopper links are not sent to the list providers.</p>
+    {% elif name == 'dns_context' %}<p class="field-help">Send only the website domain, not the full product link.</p>
+    {% elif name == 'nzbn' %}<p class="field-help">Look up the merchant in the New Zealand Business Number register when its public NZBN is known.</p>
+    {% endif %}
     {% endif %}
     <details class="report provider-card" hidden>
-      <summary><span>{{ title }}</span><span class="provider-state" aria-label="Provider status"></span></summary>
+      <summary><span>{{ title }}</span><span class="provider-state" aria-label="Provider status"></span>
+      {% if section_id == 'security-reputation' %}
+      <span class="provider-plan">{{ {
+        'web_risk': 'Free allowance / usage billing',
+        'urlscan': 'Free or paid account',
+        'urlscan_private': 'Free or paid account',
+        'checkphish': 'Free or paid account',
+        'phishtank': 'Free service / application key',
+        'urlhaus': 'Free community use / commercial plans',
+        'dns_context': 'Free lookup / no account',
+        'rdap_context': 'Public lookup / no account',
+        'nzbn': 'Free service / approved subscription'
+      }[name] }}</span>
+      {% endif %}</summary>
       <form method="post" action="{{ url_for('admin_settings') }}" autocomplete="off" class="integration-settings" data-provider="{{ name }}" hidden>
       <p class="provider-status"></p>
       <label><input name="enabled" type="checkbox"> Enable this provider</label>
       {% if name == 'searxng' %}
       <p>Uses the fixed deployment endpoint. Local search takes priority over Brave Search when active.</p>
       {% elif name == 'dns_context' %}
-      <p>Free Google Public DNS metadata. Sends only the public domain, never the product URL, query or notes. DNS alone cannot verify a retailer.</p>
+      <p>Look up how the website domain is set up using <a href="https://developers.google.com/speed/public-dns/faq" target="_blank" rel="noopener noreferrer">Google Public DNS</a>. Sends only the public domain, not the product link, query or notes.</p>
       {% elif name == 'rdap_context' %}
-      <p>Free registry registration date lookup for .com, .net and .org. Sends only the public domain; no registrant contact data is retained. Age is not a verdict.</p>
+      <p>Look up when a .com, .net or .org domain was registered using the public <a href="https://www.icann.org/en/contracted-parties/registry-operators/registration-data-access-protocol/information-for-rdap-users-31-08-2018-en" target="_blank" rel="noopener noreferrer">registration lookup protocol</a>. Sends only the public domain; no registrant contact details are kept. Domain age does not prove a shop is reliable.</p>
       {% elif name == 'ollama' %}
       <label>Installed model <input name="model" type="text" maxlength="128" placeholder="model:tag"></label>
       <button type="button" class="secondary" data-direct-models>Refresh model list</button>
@@ -92,18 +110,31 @@
         <input name="secret" type="password" minlength="8" {% if name in ('phishtank', 'urlhaus') %}maxlength="256" pattern="[A-Za-z0-9_\-]{8,256}"{% else %}maxlength="512" pattern="[!-~]{8,512}"{% endif %} autocomplete="new-password" spellcheck="false">
       </label>
       <p>Leave blank to keep the existing credential. It is never displayed.</p>
-      {% if name == 'urlscan' %}<p>Looks up recent public sightings for the shop hostname only. Does not submit URLs for scanning or determine whether a shop is safe. Check <a href="https://urlscan.io/docs/search/" target="_blank" rel="noopener noreferrer">the provider’s documentation</a> and plan quota before enabling.</p>
-      {% elif name == 'nzbn' %}<p>Optional official NZ business register. Requires a <a href="https://portal.api.business.govt.nz/api/nzbn" target="_blank" rel="noopener noreferrer">free, approved production subscription key</a>. Looks up only a uniquely identified public NZBN and corroborates the shop's domain against the register where available. Registration does not establish trustworthiness. No personal contact information is retained.</p>
-      {% elif name == 'urlscan_private' %}<p>Submits the shopper's exact public listing only when they explicitly choose it. Requires an account with private scan allowance; never submits publicly. Check provider terms and quota.</p>
-      {% elif name == 'checkphish' %}<p>Submits the shopper's exact public listing only when they explicitly choose it. The remote provider visits the page and may retain scan data. Review terms and quota before enabling. Testing submits example.com and uses one scan.</p>
-      {% elif name == 'web_risk' %}<p>Checks eligible public URLs against Google's known-threat lists. Does not verify a retailer's reputation. Check provider quota and pricing before enabling.</p>
-      {% elif name == 'phishtank' %}<p>Download and locally index verified online phishing links at most hourly. Uses the shared application key; no personal key or shopper URL is used. <a href="https://phishtank.org/developer_info.php" target="_blank" rel="noopener noreferrer">Get an application key</a> and review <a href="https://phishtank.org/terms.php" target="_blank" rel="noopener noreferrer">terms</a>.</p>
-      {% elif name == 'urlhaus' %}<p>Download the recent community malware list and locally index active links at most hourly. Use a shared abuse.ch Auth-Key. The free community API is subject to fair use; commercial use may require a subscription. <a href="https://urlhaus.abuse.ch/api/" target="_blank" rel="noopener noreferrer">API documentation and key</a>.</p>{% endif %}
+      {% if name == 'urlscan' %}<p>Searches existing public reports for the shop hostname. Sends only the hostname, not the full product link. It does not request or publish a new scan. <a href="https://urlscan.io/docs/search/" target="_blank" rel="noopener noreferrer">Provider documentation</a>. Check the <a href="https://docs.urlscan.io/pages/api-rate-limits" target="_blank" rel="noopener noreferrer">account search limits</a> for your <a href="https://urlscan.io/pricing/" target="_blank" rel="noopener noreferrer">plan</a>.</p>
+      {% elif name == 'nzbn' %}<p>Looks up a uniquely identified public NZBN and checks whether the register confirms the shop domain. Sends the NZBN, not the shopper link or notes. Registration alone does not prove trustworthiness. Requires a <a href="https://portal.api.business.govt.nz/api/nzbn" target="_blank" rel="noopener noreferrer">free, approved production subscription key</a>.</p>
+      {% elif name == 'urlscan_private' %}<p>Requests a new scan of the shopper’s eligible public product link only when they choose it. ShopSleuth requests private visibility (not public or unlisted). The provider still receives the URL and may retain the scan; private visibility is not a confidentiality guarantee and is unrelated to ShopSleuth report sharing. Your account must include private scans. Testing checks that allowance without scanning a website. <a href="https://docs.urlscan.io/pages/api-rate-limits" target="_blank" rel="noopener noreferrer">Account limits</a> and <a href="https://urlscan.io/pricing/" target="_blank" rel="noopener noreferrer">plans</a>.</p>
+      {% elif name == 'checkphish' %}<p>Requests a new scan of an eligible public product link only when the shopper chooses it. CheckPhish receives the URL and may retain the scan. Testing scans example.com and uses one scan from your allowance. Check the <a href="https://bolster.ai/kbarticles/scan-apis-for-checkphish-users" target="_blank" rel="noopener noreferrer">API plan and scan limits</a>.</p>
+      {% elif name == 'web_risk' %}<p>Sends an eligible public URL to Google to check for known phishing or malware threats. It does not request a new scan or verify the retailer’s reputation. See <a href="https://cloud.google.com/web-risk/pricing" target="_blank" rel="noopener noreferrer">Google Web Risk pricing</a> for the free allowance and usage-based charges.</p>
+      {% elif name == 'phishtank' %}<p>Downloads a list of verified phishing links at most once an hour. ShopSleuth checks shopper links against its stored list without sending links to PhishTank. Uses the administrator’s application key, not a member’s personal key. <a href="https://phishtank.org/developer_info.php" target="_blank" rel="noopener noreferrer">Get an application key</a> and review <a href="https://phishtank.org/terms.php" target="_blank" rel="noopener noreferrer">terms</a>.</p>
+      {% elif name == 'urlhaus' %}<p>Downloads a list of recent malware links at most once an hour. Links are checked on ShopSleuth’s server, not sent to URLhaus. Requires the administrator’s abuse.ch Auth-Key. Free community use is subject to fair-use terms; commercial use may require a subscription. <a href="https://urlhaus.abuse.ch/api/" target="_blank" rel="noopener noreferrer">API documentation and key</a>.</p>{% endif %}
 
+      {% endif %}
+      {% if name in ('web_risk','urlscan','nzbn','phishtank','urlhaus') %}
+      <label>{{ 'Monthly' if name == 'web_risk' else 'Daily' }} {{ 'feed downloads' if name in ('phishtank','urlhaus') else 'lookup requests' }} cap
+      <input name="request_limit" type="number" min="0" max="{{ {'web_risk':1000000,'urlscan':10000,'nzbn':10000,'phishtank':288,'urlhaus':288}[name] }}" step="1"></label>
+      <p class="field-help" data-security-usage role="status">Usage not loaded.</p>
+      <p>Set zero to stop new requests. Includes attempts and tests using all accounts. {{ 'Fresh local list comparisons do not consume a download.' if name in ('phishtank','urlhaus') else 'Each actual lookup request reserves one slot.' }}</p>
+      {% endif %}
+      {% if name in ('web_risk','urlscan','urlscan_private','checkphish','phishtank','urlhaus','nzbn') %}
+      <p class="field-help">Set a cap within your provider's allowance, leaving room for other apps using the same account. ShopSleuth cannot measure your other usage or guarantee your provider bill.</p>
+      {% elif name in ('dns_context','rdap_context') %}
+      <p class="field-help">Public service, no provider account needed. Public-service limits still apply.</p>
       {% endif %}
       {% if name in ('checkphish','urlscan_private') %}
       <label>Maximum daily submissions (all accounts) <input name="daily_limit" type="number" min="1" max="25" step="1"></label>
-      <p>ShopSleuth-wide UTC daily cap, including personal keys and active connection tests. New active scans for this provider are spaced at least 30 seconds apart. The provider may impose a lower limit or charges.</p>
+      <label>Maximum monthly submissions (all accounts) <input name="scan_monthly_limit" type="number" min="0" max="775" step="1"></label>
+      <p class="field-help" data-security-usage role="status">Usage not loaded.</p>
+      <p>Choose caps within your plan allowance. New scan attempts count, including CheckPhish example tests and personal keys. Checking urlscan's allowance or scan results does not start a scan. Set the monthly cap to zero to stop submissions; scans are spaced at least 30 seconds apart.</p>
       {% endif %}
       {% if name == 'openrouter' %}
       <label>Filter models <input data-openrouter-filter type="search" maxlength="128" placeholder="Filter the model catalog" autocomplete="off"></label>
@@ -154,15 +185,15 @@
     {% endfor %}
     </div>
     {% if section_id == 'security-reputation' %}
-    <section class="report security-unavailable" aria-labelledby="other-security-sources">
-      <h3 id="other-security-sources">Other reviewed services — not connected</h3>
-      <p>These services are not silently enabled or used by ShopSleuth.</p>
+    <details class="report security-unavailable">
+      <summary id="other-security-sources">Other services considered (not connected)</summary>
+      <p>ShopSleuth does not use these services.</p>
       <dl>
 
         <dt><strong>VirusTotal</strong></dt><dd>Lookup and submission services may share indicators with its community, and public API terms restrict commercial use. Not automatically used.</dd>
         <dt><strong>AbuseIPDB, IPinfo, GreyNoise, Censys, BinaryEdge and related network intelligence</strong></dt><dd>IP or hosting reputation is not a reliable merchant or product rating. Not scored as shop legitimacy.</dd>
       </dl>
-    </section>
+    </details>
     {% endif %}
     </section>
     {% endfor %}
