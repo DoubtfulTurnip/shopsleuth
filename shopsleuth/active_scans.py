@@ -45,7 +45,14 @@ def private_quota(key):
                 type(limit.get("remaining")) is not int or not 0 < limit["remaining"] <= limit["limit"] or
                 type(limit.get("used")) is not int or not 0 <= limit["used"] < limit["limit"]):
             raise ValueError("Private scan allowance unavailable")
-    return True
+    result = {"scan_limit": limits["day"]["limit"], "scan_remaining": limits["day"]["remaining"]}
+    # The provider may also expose its separate search quota in this response.
+    search = data.get("limits", {}).get("search", {})
+    day = search.get("day", {}) if isinstance(search, dict) else {}
+    maximum, remaining = day.get("limit"), day.get("remaining")
+    if type(maximum) is int and type(remaining) is int and 0 <= remaining <= maximum <= 100000000:
+        result.update(search_limit=maximum, search_remaining=remaining)
+    return result
 
 def evidence(name, concern):
     if concern is None:

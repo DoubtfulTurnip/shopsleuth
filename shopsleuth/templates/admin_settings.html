@@ -58,7 +58,7 @@
     <section class="admin-section" aria-labelledby="{{ section_id }}" data-admin-section="{{ section_id }}">
     <h2 id="{{ section_id }}" tabindex="-1">{{ section_title }}</h2>
     {% if section_id == 'security-reputation' %}
-    <p>Enter one API key per service and set caps to fit your account. Caps include failed attempts and tests, but cannot limit other apps or guarantee your bill. Links resolving to private or protected addresses are not submitted for scans.</p>
+    <p>Enter one API key per service and set caps to fit your account. Caps count all keys used here, including failed attempts and tests. They cannot limit other apps or guarantee your bill. Links resolving to private or protected addresses are not submitted for scans.</p>
     {% endif %}
     <div class="provider-grid admin-provider-list">
     {% for name, title in providers %}

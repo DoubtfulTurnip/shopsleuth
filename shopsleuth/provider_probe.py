@@ -27,7 +27,7 @@ def _test_urlscan(operation):
     # Never relay provider error text or credentials. The request is a fixed
     # fixture or a credential-only quota lookup, not a shopper URL or scan.
     try:
-        operation()
+        return operation()
     except ProviderHTTPError as exc:
         if exc.status == 400:
             raise ProbeConfiguration("urlscan.io rejected the test request. The saved key may have the wrong format. Check that you copied the API key (not a password) from urlscan.io Settings & API, then save it again.") from None
@@ -116,8 +116,10 @@ def probe(path, storage_key, name):
                 messages.append("Previous scans: connected to urlscan.io's scan database.")
         if scan:
             try:
-                _test_urlscan(lambda: private_quota(key))
-                messages.append("New scans: account allowance is available.")
+                quota = _test_urlscan(lambda: private_quota(key))
+                messages.append(f"New scans: {quota['scan_remaining']} of {quota['scan_limit']} account scans remaining today (UTC).")
+                if "search_limit" in quota:
+                    messages.append(f"Account searches: {quota['search_remaining']} of {quota['search_limit']} remaining today (UTC).")
             except (ProbeConfiguration, ProbeUnavailable):
                 raise
             except (KeyError, TypeError, ValueError):
