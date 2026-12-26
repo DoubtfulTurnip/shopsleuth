@@ -447,6 +447,9 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     merchant_details["coverage"]["independent_sources"]=shopping["website"]["sources"]
     merchant_details["coverage"]["registry_verified"]=any("registry_domain_match" in row.get("signals",[]) for row in evidence)
     shopping["coverage"]["registry_identity_verified"]=merchant_details["coverage"]["registry_verified"]
+    registration_concern=any("registry_registration_concern" in row.get("signals",[]) for row in evidence)
+    if registration_concern:
+        shopping["warnings"].append("The official register reports a company status other than Registered. Review the exact register record and buyer protection before paying.")
     recall_signals={signal for row in evidence for signal in row.get("signals",[]) if "recall" in signal}
     shopping["coverage"]["recall_check"]=bool(recall_signals.intersection({"recall_lookup_completed","verified_product_recall","possible_product_recall"}))
     if recall_signals.intersection({"verified_product_recall","possible_product_recall"}):
@@ -476,12 +479,12 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     else:
         summary = "No evidence was collected. This does not establish that the retailer is safe or unsafe."
     decision_ids=[row["id"] for row in evidence if any(flag in row.get("signals",[]) for flag in
-        ("verified_threat","active_scan_concern","recent_domain","redirected_host","unencrypted_page","merchant_identity_conflict","verified_product_recall","possible_product_recall"))]
+        ("verified_threat","active_scan_concern","recent_domain","redirected_host","unencrypted_page","merchant_identity_conflict","verified_product_recall","possible_product_recall","registry_registration_concern"))]
     conflict=merchant_details["identity"]["status"]=="conflicting"
     if matched:
         decision={"label":"Avoid this link","confidence":"High","detail":"A configured safety source reported this exact link."}
-    elif concern or conflict or decision_ids or (shopping["website"]["score"] is not None and shopping["website"]["score"]<75):
-        decision={"label":"Check carefully","confidence":"Moderate" if concern or conflict else "Low",
+    elif concern or conflict or registration_concern or decision_ids or (shopping["website"]["score"] is not None and shopping["website"]["score"]<75):
+        decision={"label":"Check carefully","confidence":"Moderate" if concern or conflict or registration_concern else "Low",
                   "detail":"There are concerns or conflicting signals. Check the actual seller and buyer protection before paying."}
     elif merchant_details["identity"]["status"]=="reported" or shopping["website"]["sources"] or shopping["product"]["sources"]:
         decision={"label":"Some useful evidence","confidence":"Moderate" if shopping["website"]["confidence"]=="Moderate" else "Low",
@@ -494,7 +497,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         decision_ids.extend(row["id"] for row in evidence if "registry_domain_match" in row.get("signals",[]))
     decision["evidence_ids"]=list(dict.fromkeys(decision_ids+merchant_details["identity"]["evidence_ids"]+merchant_details["policies"]["evidence_ids"]+review_ids))
     return {
-        "recommendation": "Avoid" if matched else "Caution" if concern or recall_signals.intersection({"verified_product_recall","possible_product_recall"}) else "Insufficient information",
+        "recommendation": "Avoid" if matched else "Caution" if concern or registration_concern or recall_signals.intersection({"verified_product_recall","possible_product_recall"}) else "Insufficient information",
         "confidence": "High" if matched else shopping["website"]["confidence"],
         "summary": summary,
         "decision":decision,"ai_explanation": commentary, "ai_status":ai_status,"research_plan_status":"available" if ai_focus else ("unavailable" if plan_attempted else "not_configured"), "shopping": shopping,
