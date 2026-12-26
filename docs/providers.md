@@ -47,7 +47,7 @@ Firecrawl API + browser -> public websites only
    ```
 
    Set the isolation flag only after successful verification; remove it if the isolation boundary changes. If you prefer deployment-owned configuration, replace an allowed-URLs variable with the corresponding fixed URL variable; the field becomes read-only. Leave the fixed URL variable absent for WebUI selection.
-5. Redeploy ShopSleuth using the same settings in both services. In Admin → Retailer fetch tools, choose the listed isolated service, save it, and test its connection. Enter its matching API credential only if the renderer needs one. Enable it explicitly, then run a public-product check and verify fetch diagnostics.
+5. Redeploy ShopSleuth using the same settings in both services. In Admin → Page fetching, choose the listed isolated service, save it, and test its connection. Enter its matching API credential only if the renderer needs one. Enable it explicitly, then run a public-product check and check Troubleshooting.
 6. Monitor container health and restart counts as well as connection tests. A successful readiness response is not proof of sustained availability or successful page fetching. Investigate a restarting service rather than increasing provider retries.
 
 An environment that has no isolated renderer can use direct fetching and optional cloud providers without deploying any local rendering service. The supplied ShopSleuth Compose files start the app, not a preconfigured self-hosted renderer/firewall stack; the exact host firewall and renderer network configuration depends on your container runtime and network.

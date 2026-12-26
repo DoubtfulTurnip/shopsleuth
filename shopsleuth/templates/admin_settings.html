@@ -29,7 +29,7 @@
   <main class="shell workspace admin-workspace" id="main">
     <section class="admin-intro" aria-labelledby="admin-title">
       <h1 id="admin-title">Admin settings</h1>
-      <p>Choose a settings section to manage ShopSleuth. Enabling an external provider may incur charges.</p>
+      <p>External services may charge for use.</p>
     </section>
     <div class="admin-layout">
       {% set admin_page_key = 'settings' %}
@@ -38,7 +38,7 @@
     <p id="settings-status" role="status" aria-live="polite">Loading settings.</p>
     <section class="admin-section" aria-labelledby="appearance-title" data-admin-section="appearance-title">
       <h2 id="appearance-title" tabindex="-1">Appearance</h2>
-      <p><a class="button secondary" href="/admin/identity">Manage login button icon and sign-in</a> <a class="button secondary" href="/account/refresh?return=admin">Refresh administrator access</a></p>
+      <p><a class="button secondary" href="/admin/identity">Manage login button icon and sign-in</a></p>
       <form id="appearance-form" class="report integration-settings appearance-form" autocomplete="off" hidden>
         <label for="login-button-text">Login button text</label>
         <input id="login-button-text" name="login_button_text" maxlength="48" type="text" required aria-describedby="login-label-source">
@@ -52,7 +52,7 @@
       </form>
     </section>
     {% for section_id, section_title, providers in [
-      ('search-tools', 'Search and analysis', [('searxng', 'Local search (SearXNG)'), ('brave', 'Brave Search'), ('openrouter', 'OpenRouter'), ('openai', 'OpenAI (direct)'), ('groq', 'Groq (direct)'), ('ollama', 'Ollama (local)')]),
+      ('search-tools', 'Search & AI', [('searxng', 'Local search (SearXNG)'), ('brave', 'Brave Search'), ('openrouter', 'OpenRouter'), ('openai', 'OpenAI (direct)'), ('groq', 'Groq (direct)'), ('ollama', 'Ollama (local)')]),
       ('security-reputation', 'Security & reputation', [('web_risk', 'Google Web Risk'), ('urlscan', 'urlscan.io (public history)'), ('urlscan_private', 'urlscan.io (private active scan)'), ('checkphish', 'CheckPhish (active scan)'), ('phishtank', 'PhishTank (local phishing feed)'), ('urlhaus', 'URLhaus (local malware feed)'), ('dns_context', 'Public DNS context'), ('rdap_context', 'Domain registration (RDAP)'), ('nzbn', 'NZBN official business register')])
     ] %}
     <section class="admin-section" aria-labelledby="{{ section_id }}" data-admin-section="{{ section_id }}">
@@ -167,8 +167,8 @@
     </section>
     {% endfor %}
     <section class="admin-section" aria-labelledby="retailer-tools" data-admin-section="retailer-tools">
-    <h2 id="retailer-tools" tabindex="-1">Retailer fetch tools</h2>
-    <p>Direct fetch always runs first. These optional tools render public product pages that loaded successfully but did not include product details. ShopSleuth does not retry blocked or rate-limited pages through a rendering service. Reorder optional rendering tiers below. Deployment-owned priorities stay locked.</p>
+    <h2 id="retailer-tools" tabindex="-1">Page fetching</h2>
+    <p>ShopSleuth checks the page directly first, then uses enabled rendering tools if the page loads but product details are missing. Blocked or rate-limited pages are not retried through renderers. Choose the order below; server-set priorities cannot be changed here.</p>
     <form id="tier-order" class="report integration-settings" hidden>
       <h3>Fetch tier order</h3>
       <ol id="tier-list"></ol>
@@ -240,18 +240,18 @@
     <p id="all-fetch-status" role="status" aria-live="polite"></p>
     </section></section>
     <section class="admin-section" aria-labelledby="fetch-health" data-admin-section="fetch-health">
-      <h2 id="fetch-health" tabindex="-1">Fetch diagnostics</h2>
+      <h2 id="fetch-health" tabindex="-1">Troubleshooting</h2>
       <section class="report">
-      <h3>Renderer outcomes (last seven days)</h3>
-      <p>Aggregate outcomes from live fetch attempts; no submitted URLs or user data are recorded here.</p>
+      <h3>What has happened recently</h3>
+      <p>Live retailer outcomes, AI explanations and saved-connection tests are shown separately. Counts include all users, not unique searches. No links, credentials or individual activity are shown.</p>
       <button id="refresh-fetch" class="secondary" type="button">Refresh</button>
       <p id="fetch-status" role="status"></p>
-      <dl id="fetch-metrics" class="health-details"></dl>
+      <div id="fetch-metrics" class="provider-grid"></div>
       </section>
     </section>
     <section class="admin-section deployment-note" aria-labelledby="deployment-title" data-admin-section="deployment-title">
-    <h2 id="deployment-title" tabindex="-1">Deployment controls</h2>
-    <p id="deployment-controls">Only app limits can change here. Manage Authentik, network rules, storage, encryption keys, restarts and releases outside ShopSleuth.</p>
+    <h2 id="deployment-title" tabindex="-1">App health &amp; limits</h2>
+    <p id="deployment-controls">Check web and worker health or adjust app limits. Manage server settings, restarts and releases outside ShopSleuth.</p>
     <div class="provider-grid">
       <section class="report" aria-labelledby="health-title">
         <div class="health-heading">
@@ -288,7 +288,6 @@
         <p id="app-settings-status" role="status" aria-live="polite"></p>
       </form>
     </div>
-    <p>Administrator access follows your verified group membership for the normal sign-in session. Refresh your account to check for group changes.</p>
     </section>
       </div>
     </div>

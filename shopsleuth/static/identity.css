@@ -45,3 +45,9 @@
 .identity-users summary { cursor: pointer; min-height: 36px; }
 #login-appearance, #groups-title { scroll-margin-top: 6rem; }
 @media (max-width: 36rem) { .identity-copy-row { flex-direction: column; }.identity-copy-row input { flex: initial; } .identity-copy-row button { align-self: start; } }
+
+.identity-step { display: flex; align-items: center; gap: .6rem; margin-block: 1.25rem .65rem; font-size: 1rem; }
+.identity-step span { display: inline-grid; flex: 0 0 1.8rem; width: 1.8rem; height: 1.8rem; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink); }
+.identity-step + .field-help { margin-bottom: .85rem; }
+.identity-advanced summary:focus-visible { outline: 2px solid var(--action); outline-offset: 3px; border-radius: var(--control); }
+.identity-users li { overflow-wrap: anywhere; }

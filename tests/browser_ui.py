@@ -182,12 +182,17 @@ def exercise(browser, base, width, height, output, database):
     action = page.get_by_role("button", name="Check this link")
     expect(field).to_be_visible()
     expect(action).to_be_visible()
+    account = page.locator("#account-menu")
+    account.locator("summary").click()
     feedback = page.get_by_role("link", name="Feedback", exact=True)
     expect(feedback).to_be_visible()
     assert feedback.bounding_box()["height"] >= 44
     assert feedback.bounding_box()["width"] >= 44
     expect(feedback).to_have_attribute("href", "/feedback")
-    assert feedback.bounding_box()["y"] + feedback.bounding_box()["height"] <= field.bounding_box()["y"]
+    assert page.get_by_role("link",name="History",exact=True).is_visible()
+    page.keyboard.press("Escape")
+    expect(account.locator("summary")).to_be_focused()
+    expect(feedback).to_be_hidden()
     if output:
         page.screenshot(path=str(output / f"home-{width}.png"), full_page=True, animations="disabled")
     field_rect, action_rect = field.bounding_box(), action.bounding_box()
@@ -212,25 +217,35 @@ def exercise(browser, base, width, height, output, database):
     action.click()
     expect(page.get_by_role("status")).to_contain_text("Queued")
     expect(page.get_by_role("status")).to_contain_text("shop.example.com")
-    expect(action).to_be_disabled()
-    expect(field).not_to_be_editable()
+    expect(action).to_be_hidden()
+    expect(field).to_be_hidden()
+    assert page.locator("#investigate button[type=submit]").is_disabled()
+    assert page.locator("#url").evaluate("el => el.readOnly")
     if output:
         page.screenshot(path=str(output / f"progress-{width}.png"))
     expect(page.get_by_role("status")).to_contain_text("Checking sources")
     expect(page.get_by_role("status")).to_contain_text("Report ready")
     expect(page.get_by_role("link", name="View report")).to_have_attribute("href", "#headline")
     expect(page.get_by_role("heading",name="Check before you buy")).to_be_visible()
+    if output:
+        page.screenshot(path=str(output / f"report-ready-{width}.png"), full_page=True, animations="disabled")
     expect(page.get_by_role("heading",name="Shop reputation")).to_be_visible()
     expect(page.get_by_text("80/100",exact=True)).to_be_visible()
     expect(page.get_by_text("Not rated",exact=True)).to_be_visible()
     expect(page.get_by_role("heading",name="Price comparison")).to_be_visible()
+    expect(page.get_by_role("heading", name="Lowest matching local price we found")).to_be_visible()
+    expect(page.get_by_role("link", name="View listing at alternative.example")).to_be_visible()
+    assert page.locator(".shopping-next").bounding_box()["y"] < page.locator(".best-alternative").bounding_box()["y"] < page.locator(".shopping-cards").bounding_box()["y"]
+    expect(page.get_by_text("Compare all alternative listings", exact=True)).to_be_visible()
+    expect(page.locator(".report-disclosure").filter(has_text="Compare all alternative listings")).not_to_have_attribute("open","")
+    page.get_by_text("Compare all alternative listings",exact=True).click()
     expect(page.get_by_text("Matching product · NZD 49.99")).to_be_visible()
     expect(page.get_by_text("Listed item price lower by NZD 20.00 (not including shipping)")).to_be_visible()
     expect(page.get_by_text("Matching product · USD 29.99")).to_be_visible()
     expect(page.get_by_role("heading",name="In New Zealand")).to_be_visible()
     expect(page.get_by_role("heading",name="Other countries")).to_be_visible()
     expect(page.get_by_role("heading",name="Seller country not confirmed")).to_be_visible()
-    expect(page.get_by_role("link",name="alternative.example")).to_have_attribute("href","https://alternative.example/desk-lamp")
+    expect(page.get_by_role("link",name="alternative.example",exact=True)).to_have_attribute("href","https://alternative.example/desk-lamp")
     expect(page.get_by_text("Possible similar or shared-model product",exact=True)).to_be_visible()
     expect(page.get_by_role("button",name="Check again with fresh sources")).to_be_visible()
     if output and width == 1440:
@@ -242,8 +257,13 @@ def exercise(browser, base, width, height, output, database):
     assert page.locator("#report").bounding_box()["y"] < page.locator(".community-stats").bounding_box()["y"]
     page.get_by_role("link", name="View report").click()
     expect(page.locator("#headline")).to_be_focused()
+    expect(action).to_be_hidden()
+    expect(page.get_by_role("button",name="Check another link")).to_be_visible()
+    page.get_by_role("button",name="Check another link").click()
+    expect(field).to_have_value(URL)
+    expect(region).to_have_value("NZ")
     expect(action).to_be_enabled()
-    assert posted == [{"url": URL, "region":"NZ"}]
+    assert posted == [{"url": URL, "region":"NZ", "intake":True}]
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     if output:
         page.screenshot(path=str(output / f"report-{width}.png"), full_page=True)
@@ -294,23 +314,26 @@ def exercise(browser, base, width, height, output, database):
     expect(page.get_by_role("heading", name="Product details you supplied")).to_be_visible()
     expect(page.get_by_text("These details are a research lead", exact=False)).to_be_visible()
     expect(page.get_by_role("heading", name="Price comparison")).to_have_count(0)
+    page.get_by_text("Compare all alternative listings",exact=True).click()
     expect(page.get_by_role("heading", name="Possible product references by country")).to_be_visible()
     expect(page.get_by_text("Listed item price lower by NZD 20.00 (not including shipping)")).to_have_count(0)
     region.select_option("AUTO")
     page.unroute("**/api/jobs", post_job)
     page.unroute("**/api/jobs/local-preview")
     def post_auto(route):
-        assert route.request.post_data_json == {"url": URL, "region":"AUTO"}
+        assert route.request.post_data_json == {"url": URL, "region":"AUTO", "intake":True}
         route.fulfill(status=202, json={"id": "local-auto"})
     page.route("**/api/jobs", post_auto)
     auto_report = {**REPORT, "shopping": {**REPORT["shopping"], "region_source":"currency_domain"}}
     page.route("**/api/jobs/local-auto", lambda route: route.fulfill(json={"status": "done", "report": auto_report}))
     action.click()
+    page.get_by_text("Compare all alternative listings",exact=True).click()
     expect(page.get_by_text("Shopping country estimated from the listed currency and website: New Zealand.")).to_be_visible()
+    page.get_by_role("button",name="Check another link").click()
     region.select_option("WORLD")
     page.unroute("**/api/jobs", post_auto)
     def post_worldwide(route):
-        assert route.request.post_data_json == {"url": URL, "region":"WORLD"}
+        assert route.request.post_data_json == {"url": URL, "region":"WORLD", "intake":True}
         route.fulfill(status=401)
     page.route("**/api/jobs", post_worldwide)
     action.click()
@@ -319,57 +342,85 @@ def exercise(browser, base, width, height, output, database):
     expect(action).to_be_enabled()
     # New account, feedback and statistics routes use the real session and SQLite fixtures.
     expect(page.get_by_role("heading", name="Community statistics")).to_be_visible()
-    optional = page.get_by_text("Optional details", exact=True)
-    source_group = page.get_by_role("group", name="Where did you see it?")
+    expect(page.get_by_text("Optional details", exact=True)).to_have_count(0)
     expect(page.get_by_role("group", name="Is the item sensitive?")).to_have_count(0)
-    expect(source_group).to_be_hidden()
-    optional.click()
-    unspecified_source = source_group.get_by_role("radio", name="Not specified", exact=True)
-    expect(unspecified_source).to_be_checked()
-    instagram = source_group.get_by_role("radio", name="Instagram")
+    expect(page.locator("#question-intake")).to_be_hidden()
+    page.unroute("**/api/jobs")
+    question_job = "synthetic-intake-preview-1"
+    question_state = {"open":True, "question":"source", "completed":{}}
+    selected = []
+    done = False
+    def intake_job(route):
+        assert route.request.post_data_json == {"url":URL,"region":"WORLD","intake":True}
+        route.fulfill(status=202,json={"id":question_job})
+    def intake_poll(route):
+        route.fulfill(json={"status":"done","report":REPORT,"intake":question_state,
+                           "context":{"source":"Instagram","notes":""}} if done else
+                      {"status":"running","intake":question_state,"target":{"url":URL,"region":"WORLD"}})
+    def intake_submit(route):
+        nonlocal done
+        payload = route.request.post_data_json
+        selected.append(payload)
+        if payload["field"] == "source":
+            question_state.update(question="product_name", completed={"source":"answer"})
+            route.fulfill(json={"intake":question_state})
+        elif payload["field"] == "product_name":
+            question_state.update(question="notes", completed={"source":"answer","product_name":"skip"})
+            route.fulfill(json={"intake":question_state})
+        else:
+            question_state.update(open=False, question=None)
+            done=True
+            route.fulfill(status=409,json={"error":"Questions have closed. This answer was not used."})
+    page.route("**/api/jobs",intake_job)
+    page.route("**/api/jobs/"+question_job,intake_poll)
+    page.route("**/api/jobs/"+question_job+"/intake",intake_submit)
+    action.click()
+    panel=page.locator("#question-intake")
+    expect(panel.get_by_role("heading",name="Where did you discover it?")).to_be_visible()
+    assert panel.get_by_role("heading").evaluate("el => {const r=el.getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight}")
+    source_group=panel.get_by_role("group",name="Choose where you saw it")
+    instagram=source_group.get_by_role("radio",name="Instagram")
     assert instagram.locator("..").bounding_box()["height"] >= 44
     instagram.locator("..").click()
     expect(instagram).to_be_checked()
     instagram.press("ArrowRight")
-    expect(source_group.get_by_role("radio", name="Facebook")).to_be_checked()
+    expect(source_group.get_by_role("radio",name="Facebook")).to_be_checked()
     instagram.locator("..").click()
-    notes = page.get_by_label("Your notes (optional)")
-    notes.fill("Synthetic notes")
-    product_name = page.get_by_label("Product name", exact=True)
-    product_model = page.get_by_label("Model or SKU")
-    product_name.fill("Example desk lamp")
-    product_model.fill("LAMP-X")
-    expect(page.locator("#clue-scan-note")).to_be_visible()
-    optional.click()
-    optional.click()
-    expect(instagram).to_be_checked()
-    expect(notes).to_have_value("Synthetic notes")
     set_mode("light")
     assert scheme() == "light"
+    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     expect(instagram).to_be_checked()
-    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     set_mode("dark")
-    assert scheme() == "dark"
-    page.unroute("**/api/jobs")
-    selected = []
-    def optional_submission(route):
-        selected.append(route.request.post_data_json)
-        route.fulfill(status=401)
-    page.route("**/api/jobs", optional_submission)
-    action.click()
-    expect(page.get_by_role("status")).to_contain_text("Your session expired")
-    assert selected == [{"url": URL, "region": "WORLD", "source": "instagram", "notes": "Synthetic notes",
-                         "product_name": "Example desk lamp", "product_model": "LAMP-X"}]
-    unspecified_source.locator("..").click()
-    notes.fill("")
-    product_name.fill("")
-    product_model.fill("")
-    action.click()
-    expect(page.get_by_role("status")).to_contain_text("Your session expired")
-    assert selected[-1] == {"url": URL, "region": "WORLD"}
-    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    panel.get_by_role("button",name="Save answer").click()
+    expect(panel.get_by_role("heading",name="What's the product called?")).to_be_visible()
+    expect(panel.get_by_role("heading")).to_be_focused()
+    # Reload while the job is running. Only opaque ID persisted; the same
+    # server question resumes and no additional job is created.
+    page.reload()
+    expect(panel.get_by_role("heading",name="What's the product called?")).to_be_visible()
+    expect(page.locator("#url")).to_have_value(URL)
+    page.emulate_media(reduced_motion="reduce")
+    panel.get_by_role("button",name="Skip",exact=True).click()
+    expect(panel.get_by_role("heading",name="Anything you'd like to remember?")).to_be_visible()
+    assert panel.get_by_role("heading").evaluate("el => getComputedStyle(el).animationName === 'none'")
+    page.emulate_media(reduced_motion="no-preference")
+    panel.get_by_label("Private notes").fill("Unsaved synthetic note")
     if output:
-        page.screenshot(path=str(output / f"optional-{width}.png"), full_page=True)
+        page.screenshot(path=str(output / f"optional-{width}.png"), full_page=True, animations="disabled")
+    panel.get_by_role("button",name="Save answer").click()
+    expect(panel.get_by_label("Your unsaved answer (not used)")).to_have_value("Unsaved synthetic note")
+    expect(page.locator("#status")).to_contain_text("Report ready")
+    expect(page.get_by_text("Seen on: Instagram")).to_be_visible()
+    assert selected[0] == {"action":"answer","field":"source","value":"instagram"}
+    assert selected[1] == {"action":"skip","field":"product_name","value":""}
+    assert selected[2]["value"] == "Unsaved synthetic note"
+    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    panel.get_by_role("button",name="Dismiss").click()
+    expect(panel).to_be_hidden()
+    page.unroute("**/api/jobs",intake_job)
+    page.unroute("**/api/jobs/"+question_job,intake_poll)
+    page.unroute("**/api/jobs/"+question_job+"/intake",intake_submit)
+    page.locator("#account-menu summary").click()
     page.get_by_role("link", name="Profile").click()
     expect(page.get_by_role("heading", name="Your profile")).to_be_visible()
     preference = page.get_by_role("checkbox", name="Include my activity in community statistics")
@@ -448,7 +499,7 @@ def exercise(browser, base, width, height, output, database):
     fetch_tools.press("Enter")
     expect(page.locator("#retailer-tools")).to_be_focused()
     expect(fetch_tools).to_have_attribute("aria-current", "location")
-    expect(menu.locator("[data-admin-current]")).to_have_text("Retailer fetch tools")
+    expect(menu.locator("[data-admin-current]")).to_have_text("Page fetching")
     if width < 832:
         expect(menu).not_to_have_attribute("open", "")
     expect(page.locator("#appearance-title")).to_be_hidden()
@@ -481,10 +532,21 @@ def exercise(browser, base, width, height, output, database):
     page.reload()
     expect(firecrawl.get_by_label("Service URL")).to_have_value(endpoint)
     reveal_admin_menu(page)
-    page.get_by_role("link", name="Fetch diagnostics").click()
+    page.get_by_role("link", name="Troubleshooting").click()
+    expect(page.locator("#fetch-health")).to_be_visible()
+    expect(page.locator("#fetch-metrics")).to_contain_text("AI explanations")
+    expect(page.locator("#fetch-metrics")).to_contain_text("Request limit reached")
+    page.locator("#fetch-metrics").get_by_text("Request limit reached · 1", exact=True).click()
+    expect(page.locator("#fetch-metrics")).to_contain_text("Check provider usage and try later")
+    width_before, height_before = page.viewport_size["width"], page.viewport_size["height"]
+    for check_width in (320, 390, 768, 1440):
+        page.set_viewport_size({"width": check_width, "height": 844})
+        assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth"), check_width
+    page.set_viewport_size({"width": width_before, "height": height_before})
+    page.reload()
     expect(page.locator("#fetch-health")).to_be_visible()
     reveal_admin_menu(page)
-    page.get_by_role("link", name="Retailer fetch tools").click()
+    page.get_by_role("link", name="Page fetching").click()
     expect(page.get_by_role("button", name="Save tier order")).to_be_visible()
     page.get_by_role("button", name="Move Firecrawl down").click()
     page.get_by_role("button", name="Save tier order").click()
@@ -683,8 +745,10 @@ def exercise(browser, base, width, height, output, database):
     page.get_by_role("button", name="Copy callback URL").click()
     expect(page.locator("#oidc-copy-status")).to_have_text("Callback URL copied.")
     with patch("shopsleuth.identity_http.discovery_check", return_value="Provider discovery is connected. Sign-in has not been tested."):
+        page.get_by_text("Provider checks and recovery (advanced)", exact=True).click()
         page.get_by_role("button",name="Test connection",exact=True).click()
         expect(page.locator("#oidc-discovery-status")).to_contain_text("Sign-in has not been tested")
+        page.get_by_text("Provider checks and recovery (advanced)", exact=True).click()
     expect(page.locator("#oidc-admin-groups")).to_be_disabled()
     expect(page.locator("#oidc-advanced")).not_to_have_attribute("open", "")
     expect(page.get_by_role("textbox", name="Client ID", exact=True)).to_be_enabled()
@@ -731,7 +795,7 @@ def exercise(browser, base, width, height, output, database):
         expect(page.locator("#identity-group-options input").first).to_be_disabled()
         expect(page.locator("#oidc-groups-source")).to_contain_text("OIDC_ALLOWED_GROUPS")
         assert "synthetic-env-secret" not in page.content()
-        page.get_by_text("Discovery and recovery (deployment settings)", exact=True).click()
+        page.get_by_text("Provider checks and recovery (advanced)", exact=True).click()
         expect(page.locator("#oidc-discovery")).to_be_disabled()
         expect(page.locator("#oidc-recovery")).to_have_value("fixture")
         assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
@@ -777,8 +841,10 @@ def member_preview(browser, base, output):
     context.add_cookies([{"name": "__Host-shopsleuth", "value": MEMBER_SID, "url": base, "secure": True}])
     page = context.new_page()
     page.goto(base)
+    page.locator("#account-menu summary").click()
     expect(page.get_by_role("link", name="Feedback", exact=True)).to_be_visible()
     expect(page.get_by_role("link", name="Admin settings", exact=True)).to_have_count(0)
+    page.locator("#account-menu summary").click()
     assert page.request.get(base + "/api/admin/settings").status == 403
     # All sample names, prices, ratings and links are fictional. The public
     # documentation screenshot is generated from this fixture only.
@@ -812,8 +878,9 @@ def member_preview(browser, base, output):
     for width in (320, 768, 1024):
         page.set_viewport_size({"width": width, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth"), width
-        expect(page.get_by_role("link", name="Feedback", exact=True)).to_be_visible()
-        assert page.get_by_role("button", name="Check this link").bounding_box()["height"] >= 44
+        expect(page.get_by_role("link", name="History", exact=True)).to_be_visible()
+        assert page.get_by_role("button", name="Check another link").bounding_box()["height"] >= 44
+    page.locator("#account-menu summary").click()
     page.get_by_role("link", name="Feedback", exact=True).click()
     expect(page.get_by_role("heading", name="Send feedback")).to_be_visible()
     expect(page.get_by_role("link", name="Admin reports")).to_have_count(0)
@@ -839,6 +906,8 @@ if __name__ == "__main__":
             db.execute("INSERT INTO sessions VALUES (?, ?, ?)", (SID, payload, int(time.time()) + 300))
             db.execute("INSERT INTO sessions VALUES (?, ?, ?)",
                        (MEMBER_SID, json.dumps({"owner": "fixture-member", "csrf": CSRF}), int(time.time()) + 300))
+        from shopsleuth.db import record_fetch
+        record_fetch(database, "direct", "rate_limit")
         worker_checkin(database, "b" * 40)
         observe(database, "fixture-shopper", {"name": "Test Shopper"}, False, "s" * 40)
         server = make_server("127.0.0.1", 0, app, ssl_context="adhoc")

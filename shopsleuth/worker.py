@@ -44,6 +44,7 @@ def run():
             # Community opt-out / private context also bypass shared research.
             cacheable = scope is not None and not settings.pop("personal_profile", False) and job["community_candidate"] and not job["refresh_research"] and not urlsplit(url).query and not job["product_hint"]
             community_eligible = False
+            private_intake = False
             def tally(tier, outcome):
                 try:
                     record_fetch(path, tier, outcome)
@@ -64,6 +65,16 @@ def run():
                     nonlocal community_eligible
                     community_eligible = value is True
                 options["classify"] = classify
+            if job["has_intake"]:
+                from .intake import seal
+                def snapshot_intake():
+                    nonlocal private_intake, community_eligible
+                    snapshot = seal(path, job["owner"], Config.SECRET_KEY, job["id"])
+                    private_intake = snapshot[1]
+                    if private_intake:
+                        community_eligible = False
+                    return snapshot
+                options["seal_intake"] = snapshot_intake
             if any(settings.get(KEYS[name]) for name in FEED_PROVIDERS):
                 from .threat_feeds import lookup
                 options["feed_lookup"] = lambda name, target: lookup(
@@ -82,7 +93,7 @@ def run():
             report = redact_credentials(investigate(url, Config.BLOCKED_SUFFIXES, **options), settings)
             # Require actual retailer evidence in the finished report as well
             # as the in-memory classification; no search-only or cached result.
-            community_eligible = community_eligible and any(
+            community_eligible = not private_intake and community_eligible and any(
                 item.get("source") == "Retailer website" and item.get("url") == url
                 for item in report["evidence"] if isinstance(item, dict)
             )

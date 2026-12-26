@@ -44,6 +44,34 @@ function safeEvidenceLink(parent, text, url) {
   return append(parent, "span", text);
 }
 
+function disclosure(parent, title) {
+  const details = append(parent, "details", "", "report-disclosure");
+  append(details, "summary", title);
+  return append(details, "div", "", "disclosure-content");
+}
+
+function bestAlternative(parent, shopping) {
+  const original = shopping.product?.listing;
+  if (!original || !original.currency || !Number.isFinite(Number(original.price))) return;
+  const candidates = (Array.isArray(shopping.listings) ? shopping.listings : shopping.offers || [])
+    .filter(row => row.currency === original.currency && Number.isFinite(Number(row.price)) &&
+      Number(row.price) > 0 && Number(row.price) < Number(original.price) &&
+      Number(row.listed_saving || row.saving) > 0 && row.stock !== "OutOfStock");
+  if (!candidates.length) return;
+  // Local matching listings are preferred, not compared across currencies.
+  const local = shopping.region !== "WORLD" ? candidates.filter(row => row.region === "local") : [];
+  const best = [...(local.length ? local : candidates)].sort((a,b) => Number(a.price)-Number(b.price))[0];
+  const section = append(parent, "section", "", "best-alternative");
+  append(section, "h3", local.length ? "Lowest matching local price we found" : "Lower-priced matching listing");
+  const row = append(section, "div", "", "best-alternative-price");
+  append(row, "strong", best.currency + " " + best.price);
+  append(row, "span", "Listed saving " + best.currency + " " + (best.listed_saving || best.saving));
+  const link = safeEvidenceLink(section, "View listing at " + best.retailer, best.url);
+  link.classList.add("button", "secondary");
+  if (best.seller_country) append(section, "small", "Seller lists " + best.seller_country + ".");
+  append(section, "small", "Matching product details and listed price only. Check seller, stock, shipping and checkout total. No guarantee the seller is safe.");
+}
+
 function regionalListings(parent, shopping, priceApplicable = true) {
   const section = append(parent, "section", "", "shopping-list");
   append(section, "h3", priceApplicable ? "Alternative listings by country" : "Possible product references by country");
@@ -219,6 +247,7 @@ function shoppingOverview(parent, shopping, evidence) {
         "A similar product or model appears in a recall notice. Confirm the exact item and variant with the official source.");
       evidenceCitations(caution, recallSignals.map(item => item.id), evidence);
       append(caution, "small", "No recall found is not a guarantee of safety.");
+      parent.insertBefore(caution, overview);
     }
   }
   const next = append(parent, "section", "", "shopping-next");
@@ -227,6 +256,12 @@ function shoppingOverview(parent, shopping, evidence) {
   if (shopping.warnings?.length) {
     const warnings = append(next, "ul", "", "shopping-warnings");
     for (const warning of shopping.warnings) append(warnings, "li", warning);
+  }
+  parent.insertBefore(next, overview);
+  if (priceApplicable) {
+    const holder = document.createElement("div");
+    bestAlternative(holder, shopping);
+    if (holder.firstChild) parent.insertBefore(holder.firstChild, overview);
   }
   const coverage = shopping.coverage;
   const checks = [];
@@ -241,20 +276,15 @@ function shoppingOverview(parent, shopping, evidence) {
   if (coverage.reputation_sources) checks.push(coverage.reputation_sources + " shop rating source(s)");
   if (productApplicable && coverage.product_review_sources) checks.push(coverage.product_review_sources + " product rating source(s)");
   if (checks.length) {
-    append(next, "strong", "Checks completed");
-    const checked = append(next, "div", "", "research-coverage");
+    const coverageDetails = disclosure(parent, "Checks completed");
+    const checked = append(coverageDetails, "div", "", "research-coverage");
     for (const check of checks) append(checked, "span", check);
   } else append(next, "small", "Too little information was available.");
-  append(next, "small", "More relevant, independent evidence can improve confidence. A review score is not a probability of safety.");
-  if (form) {
-    const again = append(next, "button", "Check again with fresh sources", "secondary");
-    again.type = "button";
-    again.addEventListener("click", () => { if (!form.querySelector("button").disabled) { refreshNext = true; form.requestSubmit(); } });
-  }
+  append(overview, "small", "Review scores are published ratings, not a probability of safety. More independent evidence can improve confidence.");
   if (productApplicable && Array.isArray(shopping.listings) &&
-      (priceApplicable || shopping.listings.length || shopping.possible_matches.length)) regionalListings(parent, shopping, priceApplicable);
+      (priceApplicable || shopping.listings.length || shopping.possible_matches.length)) regionalListings(disclosure(parent, "Compare all alternative listings"), shopping, priceApplicable);
   else if (priceApplicable && shopping.offers.length) {
-    const list = append(parent, "section", "", "shopping-list");
+    const list = append(disclosure(parent, "Compare all matching listings"), "section", "", "shopping-list");
     append(list, "h3", "Cheaper matching listings");
     for (const offer of shopping.offers) {
       const row = append(list, "article", "", "shopping-row");
@@ -264,7 +294,7 @@ function shoppingOverview(parent, shopping, evidence) {
     }
   }
   if (listing?.published_rating || shopping.reviews.length) {
-    const list = append(parent, "section", "", "shopping-list");
+    const list = append(disclosure(parent, "Read published review sources"), "section", "", "shopping-list");
     append(list, "h3", "Published ratings");
     if (listing?.published_rating) append(list, "p", "Original shop lists " + listing.published_rating.rating.toFixed(1) + "/5 from " + listing.published_rating.count + " ratings or reviews. Not independently audited.");
     for (const review of shopping.reviews) {
@@ -276,7 +306,7 @@ function shoppingOverview(parent, shopping, evidence) {
     }
   }
   if (productApplicable && !Array.isArray(shopping.listings) && shopping.possible_matches.length) {
-    const list = append(parent, "section", "", "shopping-list");
+    const list = append(disclosure(parent, "Possible similar or shared-model products"), "section", "", "shopping-list");
     append(list, "h3", "Possible similar or shared-model products");
     append(list, "p", "These may help identify a manufacturer or relabelled item, but are not proof of an identical product, dropshipping or a scam.");
     for (const match of shopping.possible_matches) {
@@ -284,6 +314,11 @@ function shoppingOverview(parent, shopping, evidence) {
       safeEvidenceLink(row, match.retailer, match.url);
       append(row, "small", match.reason);
     }
+  }
+  if (form) {
+    const again = append(parent, "button", "Check again with fresh sources", "secondary refresh-investigation");
+    again.type = "button";
+    again.addEventListener("click", () => { if (!form.querySelector("button").disabled) { revealSearch(false); refreshNext = true; form.requestSubmit(); } });
   }
 }
 
@@ -302,18 +337,29 @@ function showReport(result, context) {
     const reason = append(summary, "p", result.decision.detail);
     evidenceCitations(reason, result.decision.evidence_ids, result.evidence);
   }
+  if (result.shopping) shoppingOverview(summary, result.shopping, result.evidence);
   if (result.ai_explanation) {
     const explanation = append(summary, "div", "", "report-explanation");
     append(explanation, "h3", "AI-assisted assessment");
     append(explanation, "p", result.ai_explanation.summary);
     append(explanation, "small", "AI interprets available findings and may be wrong. Review the supporting evidence.");
     evidenceCitations(explanation, result.ai_explanation.evidence_ids, result.evidence);
+    if (summary.querySelector(".shopping-overview")) summary.insertBefore(explanation, summary.querySelector(".shopping-overview"));
   } else if (result.ai_status === "unavailable" || result.ai_status === "not_configured") {
     append(summary, "p", result.ai_status === "not_configured" ?
       "AI analysis is not configured. The report uses the evidence we could gather." :
       "AI analysis was unavailable. The report uses the evidence we could gather.", "field-help");
   }
-  if (result.shopping) shoppingOverview(summary, result.shopping, result.evidence);
+  if (context?.product_clues) {
+    const clues = append(summary, "section", "", "private-context");
+    append(clues, "h3", "Your saved product clues");
+    const messages = {
+      used: "Your product details helped guide research. They do not verify the original listing.",
+      not_needed: "Your product details were saved. The original listing identified the product, so no fallback search was needed.",
+      not_used: "Your product details were saved, but could not be used in this investigation."
+    };
+    append(clues, "p", messages[context.product_clues] || "Your product details were saved privately.");
+  }
   if (context && (context.source && context.source !== "Not specified" || context.notes)) {
     const privateContext = append(summary, "section", "", "private-context");
     append(privateContext, "h3", "Your private notes and source");
@@ -321,7 +367,7 @@ function showReport(result, context) {
     if (context.notes) append(privateContext, "p", context.notes, "private-notes");
   }
   let evidenceParent = report;
-  if (result.shopping) {
+  {
     evidenceParent = append(report, "details", "", "shopping-details");
     append(evidenceParent, "summary", "See all sources and checks");
   }
@@ -377,90 +423,351 @@ async function api(path, options) {
   return result.status === 204 ? null : result.json();
 }
 
-const productControls = form ? ["product_name", "product_brand", "product_model", "product_barcode"]
-  .map(name => form.elements[name]).filter(Boolean) : [];
-function syncClueSafety() {
-  if (!form) return;
-  const hasClues = productControls.some(control => control.value.trim());
-  const note = form.querySelector("#clue-scan-note");
-  if (note) note.hidden = !hasClues;
-  for (const scan of form.querySelectorAll('input[name="active_scans"]')) {
-    scan.disabled = hasClues || form.getAttribute("aria-busy") === "true";
-    if (hasClues) scan.checked = false;
+// Optional requests are independent from the polling loop. A response from
+// an earlier GET can never rewind a question already completed on the server.
+const questionPanel = document.querySelector("#question-intake");
+const questionForm = document.querySelector("#intake-form");
+const questionInput = document.querySelector("#question-input");
+const questionMessage = document.querySelector("#question-message");
+const questionLate = document.querySelector("#question-late");
+const questionDraft = document.querySelector("#question-draft");
+const questionTitle = document.querySelector("#question-title");
+const questionHelp = document.querySelector("#question-help");
+const questionFields = {
+  product_name: ["What's the product called?", "Public product name", "e.g. Cordless desk lamp", 120],
+  product_brand: ["Do you know the brand?", "Public brand", "e.g. Example", 60],
+  product_model: ["Does it have a model number?", "Public model or SKU", "e.g. LAMP-01", 48],
+  product_barcode: ["Can you find a barcode?", "Public barcode (GTIN)", "8, 12, 13 or 14 digits", 14],
+  source: ["Where did you discover it?", "", "", 0],
+  notes: ["Anything you'd like to remember?", "Private notes", "e.g. Check their return policy", 600]
+};
+const productHelp = "Public product details only. We may search for them if the page can't be read. Answered checks are private: no guest links or community stats.";
+const storageKey = "shopsleuth.activeCheck";
+let activeJob = null;
+let currentQuestion = null;
+let questionBusy = false;
+let closedState = false;
+let completedCount = 0;
+let lastPollState = null;
+let requestGeneration = 0;
+
+function readCurrentAnswer() {
+  if (currentQuestion === "source") return questionInput?.querySelector(":checked")?.value || "";
+  return questionInput?.querySelector("input,textarea")?.value || "";
+}
+function closeQuestions(message, preserveDraft = true, mayHaveSaved = false) {
+  if (!questionPanel || closedState) return;
+  closedState = true;
+  const hadFocus = questionForm.contains(document.activeElement);
+  const draft = preserveDraft ? (currentQuestion === "source" ? questionInput.querySelector(":checked")?.closest("label")?.textContent.trim() || "" : readCurrentAnswer().trim()) : "";
+  questionForm.hidden = true;
+  if (draft) {
+    questionTitle.textContent = mayHaveSaved ? "Keep your draft" : "Your answer wasn't saved";
+    questionLate.querySelector('label[for="question-draft"]').textContent = mayHaveSaved ?
+      "Your draft (save status uncertain)" : "Your unsaved answer (not used)";
+    questionMessage.textContent = message || "Questions have closed. Your unsaved answer was not used; you can copy it for another check.";
+    questionDraft.value = draft;
+    questionLate.hidden = false;
+    questionPanel.hidden = false;
+  } else {
+    questionPanel.hidden = true;
+  }
+  questionInput.replaceChildren();
+  currentQuestion = null;
+  if (hadFocus) {
+    if (draft) questionTitle.focus({preventScroll:true});
+    else { status.tabIndex = -1; status.focus({preventScroll:true}); }
   }
 }
-for (const control of productControls) control.addEventListener("input", syncClueSafety);
-syncClueSafety();
+
+function showQuestion(state, moveFocus = false) {
+  if (!questionPanel || closedState) return;
+  if (questionBusy) { lastPollState = state; return; }
+  if (state && Object.keys(state.completed || {}).length < completedCount) return;
+  if (!state || !state.open || !questionFields[state.question]) {
+    const uncertain = state?.completed?.[currentQuestion] === "answer";
+    closeQuestions(uncertain ? "A response was saved, but we couldn't confirm it matches this draft. Copy it if you want to keep it." :
+      "The check has moved on. This answer was not used. You can copy it for your own reference.", true, uncertain);
+    return;
+  }
+  const count = Object.keys(state.completed || {}).length;
+  if (count < completedCount) return;
+  completedCount = count;
+  const saved = Object.values(state.completed || {}).filter(value => value === "answer").length;
+  document.querySelector("#question-saved").textContent = saved ? saved + (saved === 1 ? " answer saved." : " answers saved.") : "";
+  if (currentQuestion === state.question) return;
+  // If another tab answered a question, keep any unsaved draft rather than
+  // silently replacing it. No automatic retry or extra investigation.
+  if (currentQuestion && readCurrentAnswer().trim()) {
+    const uncertain = state.completed?.[currentQuestion] === "answer";
+    closeQuestions(uncertain ? "This question was answered in another request. We couldn't confirm it matches your draft. Copy it if needed." :
+      "This question changed before your answer was saved. Copy your draft if you want to keep it.", true, uncertain);
+    return;
+  }
+  currentQuestion = state.question;
+  const [title, label, placeholder, length] = questionFields[currentQuestion];
+  questionTitle.textContent = title;
+  questionHelp.textContent = currentQuestion === "source"
+    ? "This answer never goes to search services. Answered checks are private: no guest links or community stats."
+    : currentQuestion === "notes"
+      ? "Add a private reminder, not sensitive details. Notes never go to search services. Answered checks are private: no guest links or community stats."
+      : productHelp;
+  questionInput.replaceChildren();
+  if (currentQuestion === "source") {
+    questionInput.append(document.querySelector("#question-sources").content.cloneNode(true));
+  } else {
+    const fieldLabel = append(questionInput, "label", label);
+    fieldLabel.htmlFor = "question-value";
+    const field = append(questionInput, currentQuestion === "notes" ? "textarea" : "input");
+    field.id = "question-value";
+    field.name = currentQuestion;
+    field.maxLength = length;
+    field.placeholder = placeholder;
+    field.setAttribute("aria-describedby", "question-help");
+    field.autocomplete = "off";
+    if (currentQuestion === "notes") field.rows = 3;
+    else field.type = "text";
+    if (currentQuestion === "product_barcode") field.inputMode = "numeric";
+  }
+  questionForm.hidden = false;
+  questionLate.hidden = true;
+  questionPanel.hidden = false;
+  questionMessage.textContent = "";
+  // Animate only the new question heading, never the reading area.
+  questionTitle.classList.remove("question-enter");
+  requestAnimationFrame(() => questionTitle.classList.add("question-enter"));
+  if (moveFocus || document.activeElement === status) {
+    questionTitle.focus({preventScroll: true});
+    questionTitle.scrollIntoView({block:"nearest",behavior:"instant"});
+  }
+}
+
+async function submitQuestion(action) {
+  if (!activeJob || !currentQuestion || questionBusy || closedState) return;
+  const generation = requestGeneration;
+  const field = currentQuestion;
+  const value = readCurrentAnswer();
+  if (action === "answer" && !value.trim()) {
+    questionMessage.textContent = "Enter an answer or choose Skip.";
+    return;
+  }
+  const controls = [...questionForm.querySelectorAll("button,input,textarea")];
+  controls.forEach(control => control.disabled = true);
+  questionBusy = true;
+  questionMessage.textContent = "Saving…";
+  try {
+    const response = await fetch("/api/jobs/" + encodeURIComponent(activeJob) + "/intake", {
+      method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
+      body: JSON.stringify({action, field, value: action === "answer" ? value : ""})
+    });
+    const data = await response.json().catch(() => ({}));
+    if (generation !== requestGeneration) return;
+    if (response.status === 409) {
+      questionBusy = false;
+      closeQuestions(data.error || "Questions have closed. Your answer was not used.");
+      return;
+    }
+    if (!response.ok) throw new Error(data.error || "Couldn't save your answer. Try again or skip.");
+    questionInput.replaceChildren(); // acknowledged answer, no unsaved draft
+    currentQuestion = null;
+    questionBusy = false;
+    const state = data.intake;
+    if (state && Object.keys(state.completed || {}).length >= completedCount) {
+      showQuestion(state, true);
+    }
+    if (lastPollState) {
+      const recent = lastPollState;
+      lastPollState = null;
+      if (Object.keys(recent.completed || {}).length >= completedCount) showQuestion(recent);
+    }
+  } catch (error) {
+    if (generation === requestGeneration) questionMessage.textContent = error.message;
+  } finally {
+    if (generation === requestGeneration) {
+      questionBusy = false;
+      controls.forEach(control => control.disabled = false);
+      if (lastPollState) {
+        const recent = lastPollState;
+        lastPollState = null;
+        if (Object.keys(recent.completed || {}).length >= completedCount) showQuestion(recent);
+      }
+    }
+  }
+}
+questionForm?.addEventListener("submit", event => { event.preventDefault(); submitQuestion("answer"); });
+document.querySelector("#question-skip")?.addEventListener("click", () => submitQuestion("skip"));
+document.querySelector("#question-finish")?.addEventListener("click", () => submitQuestion("finish"));
+document.querySelector("#question-copy")?.addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(questionDraft.value); questionMessage.textContent = "Draft copied."; }
+  catch { questionDraft.focus(); questionDraft.select(); questionMessage.textContent = "Select and copy the draft."; }
+});
+document.querySelector("#question-dismiss")?.addEventListener("click", () => {
+  questionDraft.value = "";
+  questionPanel.hidden = true;
+  if (report && !report.hidden) report.querySelector("#headline")?.focus({preventScroll:true});
+});
+
+const scanControls = form ? [...form.querySelectorAll('input[name="active_scans"]')] : [];
+function rememberJob(id) {
+  // Store only the opaque, owner-scoped job reference, never URL or answers.
+  try { if (id) sessionStorage.setItem(storageKey, id); else sessionStorage.removeItem(storageKey); } catch (_) {}
+}
+const desk = document.querySelector(".inspection-desk");
+const anotherCheck = document.querySelector("#another-check");
+const accountMenu = document.querySelector("#account-menu");
+accountMenu?.addEventListener("keydown", event => {
+  if (event.key === "Escape" && accountMenu.open) {
+    event.preventDefault();
+    accountMenu.open = false;
+    accountMenu.querySelector("summary").focus();
+  }
+});
+document.addEventListener("click", event => {
+  if (accountMenu?.open && !accountMenu.contains(event.target)) accountMenu.open = false;
+});
+function revealSearch(focus = true) {
+  if (!form) return;
+  desk.dataset.stage = "entry";
+  form.hidden = false;
+  anotherCheck.hidden = true;
+  if (focus) {
+    const input = form.querySelector("#url");
+    input.focus({preventScroll:true});
+    input.select();
+    input.scrollIntoView({block:"nearest",behavior:"instant"});
+  }
+}
+anotherCheck?.addEventListener("click", () => revealSearch());
+function showFinished() {
+  if (!form) return;
+  desk.dataset.stage = "report";
+  form.hidden = true;
+  anotherCheck.hidden = false;
+  // Do not steal focus from an unsaved optional answer or in-flight save.
+  if (!(questionPanel && !questionPanel.hidden)) {
+    const headline = report.querySelector("#headline");
+    headline?.focus({preventScroll:true});
+    headline?.scrollIntoView({block:"nearest",behavior:"instant"});
+  }
+}
+
+function setFormBusy(busy) {
+  if (!form) return;
+  form.querySelector('button[type="submit"]').disabled = busy;
+  form.hidden = busy || desk.dataset.stage === "report";
+  if (busy) { desk.dataset.stage = "checking"; anotherCheck.hidden = true; }
+  form.querySelector("#url").readOnly = busy;
+  form.elements.region.disabled = busy;
+  for (const control of scanControls) {
+    control.disabled = busy;
+    if (!busy) control.checked = false;
+  }
+  if (busy) form.setAttribute("aria-busy", "true");
+  else {
+    form.removeAttribute("aria-busy");
+    if (desk.dataset.stage === "checking") revealSearch(false);
+  }
+}
+function resetQuestions() {
+  requestGeneration++;
+  currentQuestion = null; questionBusy = false;
+  closedState = false; completedCount = 0; lastPollState = null;
+  if (questionPanel) {
+    questionPanel.hidden = true; questionInput.replaceChildren();
+    questionDraft.value = ""; questionLate.hidden = true;
+    document.querySelector("#question-saved").textContent = "";
+  }
+}
+async function pollJob(id, hostname = "") {
+  activeJob = id;
+  rememberJob(id);
+  for (let step = 0; step < 180; step += 1) {
+    const result = await api("/api/jobs/" + encodeURIComponent(id));
+    if (!hostname && result.target && form) {
+      form.querySelector("#url").value = result.target.url;
+      form.elements.region.value = result.target.region;
+      try { hostname = new URL(result.target.url).hostname; } catch (_) {}
+    }
+    if (result.status === "done") {
+      showReport(result.report, result.context);
+      showProgress("done", "Report ready", "See what we found and what we could not check.", hostname);
+      if (questionBusy) lastPollState = result.intake || {open:false,completed:{}};
+      else {
+        const uncertain = result.intake?.completed?.[currentQuestion] === "answer";
+        closeQuestions(uncertain ? "Your report is ready. A response was saved, but we couldn't confirm it matches this draft." :
+          "Your report is ready. This unsaved answer was not used.", true, uncertain);
+      }
+      rememberJob(null);
+      showFinished();
+      return;
+    }
+    if (result.status === "failed") {
+      rememberJob(null);
+      throw new Error("We could not finish this check. Try the same link again.");
+    }
+    if (result.status === "queued") {
+      showProgress("queued", "Queued", "Waiting for your check to start.", hostname);
+    } else if (result.status === "running") {
+      showProgress("running", "Checking sources", "We are looking for information from available sources.", hostname);
+    }
+    showQuestion(result.intake);
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  closeQuestions("This check is taking longer than usual. Your unsaved answer was not used.");
+  showProgress("waiting", "Still waiting", "Reload this page or open History to retrieve the report. No new check is needed.", hostname);
+}
 
 form?.addEventListener("submit", async event => {
   event.preventDefault();
-  const input = form.querySelector("#url");
-  const button = form.querySelector("button");
-  if (button.disabled) return;
-  const url = input.value;
-  const source = form.querySelector("#source");
-  const country = form.elements.region;
-  const notes = form.querySelector("#notes");
-  const payload = {url};
-  for (const control of productControls) {
-    if (control.value.trim()) payload[control.name] = control.value.trim();
-    control.disabled = true;
-  }
-  const scanControls = [...form.querySelectorAll('input[name="active_scans"]')];
+  if (form.querySelector('button[type="submit"]').disabled) return;
+  const url = form.querySelector("#url").value;
+  const payload = {url, intake: true};
   const scans = scanControls.filter(c => c.checked).map(c => c.value);
-  if (scans.length) payload.active_scans = scans;
-  for (const control of scanControls) control.disabled = true;
+  if (scans.length) { payload.active_scans = scans; payload.intake = false; }
   if (refreshNext) { payload.refresh = true; refreshNext = false; }
-  if (country?.value) payload.region = country.value;
-  const selectedSource = form.elements.source.value;
-  if (selectedSource) payload.source = selectedSource;
-  if (notes.value.trim()) payload.notes = notes.value;
-  for (const control of [source, notes, country].filter(Boolean)) control.disabled = true;
+  if (form.elements.region.value) payload.region = form.elements.region.value;
   let hostname = "";
-  try { hostname = new URL(url).hostname; } catch { /* Server validates the submitted URL. */ }
-  button.disabled = true;
-  input.readOnly = true;
-  form.setAttribute("aria-busy", "true");
+  try { hostname = new URL(url).hostname; } catch (_) {}
+  setFormBusy(true); resetQuestions();
   report.hidden = true;
   showProgress("starting", "Sending link", "", hostname);
+  status.tabIndex = -1;
+  status.focus({preventScroll:true});
+  status.scrollIntoView({block:"nearest",behavior:"instant"});
   try {
-    const { id } = await api("/api/jobs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-      body: JSON.stringify(payload),
+    const {id} = await api("/api/jobs", {
+      method: "POST", headers: {"Content-Type":"application/json", "X-CSRF-Token":csrf},
+      body: JSON.stringify(payload)
     });
-    for (let step = 0; step < 120; step += 1) {
-      const result = await api("/api/jobs/" + encodeURIComponent(id));
-      if (result.status === "done") {
-        showReport(result.report, result.context);
-        showProgress("done", "Report ready", "See what we found and what we could not check.", hostname);
-        return;
-      }
-      if (result.status === "failed") throw new Error("We could not finish this check. Try the same link again.");
-      if (result.status === "queued") {
-        showProgress("queued", "Queued", "Waiting for your check to start.", hostname);
-      } else if (result.status === "running") {
-        showProgress("running", "Checking sources", "We are looking for information from available sources.", hostname);
-      }
-      await new Promise(resolve => setTimeout(resolve, 1500));
-    }
-    showProgress("waiting", "Still waiting", "This check is taking longer than usual. Check the same link again to try retrieving the result.", hostname);
+    await pollJob(id, hostname);
   } catch (error) {
+    closeQuestions("Your unsaved answer was not used.");
     showProgress("error", "Could not finish the check", error.message, hostname);
   } finally {
-    button.disabled = false;
-    input.readOnly = false;
-    for (const control of [source, notes, country].filter(Boolean)) control.disabled = false;
-    for (const control of scanControls) { control.disabled = false; control.checked = false; }
-    for (const control of productControls) control.disabled = false;
-    form.removeAttribute("aria-busy");
-    syncClueSafety();
+    setFormBusy(false);
   }
 });
+
+// A reload resumes the owner's active investigation without re-running it.
+if (form) {
+  let resume = null;
+  try { resume = sessionStorage.getItem(storageKey); } catch (_) {}
+  if (resume && /^[A-Za-z0-9_-]{16,80}$/.test(resume)) {
+    setFormBusy(true); resetQuestions();
+    showProgress("starting", "Resuming your check", "");
+    status.tabIndex = -1; status.focus({preventScroll:true});
+    pollJob(resume).catch(error => {
+      rememberJob(null);
+      closeQuestions("Could not resume this check.");
+      showProgress("error", "Could not resume the check", error.message);
+    }).finally(() => setFormBusy(false));
+  }
+}
 
 document.querySelector("#logout")?.addEventListener("click", async () => {
   try {
     await api("/logout", { method: "POST", headers: { "X-CSRF-Token": csrf } });
+    rememberJob(null);
     window.location.assign("/");
   } catch (error) {
     showProgress("error", "Could not sign out", error.message, "");

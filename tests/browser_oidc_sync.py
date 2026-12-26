@@ -35,6 +35,7 @@ def exercise(browser, base, database, width):
     context.add_cookies([{"name":"__Host-shopsleuth","value":SID,"url":base,"secure":True}])
     page=context.new_page()
     page.goto(base)
+    page.locator("#account-menu summary").click()
     page.get_by_role("link",name="Admin settings",exact=True).click()
     expect(page.get_by_role("heading",name="Admin settings",exact=True)).to_be_visible()
     assert context.cookies()[0]["value"] == SID

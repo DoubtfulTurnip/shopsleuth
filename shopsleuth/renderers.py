@@ -19,11 +19,15 @@ READ_LIMIT = 2 * MAX_BYTES
 
 
 class RenderingUnavailable(ValueError):
-    pass
+    def __init__(self, message="", *, outcome="unavailable"):
+        super().__init__(message)
+        self.outcome = outcome
 
 
 class RenderingRefused(ValueError):
-    pass
+    def __init__(self, *, outcome="refused"):
+        super().__init__()
+        self.outcome = outcome
 
 
 def deployment_endpoint(name, selected=None):
@@ -59,7 +63,7 @@ def is_challenge(soup):
 
 def check_status(status):
     if str(status) in {"401", "403", "429", "451"}:
-        raise RenderingRefused
+        raise RenderingRefused(outcome="rate_limit" if str(status)=="429" else "refused")
     if str(status) != "200":
         raise RenderingUnavailable
 
@@ -77,7 +81,7 @@ def render(name, config, url, blocked, reserve):
         if endpoint not in CLOUD_ENDPOINTS or not config.get("secret") or not reserve:
             raise RenderingUnavailable
         if not reserve(config["monthly_limit"]):
-            raise RenderingUnavailable("ShopSleuth’s monthly Browserless Cloud request cap was reached.")
+            raise RenderingUnavailable("ShopSleuth’s monthly Browserless Cloud request cap was reached.", outcome="budget")
     elif not endpoint or endpoint != deployment_endpoint(name, endpoint):
         raise RenderingUnavailable
 
@@ -107,14 +111,16 @@ def render(name, config, url, blocked, reserve):
                                 timeout=urllib3.Timeout(connect=3, read=read_timeout, total=total),
                                 preload_content=False, decode_content=False)
         if response.status in (401, 403, 429, 451) or response.headers.get("cf-mitigated", "").strip().lower() == "challenge":
-            raise RenderingRefused
+            raise RenderingRefused(outcome="rate_limit" if response.status==429 else "auth" if response.status==401 else "refused")
+        if response.status == 402:
+            raise RenderingUnavailable(outcome="account_limit")
         if response.status != 200 or response.headers.get("Content-Encoding", "identity").lower() != "identity":
             raise RenderingUnavailable
         data = bytearray()
         while time.monotonic() < deadline and len(data) <= READ_LIMIT:
             chunk = response.read1(min(16384, READ_LIMIT + 1 - len(data)), decode_content=False)
             if time.monotonic() >= deadline:
-                raise RenderingUnavailable
+                raise RenderingUnavailable(outcome="timeout")
             if not chunk:
                 break
             data.extend(chunk)
@@ -143,7 +149,11 @@ def render(name, config, url, blocked, reserve):
         if is_challenge(BeautifulSoup(data, "html.parser")):
             raise RenderingRefused
         return data
-    except (urllib3.exceptions.HTTPError, OSError, KeyError, TypeError, AttributeError, UnicodeError, json.JSONDecodeError):
+    except urllib3.exceptions.TimeoutError:
+        raise RenderingUnavailable(outcome="timeout") from None
+    except (urllib3.exceptions.NewConnectionError, OSError):
+        raise RenderingUnavailable(outcome="network") from None
+    except (urllib3.exceptions.HTTPError, KeyError, TypeError, AttributeError, UnicodeError, json.JSONDecodeError):
         raise RenderingUnavailable from None
     finally:
         if response is not None:
