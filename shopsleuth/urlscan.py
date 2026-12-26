@@ -7,7 +7,7 @@ from .fetch import HOST, normalise
 from .research import safe_public_url
 from .sources import provider_json, provider_setting
 
-LABEL="urlscan.io public sightings"
+LABEL="urlscan.io previous scan records"
 ENDPOINT="https://urlscan.io/api/v1/search"
 
 
@@ -34,9 +34,9 @@ def sightings(host,key):
                 count+=1
         except (KeyError,ValueError,TypeError,AttributeError):
             continue
-    return [{"source":LABEL,"url":"https://urlscan.io/docs/search/",
-             "facts":[f"{count} recent public sightings returned in a sample of up to five.",
-                      "This is historical website observation, not a safety or reputation verdict. No scan was submitted."]}]
+    return [{"source":LABEL,"url":"https://docs.urlscan.io/apis/urlscan-openapi/search",
+             "facts":[f"{count} previous scan{'s' if count != 1 else ''} found in urlscan.io’s published records (sample of up to five).",
+                      "These are older observations from urlscan.io, not a verdict. No new scan was requested."]}]
 
 
 def lookup(url,blocked,settings,reserve_security=None):

@@ -100,8 +100,8 @@ function lockAppButtons(form, enabled) {
   }
 }
 
-function renderSecurityUsage(form, provider) {
-  const element = form.querySelector("[data-security-usage]");
+function renderSecurityUsage(form, provider, selector = "[data-security-usage]") {
+  const element = form.querySelector(selector);
   if (!element) return;
   const usage = provider.usage;
   if (!usage) { element.textContent = "Usage unavailable."; return; }
@@ -122,7 +122,10 @@ async function refreshSecurityUsage() {
     const response = await fetch("/api/admin/settings");
     if (!response.ok) return;
     const data = await response.json();
-    for (const form of forms) renderSecurityUsage(form,data.providers[form.dataset.provider]);
+    for (const form of forms) {
+      renderSecurityUsage(form,data.providers[form.dataset.provider]);
+      if (form.dataset.provider === "urlscan") renderSecurityUsage(form,data.providers.urlscan_private,"[data-scan-usage]");
+    }
   } catch (_) { /* Keep saved form edits and existing usage snapshot. */ }
 }
 document.addEventListener("security-usage-refresh",refreshSecurityUsage);
@@ -150,6 +153,8 @@ function show(settings) {
   for (const form of forms) {
     const provider = settings.providers[form.dataset.provider];
     renderSecurityUsage(form,provider);
+    const scanProvider = form.dataset.provider === "urlscan" ? settings.providers.urlscan_private : null;
+    if (scanProvider) renderSecurityUsage(form,scanProvider,"[data-scan-usage]");
 
     form.hidden = false;
     const card = form.closest("details");
@@ -159,7 +164,8 @@ function show(settings) {
     chip.textContent = !settings.editable ? "Unavailable" : provider.conflict ? "Conflicting env"
       : provider.active ? (security ? "On" : "Active")
       : provider.enabled ? (security ? "Needs setup" : "Not ready") : "Off";
-    chip.dataset.active = String(provider.active);
+    if (scanProvider && settings.editable) chip.textContent = provider.credential_conflict ? "Check key" : provider.active || scanProvider.active ? "On" : provider.enabled || scanProvider.enabled ? "Needs setup" : "Off";
+    chip.dataset.active = String(provider.active || Boolean(scanProvider?.active));
     const status = form.querySelector(".provider-status");
     const details = [!settings.editable ? "Storage unavailable" : provider.active ? "Active"
       : provider.enabled ? "Enabled but not available" : "Off"];
@@ -205,6 +211,8 @@ function show(settings) {
       status.textContent = (provider.active ? "Active." : "Off.") + " " +
         (provider.missing.length ? "Required before enabling: " + provider.missing.join(", ") + "." : "Ready to enable. Configuration complete.") +
         " Credential: " + (provider.credential_configured ? "set" : "not set") + ".";
+    } else if (scanProvider) {
+      status.textContent = provider.credential_conflict ? "Two different API keys are configured. Use one key for both checks." : "Previous scans: " + (provider.active ? "On" : provider.enabled ? "Needs setup" : "Off") + ". New scans: " + (scanProvider.active ? "On" : scanProvider.enabled ? "Needs setup" : "Off") + ".";
     } else if (security) {
       if (!settings.editable) status.textContent = "Settings are unavailable.";
       else if (provider.active) status.textContent = "On: configured for checks. Test the saved connection to verify the service is working.";
@@ -214,9 +222,13 @@ function show(settings) {
     } else status.textContent = details.join(" · ");
     form.elements.enabled.checked = provider.enabled;
     form.elements.enabled.dataset.initial = String(provider.enabled);
+    if (scanProvider) {
+      form.elements.scan_enabled.checked = scanProvider.enabled;
+      form.elements.scan_enabled.dataset.initial = String(scanProvider.enabled);
+    }
     if (form.elements.secret) {
       form.elements.secret.value = "";
-      form.elements.secret.dataset.configured = String(provider.credential_configured);
+      form.elements.secret.dataset.configured = String(provider.credential_saved ?? provider.credential_configured);
     }
 
     for (const field of editableFields) {
@@ -226,7 +238,8 @@ function show(settings) {
           !Array.from(input.options).some(option => option.value === provider.model)) {
         input.add(new Option(provider.model + " (saved model)", provider.model));
       }
-      input.value = field === "endpoint" && provider.endpoint_draft ? provider.endpoint_draft : provider[field] ?? "";
+      const record = scanProvider && ["daily_limit","scan_monthly_limit"].includes(field) ? scanProvider : provider;
+      input.value = field === "endpoint" && provider.endpoint_draft ? provider.endpoint_draft : record[field] ?? "";
       input.dataset.initial = input.value;
       if (field === "endpoint" && input.tagName === "SELECT" &&
           ["firecrawl", "browserless"].includes(form.dataset.provider) &&
@@ -240,12 +253,23 @@ function show(settings) {
       const endpointHint = field === "endpoint" && provider.endpoint_requires_allowlist && !provider.endpoint_draft_allowed
         ? "No approved endpoint. Set SHOPSLEUTH_" + form.dataset.provider.toUpperCase() + "_ALLOWED_URLS in deployment."
         : "";
-      const source = field === "enabled" ? provider.enabled_source :
-        field === "endpoint" && provider.endpoint_draft ? "admin" : provider.field_sources[field];
-      lockField(item, provider.locked[field], settings.editable, null, endpointHint, source,
-        field === "secret" ? provider.credential_configured : null);
+      const record = scanProvider && ["scan_enabled","daily_limit","scan_monthly_limit"].includes(field) ? scanProvider : provider;
+      const ownerField = field === "scan_enabled" ? "enabled" : field;
+      const source = ownerField === "enabled" ? record.enabled_source :
+        field === "endpoint" && provider.endpoint_draft ? "admin" : record.field_sources[ownerField];
+      lockField(item, record.locked[ownerField], settings.editable, null, endpointHint, source,
+        field === "secret" ? (provider.credential_saved ?? provider.credential_configured) : null);
+      if (security && !record.locked[ownerField] && settings.editable) {
+        const tag = document.getElementById("ownership-" + form.dataset.provider + "-" + field);
+        if (tag) tag.hidden = field !== "secret";
+      }
     }
     lockAppButtons(form, settings.editable && Array.from(form.elements).some(item => item.name && !item.disabled));
+    const connectionTest = form.querySelector("[data-provider-probe]");
+    if (connectionTest) {
+      connectionTest.dataset.locked = settings.editable ? "0" : "1";
+      connectionTest.disabled = !settings.editable;
+    }
     const directPicker = form.querySelector("[data-direct-model-picker]");
     if (directPicker) {
       directPicker.disabled = form.elements.model.disabled || directPicker.options.length < 2;
@@ -284,10 +308,10 @@ function show(settings) {
     }
     const disable = form.querySelector("[data-disable]");
     const remove = form.querySelector("[data-remove]");
-    disable.dataset.locked = !settings.editable || !provider.enabled || Boolean(provider.locked.enabled) ? "1" : "0";
+    disable.dataset.locked = !settings.editable || !(provider.enabled || scanProvider?.enabled) || Boolean(scanProvider ? provider.locked.enabled && provider.enabled || scanProvider.locked.enabled && scanProvider.enabled : provider.locked.enabled) ? "1" : "0";
     disable.disabled = disable.dataset.locked === "1";
     if (remove) {
-      remove.dataset.locked = !settings.editable || !provider.credential_configured || Boolean(provider.locked.secret || (provider.locked.enabled && provider.enabled)) ? "1" : "0";
+      remove.dataset.locked = !settings.editable || !(provider.credential_saved ?? provider.credential_configured) || Boolean(provider.locked.secret || (provider.locked.enabled && provider.enabled) || (scanProvider?.locked.enabled && scanProvider.enabled)) ? "1" : "0";
       remove.disabled = remove.dataset.locked === "1";
     }
   }
@@ -324,6 +348,8 @@ function collectProviderChanges(form) {
   const changes = {};
   const enabled = form.elements.enabled;
   if (!enabled.disabled && String(enabled.checked) !== enabled.dataset.initial) changes.enabled = enabled.checked;
+  const scan = form.elements.scan_enabled;
+  if (scan && !scan.disabled && String(scan.checked) !== scan.dataset.initial) changes.scan_enabled = scan.checked;
   if (form.elements.secret?.value && !form.elements.secret.disabled) changes.secret = form.elements.secret.value;
   for (const field of editableFields) {
     const input = form.elements[field];
@@ -362,7 +388,7 @@ for (const form of forms) {
         return;
       }
     }
-    const disabling = changes.enabled === false;
+    const disabling = changes.enabled === false || changes.scan_enabled === false;
     const switchesAI = changes.enabled === true && ["ollama", "openrouter", "openai", "groq"].includes(form.dataset.provider);
     const replacesCredential = Boolean(changes.secret && form.elements.secret?.dataset.configured === "true");
     const clearsEndpoint = changes.endpoint === "";
@@ -371,7 +397,9 @@ for (const form of forms) {
     if ((disabling || switchesAI) && !await confirmAction(disabling ? "Disable provider?" : "Switch AI provider?",
       disabling ? "New investigations will no longer use this provider." : "Enabling this provider switches off the other AI providers.",
       disabling ? "Disable provider" : "Switch provider")) {
-      enabled.checked = enabled.dataset.initial === "true"; return;
+      enabled.checked = enabled.dataset.initial === "true";
+      if (form.elements.scan_enabled) form.elements.scan_enabled.checked = form.elements.scan_enabled.dataset.initial === "true";
+      return;
     }
     await saveProvider(form, changes, disabling || switchesAI || replacesCredential || clearsEndpoint);
   });
@@ -509,11 +537,18 @@ for (const form of forms) {
     button.addEventListener("click", async () => {
       if (button.disabled) return;
       const removing = button.hasAttribute("data-remove");
-      if (!await confirmAction(removing ? "Remove credential and disable provider?" : "Disable provider?",
-        removing ? "The saved credential will be permanently removed. New investigations will no longer use this provider." :
-          "The saved configuration is retained, but new investigations will no longer use this provider.",
+      const combined = form.dataset.provider === "urlscan";
+      if (!await confirmAction(combined ? (removing ? "Remove urlscan.io key and turn off both checks?" : "Turn off both urlscan.io checks?") :
+          (removing ? "Remove credential and disable provider?" : "Disable provider?"),
+        combined ? (removing ? "The stored shared key will be removed and both features turned off." : "Both features will be off. Your saved key and limits will be kept.") :
+          (removing ? "The saved credential will be permanently removed. New investigations will no longer use this provider." :
+           "The saved configuration is retained, but new investigations will no longer use this provider."),
         removing ? "Remove and disable" : "Disable provider")) return;
       const changes = removing ? {clear_secret: true} : {enabled: false};
+      if (form.dataset.provider === "urlscan") {
+        if (form.elements.enabled.dataset.locked === "1") delete changes.enabled;
+        if (form.elements.scan_enabled.dataset.locked !== "1") changes.scan_enabled = false;
+      }
       if (removing && form.elements.enabled.dataset.locked !== "1") changes.enabled = false;
       await saveProvider(form, changes, true);
     });
@@ -565,6 +600,18 @@ document.querySelector("#save-all-fetch-settings").addEventListener("click", asy
     providerSaving = false;
   }
 });
+function providerUpdates(name, changes) {
+  const main = {...changes};
+  if (name !== "urlscan") return {[name]: main};
+  const scan = {};
+  for (const field of ["scan_enabled","daily_limit","scan_monthly_limit"]) {
+    if (field in main) {
+      scan[field === "scan_enabled" ? "enabled" : field] = main[field];
+      delete main[field];
+    }
+  }
+  return Object.fromEntries([["urlscan", main], ["urlscan_private", scan]].filter(([, update]) => Object.keys(update).length));
+}
 async function saveProvider(form, changes, confirmed = false) {
   if (providerSaving) return;
   providerSaving = true;
@@ -578,7 +625,7 @@ async function saveProvider(form, changes, confirmed = false) {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken,
         ...(confirmed ? {"X-Confirm-Destructive": "yes"} : {}) },
-      body: JSON.stringify({ revision, providers: { [form.dataset.provider]: changes } }),
+      body: JSON.stringify({ revision, providers: providerUpdates(form.dataset.provider, changes) }),
     });
     show(settings);
     localStatus.textContent = statusText.textContent = "Settings saved.";

@@ -92,7 +92,7 @@ def run():
                         raise ValueError("Scan not configured")
                     if not reserve_scan(path,Config.SHOPSLEUTH_SETTINGS_KEY,name,limit,settings.get("scan_monthly_limits",{}).get(name,0)):
                         raise ScanAllowance()
-                    return run_scan(name,settings[KEYS[name]],target)
+                    return run_scan(name,settings[KEYS[name]],target,Config.BLOCKED_SUFFIXES)
                 options.update(active_scans=consent,scan_lookup=scan_lookup)
             if settings.get("fetch_tools"):
                 options["reserve"] = lambda limit: reserve_render(path, limit)

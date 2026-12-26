@@ -2,7 +2,7 @@ const status = document.querySelector("#profile-status");
 const container = document.querySelector("#profile-providers");
 const identity = document.querySelector("#profile-identity");
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
-const labels = {brave: "Brave Search", web_risk: "Google Web Risk", urlscan: "urlscan.io public history", checkphish: "CheckPhish active scan", urlscan_private: "urlscan.io private scan", openrouter: "OpenRouter", openai: "OpenAI (direct)", groq: "Groq (direct)",
+const labels = {brave: "Brave Search", web_risk: "Google Web Risk", urlscan: "urlscan.io", checkphish: "CheckPhish", openrouter: "OpenRouter", openai: "OpenAI (direct)", groq: "Groq (direct)",
   firecrawl: "Firecrawl", browserless: "Browserless", browserless_cloud: "Browserless Cloud"};
 let revision = null;
 let saving = false;
@@ -32,6 +32,7 @@ function render(data) {
     hint.className = "provider-status";
     hint.textContent = (provider.personal ? "Personal key saved" : provider.global_configured ? "Using the administrator’s key" : "No saved key")
       + (provider.enabled ? "" : " · Service off");
+    if (provider.conflict) hint.textContent = "Two different keys were saved. Enter one key for both urlscan.io checks, or remove them to use the administrator’s key.";
     const label = document.createElement("label");
     label.textContent = "Your new API key";
     const input = document.createElement("input");

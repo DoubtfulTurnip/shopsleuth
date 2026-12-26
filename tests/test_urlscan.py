@@ -15,7 +15,7 @@ class UrlscanTests(unittest.TestCase):
         self.assertEqual(provider.call_args.args[0],"https://urlscan.io/api/v1/search")
         self.assertIn("page.domain.keyword:www.shop.com",provider.call_args.kwargs["params"]["q"])
         self.assertNotIn("body",provider.call_args.kwargs)
-        self.assertIn("1 recent public",str(evidence))
+        self.assertIn("1 previous scan found",str(evidence))
         self.assertNotIn("www.shop.com/a",str(evidence))
         self.assertNotIn("opaque-test-key",str(evidence))
         self.assertNotIn("verified_threat",str(evidence))

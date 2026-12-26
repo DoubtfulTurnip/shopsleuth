@@ -280,7 +280,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         gaps.append("Google Web Risk was not checked for this URL.")
     try:
         if research.safe_public_url(url) and not any("verified_threat" in item.get("signals",[]) for item in evidence):
-            evidence.extend(threat(url, settings=settings, **({"reserve_security": reserve_security} if reserve_security is not None else {})))
+            evidence.extend(threat(url, settings=settings, blocked=blocked, **({"reserve_security": reserve_security} if reserve_security is not None else {})))
     except SecurityAllowance:
         gaps.append("Google Web Risk: ShopSleuth allowance used; no request was sent.")
     except Exception:

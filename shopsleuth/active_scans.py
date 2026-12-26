@@ -4,8 +4,9 @@ import uuid
 from urllib.parse import urlsplit
 from .sources import provider_json
 from .research import safe_public_url
+from .fetch import normalise, pinned_ip
 
-LABELS = {"checkphish": "CheckPhish active scan", "urlscan_private": "urlscan.io private scan"}
+LABELS = {"checkphish": "CheckPhish new scan", "urlscan_private": "urlscan.io new scan"}
 DOCS = {"checkphish": "https://bolster.ai/kbarticles/scan-apis-for-checkphish-users",
         "urlscan_private": "https://docs.urlscan.io/pages/visibility"}
 CHECK = "https://developers.bolster.ai/api/neo/scan"
@@ -13,7 +14,22 @@ URLSCAN = "https://urlscan.io/api/v1"
 CONCERNS = {"phish", "likely_phish", "suspicious", "scam", "hacked_website", "cryptojacking"}
 
 def eligible(url):
-    return safe_public_url(url) and urlsplit(url).scheme == "https"
+    try:
+        return safe_public_url(url) and urlsplit(normalise(url)).scheme == "https"
+    except (ValueError, TypeError):
+        return False
+
+
+def verify_scan_destination(url, blocked=()):
+    # The direct fetch already pinned DNS. Recheck immediately before submitting
+    # to an external scanner, rather than trusting an earlier DNS answer.
+    if not eligible(url):
+        raise ValueError("Scan unavailable")
+    hostname = urlsplit(normalise(url, blocked)).hostname
+    try:
+        pinned_ip(hostname, 443)
+    except OSError:
+        raise ValueError("Website address could not be verified for scanning.") from None
 
 def identifier(value):
     if not isinstance(value,str):
@@ -43,14 +59,16 @@ def evidence(name, concern):
         signals = ["active_scan_clear"]
     return {"source": LABELS[name], "url": DOCS[name], "facts": facts, "signals": signals}
 
-def run_scan(name,key,url):
+def run_scan(name,key,url,blocked=()):
     if name not in LABELS or not key or not eligible(url):
         raise ValueError("Scan unavailable")
+    verify_scan_destination(url, blocked)
     if name == "checkphish":
         submitted = provider_json(CHECK, body={"apiKey":key,"urlInfo":{"url":url},"scanType":"quick"}, deadline=3)
         scan_id = identifier(submitted.get("jobID"))
     else:
         private_quota(key)
+        verify_scan_destination(url, blocked)
         submitted = provider_json(URLSCAN + "/scan", headers={"API-Key":key},
                                   body={"url":url,"visibility":"private"}, deadline=3)
         if submitted.get("visibility") != "private" or submitted.get("url") != url:

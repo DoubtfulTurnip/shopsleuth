@@ -28,6 +28,8 @@ KEYS = {
     "browserless": "SHOPSLEUTH_BROWSERLESS_TOKEN",
     "browserless_cloud": "SHOPSLEUTH_BROWSERLESS_CLOUD_TOKEN",
 }
+URLSCAN_NAMES = ('urlscan', 'urlscan_private')
+URLSCAN_ENV = ('URLSCAN_API_KEY', 'URLSCAN_PRIVATE_API_KEY')
 FEED_PROVIDERS = ("phishtank", "urlhaus")
 SHARED_ONLY = (*FEED_PROVIDERS, "nzbn")
 FEED_KEY_PATTERN = r"[A-Za-z0-9_-]{8,256}"
@@ -82,7 +84,8 @@ def provider_env(name):
     prefix = f"SHOPSLEUTH_{name.upper()}"
     fields = {"enabled": prefix + "_ENABLED"}
     if name in KEYS:
-        fields["secret"] = KEYS[name]
+        fields["secret"] = (next((env for env in URLSCAN_ENV if env in os.environ), URLSCAN_ENV[0])
+                            if name in URLSCAN_NAMES else KEYS[name])
     if name in LOCAL_ENDPOINTS or name == "browserless_cloud":
         fields["endpoint"] = prefix + "_URL"
     if name in FETCH_PRIORITY:
@@ -251,7 +254,34 @@ def load(database, box):
     return row["revision"], values
 
 
+def urlscan_config(values, name):
+    """Resolve old two-slot stores without discarding or silently choosing a key."""
+    config = dict(values.get(name, {}))
+    if name not in URLSCAN_NAMES:
+        return config
+    saved = [values.get(n, {}).get("secret") for n in URLSCAN_NAMES]
+    keys = {key for key in saved if key}
+    env = [os.environ[k] for k in URLSCAN_ENV if k in os.environ]
+    config["_urlscan_saved"] = bool(any(env)) if env else bool(keys)
+    config["_urlscan_conflict"] = len(set(env)) > 1 if env else len(keys) > 1
+    config.pop("secret", None)
+    if len(keys) == 1:
+        config["secret"] = next(iter(keys))
+    return config
+
+
+def urlscan_personal(overrides):
+    keys = {overrides[n] for n in URLSCAN_NAMES if overrides.get(n)}
+    return (next(iter(keys)) if len(keys) == 1 else "", len(keys) > 1)
+
+
 def secret_for(name, config, overrides=None):
+    if name in URLSCAN_NAMES:
+        if overrides and any(n in overrides for n in URLSCAN_NAMES):
+            key, conflict = urlscan_personal(overrides)
+            return "" if conflict else key
+        if config.get("_urlscan_conflict"):
+            return ""
     if overrides and name in overrides and name not in SHARED_ONLY:
         return overrides[name]
     def parse(raw):
@@ -312,7 +342,7 @@ def view(revision, settings, editable=True):
     local_active = editable and is_enabled("searxng", local) and ready("searxng", local)
     selected_ai, ai_conflict = ai_selection(settings)
     for name in PROVIDER_NAMES:
-        config = settings.get(name, {})
+        config = urlscan_config(settings, name)
         enabled = is_enabled(name, config)
         configured = ready(name, config) if name in ("searxng", "ollama", *KEYLESS_CONTEXT) or name in CLOUD_AI_FIELDS or name in renderers.LABELS else bool(secret_for(name, config))
         record = {
@@ -327,7 +357,10 @@ def view(revision, settings, editable=True):
         if name in KEYS:
             secret = secret_for(name, config)
             record["credential_configured"] = editable and bool(secret)
-            fields["secret"] = "env" if "secret" in record["locked"] else ("admin" if "secret" in config else "unset")
+            fields["secret"] = "env" if "secret" in record["locked"] else ("admin" if "secret" in config or config.get("_urlscan_saved") else "unset")
+            if name in URLSCAN_NAMES:
+                record["credential_conflict"] = bool(config.get("_urlscan_conflict"))
+                record["credential_saved"] = editable and bool(config.get("_urlscan_saved"))
         if name == "ollama":
             record["model"], fields["model"] = ollama_model(config)
         if name in CLOUD_AI_FIELDS:
@@ -522,6 +555,41 @@ def update_provider(name, prior, changes):
     return candidate
 
 
+def set_urlscan_key(settings, updates):
+    # Both older API field names are accepted, but one credential owns both
+    # functions. Conflicting legacy values stay intact until explicitly replaced.
+    changes = [(name, updates[name]) for name in URLSCAN_NAMES if name in updates]
+    if any(not isinstance(fields, dict) for _, fields in changes):
+        raise InvalidSettings("Provider settings must be an object.")
+    key_changes = [(name, {k: fields[k] for k in ("secret", "clear_secret") if k in fields})
+                   for name, fields in changes if "secret" in fields or "clear_secret" in fields]
+    if not key_changes:
+        return
+    change = key_changes[0][1]
+    if change.get("clear_secret") is True and any("enabled" in provider_locks(name)
+            and is_enabled(name, settings.get(name, {})) for name in URLSCAN_NAMES):
+        raise InvalidSettings("Turn off the environment-managed urlscan.io check before removing its key.", field="secret", provider="urlscan")
+    if any(other != change for _, other in key_changes):
+        raise InvalidSettings("Enter one urlscan.io API key for both checks.", field="secret", provider="urlscan")
+    try:
+        candidate = update_provider("urlscan", {}, change)
+    except InvalidSettings as error:
+        error.provider = "urlscan"
+        raise
+    if "secret" not in candidate:
+        return
+    for name in URLSCAN_NAMES:
+        prior = dict(settings.get(name, {}))
+        prior.pop("secret", None)
+        if name == "urlscan":
+            prior["secret"] = candidate["secret"]
+        if change.get("clear_secret") and "enabled" not in provider_locks(name):
+            prior["enabled"] = False
+        settings[name] = prior
+    for name, fields in changes:
+        updates[name] = {field: value for field, value in fields.items() if field not in ("secret", "clear_secret")}
+
+
 def save_settings(path, key, document):
     box = cipher(key)
     if not isinstance(document, dict) or set(document) not in ({"revision", "providers"}, {"revision", "app"}):
@@ -558,13 +626,24 @@ def save_settings(path, key, document):
                     raise InvalidSettings(f"{label} must be a whole number from {minimum} to {maximum}.", field=field)
             settings["app"] = candidate
         else:
+            updates = dict(updates)
+            set_urlscan_key(settings, updates)
             selected = [name for name in AI_PROVIDERS & updates.keys()
                         if isinstance(updates[name], dict) and updates[name].get("enabled") is True]
             if len(selected) > 1:
                 raise InvalidSettings("Enable only one AI explanation provider at a time.")
             for name, changes in updates.items():
                 try:
-                    settings[name] = update_provider(name, settings.get(name, {}), changes)
+                    raw = settings.get(name, {})
+                    candidate = update_provider(name, urlscan_config(settings, name), changes)
+                    if name in URLSCAN_NAMES:
+                        # Never duplicate the resolved key in the encrypted store.
+                        candidate.pop("secret", None)
+                        candidate.pop("_urlscan_saved", None)
+                        candidate.pop("_urlscan_conflict", None)
+                        if "secret" in raw:
+                            candidate["secret"] = raw["secret"]
+                    settings[name] = candidate
                     if name in FEED_PROVIDERS and (changes.get("enabled") is False or changes.get("clear_secret") or "secret" in changes):
                         db.execute("DELETE FROM threat_feed_cache WHERE provider=?", (name,))
                 except InvalidSettings as error:
@@ -640,7 +719,7 @@ def worker_settings(path, key, owner=None):
     if selected_ai == "ollama" and ready("ollama", local_ai):
         active["ollama"] = {"endpoint": endpoint_field("ollama", local_ai)[0], "model": ollama_model(local_ai)[0]}
     for name in KEYS:
-        config = settings.get(name, {})
+        config = urlscan_config(settings, name)
         if name in CLOUD_AI_FIELDS and selected_ai != name:
             continue
         if name == "brave" and "SHOPSLEUTH_SEARXNG_URL" in active:

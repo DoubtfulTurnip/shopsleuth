@@ -58,7 +58,7 @@ def probe(path, storage_key, name):
         raise ProbeConfiguration("Choose a supported provider.")
     with connection(path) as db:
         _, values = settings.load(db, settings.cipher(storage_key))
-        config = values.get(name, {})
+        config = settings.urlscan_config(values, name)
     if name in ("searxng", "ollama"):
         endpoint = settings.endpoint_field(name, config)[0]
         if not endpoint:
@@ -80,9 +80,11 @@ def probe(path, storage_key, name):
             raise ValueError("No usable records")
         return "Domain registration lookup is connected. A test lookup worked."
     key = settings.secret_for(name, config)
+    if not key and config.get("_urlscan_conflict"):
+        raise ProbeConfiguration("Two different urlscan.io keys are configured. Save one key for both checks, or reconcile the environment variables.")
     if not key:
         raise ProbeConfiguration("Save a shared API key before testing. Personal keys are not used.")
-    if name in settings.SECURITY_CAPS and not settings.reserve_security(path,storage_key,name):
+    if name in settings.SECURITY_CAPS and name != "urlscan" and not settings.reserve_security(path,storage_key,name):
         raise ProbeUnavailable("ShopSleuth allowance used; no request was sent. Review the cap and reset period.",429)
     if name == "brave":
         data = provider_json("https://api.search.brave.com/res/v1/web/search",
@@ -100,12 +102,31 @@ def probe(path, storage_key, name):
         return "Web Risk is connected. A test safety lookup worked. This may count toward your provider allowance."
     if name == "urlscan":
         from .urlscan import sightings
-        _test_urlscan(lambda: sightings(FIXTURE_DOMAIN, key))
-        return "urlscan.io is connected. A public history lookup worked. No website was scanned."
+        from .active_scans import private_quota
+        scan = settings.is_enabled("urlscan_private", values.get("urlscan_private", {}))
+        search = settings.is_enabled("urlscan", config) or not scan
+        messages = []
+        if search:
+            if not settings.reserve_security(path, storage_key, name):
+                if not scan:
+                    raise ProbeUnavailable("ShopSleuth search allowance used; no request was sent. Review the cap and reset period.", 429)
+                messages.append("Previous scans: ShopSleuth search allowance used; search was not tested.")
+            else:
+                _test_urlscan(lambda: sightings(FIXTURE_DOMAIN, key))
+                messages.append("Previous scans: connected to urlscan.io's scan database.")
+        if scan:
+            try:
+                _test_urlscan(lambda: private_quota(key))
+                messages.append("New scans: account allowance is available.")
+            except (ProbeConfiguration, ProbeUnavailable):
+                raise
+            except (KeyError, TypeError, ValueError):
+                messages.append("New scans: no usable restricted-visibility scan allowance confirmed. Check your account plan and limits.")
+        return " ".join(messages) + " No new scan was requested."
     if name == "urlscan_private":
         from .active_scans import private_quota
         _test_urlscan(lambda: private_quota(key))
-        return "urlscan.io is connected and your account provides private scans. No website was scanned."
+        return "urlscan.io is connected. Your account has allowance for new scans with restricted visibility. No new scan was requested."
     if name == "checkphish":
         from .active_scans import run_scan
         if not settings.reserve_scan(path,storage_key,name,settings.scan_limit(name,config)[0],settings.scan_monthly_limit(name,config)[0]):

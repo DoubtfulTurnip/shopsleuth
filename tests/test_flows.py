@@ -222,6 +222,7 @@ class SourceTests(unittest.TestCase):
 
     def test_threat_match_is_reported(self):
         with patch.dict("os.environ", {"WEB_RISK_API_KEY": "k"}), \
+                patch.object(sources, "pinned_ip", return_value="93.184.216.34"), \
                 patch.object(sources, "provider_json", return_value={"threat": {"threatTypes": ["MALWARE", "X"]}}):
             result = sources.threat("https://bad.example/")
         self.assertEqual(result[0]["signals"], ["verified_threat"])
