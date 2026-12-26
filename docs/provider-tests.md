@@ -1,6 +1,6 @@
 # Admin connection tests
 
-Every Search and analysis provider has an explicit **Test connection** button. Tests use the saved global configuration, including deployment-owned fields, even when the provider is disabled for investigations. Save changed credentials, endpoints or models before testing. User profile credentials and investigation data are never used. Tests do not enable a provider, change saved settings, run inference, pull models, or bypass existing transport restrictions.
+Every Search & AI provider has an explicit **Test connection** button. Tests use the saved global configuration, including deployment-owned fields, even when the provider is disabled for investigations. Save changed credentials, endpoints or models before testing. User profile credentials and investigation data are never used. Tests do not enable a provider, change saved settings, run inference, pull models, or bypass existing transport restrictions.
 
 | Provider | Test | Meaning of success |
 |---|---|---|

@@ -146,10 +146,11 @@ The admin area includes:
 | Section | Configuration |
 | --- | --- |
 | **Appearance** | Login button label; dark/light theme remains a user choice. |
-| **Search and AI** | Optional search, threat intelligence and explanation providers. |
-| **Retailer fetch tools** | Enable/disable renderers, tier priorities, approved connection destinations. |
-| **Fetch diagnostics** | Aggregate tier outcomes and Browserless Cloud consumption, without submitted URLs or user identifiers. |
-| **Deployment controls** | Queue capacity, per-account submission limit, retailer timeout, web/worker versions and health. |
+| **Search & AI** | Search sources and AI providers for analysis. |
+| **Security & reputation** | Risk checks, active scans, threat feeds, domain and business-register information. |
+| **Page fetching** | Enable/disable renderers, tier priorities, approved connection destinations. |
+| **Troubleshooting** | Aggregate tier outcomes and Browserless Cloud consumption, without submitted URLs or user identifiers. |
+| **App health & limits** | Queue capacity, per-account submission limit, retailer timeout, web/worker versions and health. |
 | **Users and sign-in** | Verified group and avatar sync, login icon, observed roles, permitted group bounds, and staged OIDC client rotation. |
 | **Notifications & feedback** | Gotify, stateful Apprise, SMTP and administrator responses to member reports. |
 

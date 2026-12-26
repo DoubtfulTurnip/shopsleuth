@@ -100,7 +100,7 @@ def exercise(browser, base, width):
         expect(card.locator("[data-provider-probe-status]")).to_have_text("Provider is connected. A test request worked.")
         card.locator("summary").click()
     reveal_admin_menu(page)
-    page.get_by_role("link", name="Retailer fetch tools").click()
+    page.get_by_role("link", name="Page fetching").click()
     for name, label in (("firecrawl", "Firecrawl"), ("browserless", "Browserless")):
         card = page.locator(f"details:has(form[data-provider='{name}'])")
         if card.locator("summary").count() and not card.evaluate("(el) => el.open"):

@@ -21,7 +21,7 @@
 <nav class="workspace-nav" aria-label="Workspace"><a class="button nav-action" href="{{ url_for('admin_page') }}">Back to Admin</a></nav>
 </div></header>
 <main id="main" class="shell workspace admin-workspace">
-<header class="admin-intro"><h1>Notifications</h1><p>Optional operational alerts for failed investigations, missing evidence and new user feedback. Notifications contain no customer data; repeated alerts are limited to once per category and channel every 30 minutes.</p></header>
+<header class="admin-intro"><h1>Notifications</h1><p>Set up alerts for failed checks, missing evidence and new feedback. Alerts exclude customer data; repeats are limited to once per category and channel every 30 minutes.</p></header>
 <div class="admin-layout">
 {% set admin_page_key = 'notifications' %}
 {% include 'admin_navigation.html' %}

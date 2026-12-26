@@ -579,7 +579,7 @@ class AdminSettingsTests(unittest.TestCase):
         from shopsleuth.settings import worker_settings
         self.login(["users", "admins"])
         route = self.client.get("/admin/settings")
-        self.assertIn(b"Retailer fetch tools", route.data)
+        self.assertIn(b"Page fetching", route.data)
         env = {"SHOPSLEUTH_BROWSERLESS_CLOUD_TOKEN": FIXTURE_TOKEN,
                "SHOPSLEUTH_BROWSERLESS_CLOUD_MONTHLY_LIMIT": "31",
                "SHOPSLEUTH_BROWSERLESS_CLOUD_URL": "https://production-lon.browserless.io",
