@@ -404,13 +404,21 @@ def update_provider(name, prior, changes):
             # It remains unusable until separately approved and isolated.
             draft_allowed = name in ("firecrawl", "browserless") and not choices and bool(canonical)
             if value and (not isinstance(value, str) or (canonical if name in ("firecrawl", "browserless") else value) not in choices) and not draft_allowed:
-                raise InvalidSettings("Choose a deployment-approved private provider endpoint.", field="endpoint")
+                if name in ("firecrawl", "browserless"):
+                    label = "Firecrawl" if name == "firecrawl" else "Browserless (self-hosted)"
+                    if choices:
+                        approved = ", ".join(choices[:3])
+                        if len(choices) > 3:
+                            approved += " (more in the dropdown)"
+                        raise InvalidSettings(f"{label}: this Service URL is not approved for rendering. Select a network-isolated URL: {approved}.", field="endpoint")
+                    raise InvalidSettings(f"{label}: enter a private HTTP service URL with an IP address and port. A saved draft cannot render pages until its network route is approved.", field="endpoint")
+                raise InvalidSettings("Select an approved private service URL from the dropdown.", field="endpoint")
             if value == "":
                 candidate.pop("endpoint", None)
             elif isinstance(value, str):
                 candidate["endpoint"] = private_endpoints.normalise(name, value)
             else:
-                raise InvalidSettings("Choose a deployment-approved private provider endpoint.", field="endpoint")
+                raise InvalidSettings("Enter or choose a service URL.", field="endpoint")
         else:
             if not isinstance(value, str) or value not in renderers.CLOUD_ENDPOINTS:
                 raise InvalidSettings("Choose an approved Browserless Cloud region.", field="endpoint")
