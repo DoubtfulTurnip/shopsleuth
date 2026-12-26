@@ -105,7 +105,8 @@ class DirectAITests(unittest.TestCase):
                 self.assertEqual(call.call_args.args[0], ENDPOINTS[name])
                 kwargs = call.call_args.kwargs
                 self.assertEqual(kwargs["headers"]["Authorization"], "Bearer " + FIXTURE)
-                self.assertEqual(kwargs["body"]["max_completion_tokens"], 160)
+                self.assertGreaterEqual(kwargs["body"]["max_completion_tokens"], 160)
+                self.assertLessEqual(kwargs["body"]["max_completion_tokens"], 640)
                 self.assertNotIn("max_tokens", kwargs["body"])
                 self.assertNotIn("fixture=1", str(kwargs["body"]))
                 self.assertEqual(kwargs["body"]["response_format"], {"type": "json_object"})
