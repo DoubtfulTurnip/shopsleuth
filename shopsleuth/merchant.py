@@ -1,5 +1,6 @@
 """Bounded merchant identity/policy research from directly read public sources."""
 from concurrent.futures import ThreadPoolExecutor
+from itertools import zip_longest
 import re
 from urllib.parse import urlsplit
 from bs4 import BeautifulSoup
@@ -88,7 +89,7 @@ def inspect(soup,domain,own):
     return facts,sorted(signals),sorted(names),sorted(numbers)
 
 def candidate_rows(rows,domain,blocked,allow_own):
-    found=[]; seen=set()
+    found=[]; seen=set(); hosts={}
     for row in rows[:30]:
         try:
             url=normalise(row.get("url"),blocked)
@@ -96,7 +97,7 @@ def candidate_rows(rows,domain,blocked,allow_own):
         except (TypeError,ValueError):
             continue
         if (not research.safe_public_url(url) or url in seen or host in research.GENERIC
-                or any(host.endswith("."+g) for g in research.GENERIC)):
+                or any(host.endswith("."+g) for g in research.GENERIC) or hosts.get(host,0)>=2):
             continue
         own=host==domain or host.endswith("."+domain) or domain.endswith("."+host)
         if own and not allow_own:
@@ -109,6 +110,7 @@ def candidate_rows(rows,domain,blocked,allow_own):
         if not own and not re.search(r"(?<![a-z0-9.-])"+re.escape(domain)+r"(?![a-z0-9.-])",hay,re.I):
             continue
         seen.add(url)
+        hosts[host]=hosts.get(host,0)+1
         found.append((url,own))
         if len(found)>=4:
             break
@@ -139,14 +141,15 @@ def collect(url,blocked,settings,focus,allow_own):
         return []
     domain=research.hostname(url)
     chosen=[name for name in focus if name in QUERIES][:2]
-    rows=[]
+    batches=[]
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures=[pool.submit(research.query_links,'"'+domain+'" '+QUERIES[name],blocked,settings) for name in chosen]
         for task in futures:
             try:
-                rows.extend(task.result())
+                batches.append(task.result())
             except Exception:
                 pass
+        rows=[row for group in zip_longest(*batches) for row in group if row is not None]
         leads=candidate_rows(rows,domain,blocked,allow_own)
         reads=[pool.submit(_read,link,own,domain,blocked) for link,own in leads]
         return [result for task in reads if (result:=task.result())]
@@ -156,13 +159,13 @@ def assessment(evidence):
     for row in evidence:
         signals=set(row.get("signals",[]))
         ident=row.get("id")
-        if not ident or not signals.intersection({"merchant_identity","merchant_identity_conflict","merchant_marketplace","merchant_policies"}):
+        if not ident or not signals.intersection({"merchant_identity","merchant_identity_conflict","merchant_marketplace","merchant_policies","registry_domain_match"}):
             continue
         host=research.hostname(row.get("url",""))
         read.add(host)
         if row.get("source")=="External merchant disclosure":
             external.add(host)
-        if signals.intersection({"merchant_identity","merchant_identity_conflict"}):
+        if signals.intersection({"merchant_identity","merchant_identity_conflict","registry_domain_match"}):
             identity.append(ident)
             names.update(row.get("merchant_names",[]))
             conflict |= "merchant_identity_conflict" in signals
@@ -170,7 +173,7 @@ def assessment(evidence):
             marketplace.append(ident)
         if "merchant_policies" in signals:
             policies.append(ident)
-    conflict |= len({n.casefold() for n in names})>1
+    conflict |= len({research.norm(n) for n in names})>1
     return {"identity":{"status":"conflicting" if conflict else ("reported" if identity else "unknown"),"names":sorted(names),"evidence_ids":identity},
             "marketplace":{"status":"reported" if marketplace else "unknown","evidence_ids":marketplace},
             "policies":{"status":"reported" if policies else "unknown","evidence_ids":policies},
