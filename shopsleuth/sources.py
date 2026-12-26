@@ -178,8 +178,9 @@ def search_links(query, blocked, *, settings=None,country="NZ"):
     return links
 
 
-def synthesis(evidence, deadline=8, *, settings=None, budget_fraction=1):
+def synthesis(evidence, deadline=15, *, settings=None, budget_fraction=1, diagnostics=None):
     if not evidence:
+        if diagnostics is not None: diagnostics.append("no_evidence")
         return None
     # Prioritize the most actionable directly observed facts, then bounded
     # unverified leads. Source text remains untrusted, never a tool instruction.
@@ -201,8 +202,13 @@ def synthesis(evidence, deadline=8, *, settings=None, budget_fraction=1):
         for item in selected
     )
     messages = research_playbook.summary_messages(data)
-    content = _inference(messages, settings, deadline, budget_fraction)
-    return _validated_explanation(content, selected) if content else None
+    content = _inference(messages, settings, deadline, budget_fraction, diagnostics=diagnostics) if diagnostics is not None else _inference(messages, settings, deadline, budget_fraction)
+    if not content:
+        return None
+    result = _validated_explanation(content, selected)
+    if not result and diagnostics is not None:
+        diagnostics.append("invalid_response")
+    return result
 
 
 def ai_configured(settings):
@@ -217,17 +223,21 @@ def research_focus(domain, product, *, settings=None, deadline=8, clues=()):
     return research_playbook.validate_plan(content) if content else None
 
 
-def _inference(messages, settings, deadline, budget_fraction):
+def _inference(messages, settings, deadline, budget_fraction, diagnostics=None):
+    def unavailable(code):
+        if diagnostics is not None:
+            diagnostics.append(code)
+        return None
     # Never fall back from local inference to a paid/external provider.
     if settings is not None and "ollama" in settings:
         content = ollama.chat(settings["ollama"], messages, deadline=deadline)
-        return content
+        return content or unavailable("empty_response")
     # Worker snapshots contain only the one selected cloud backend. Never
     # choose another on error, and fail closed if an ambiguous snapshot is supplied.
     names = ("openrouter",) if settings is None else CLOUD_AI_FIELDS
     active = [name for name in names if provider_setting(KEYS[name], settings)]
     if len(active) != 1:
-        return None
+        return unavailable("configuration")
     name = active[0]
     fields = CLOUD_AI_FIELDS[name]
     key = provider_setting(KEYS[name], settings)
@@ -238,15 +248,25 @@ def _inference(messages, settings, deadline, budget_fraction):
         output_price = float(provider_setting(fields["output_usd_per_million"], settings))
         cost_cap = float(budget or 0)
     except (ValueError, TypeError):
-        return None
+        return unavailable("configuration")
     if not all(math.isfinite(x) for x in (input_price, output_price, cost_cap)):
-        return None
+        return unavailable("configuration")
     if not model or (name != "openrouter" and not valid_model_field("model", model, name)) or not 0 < cost_cap <= 0.02:
-        return None
+        return unavailable("configuration")
     # UTF-8 byte count is a conservative estimate for ordinary text tokenisation.
     size = len(json.dumps(messages).encode("utf-8")) + 512
-    if input_price < 0 or output_price < 0 or (size * input_price + 160 * output_price) / 1_000_000 > cost_cap * budget_fraction:
-        return None
+    if input_price < 0 or output_price < 0:
+        return unavailable("configuration")
+    # Reasoning tokens count toward completion limits on reasoning models.
+    # Calculate an affordable cap before sending; never raise the total budget.
+    tokens = 256 if budget_fraction == 0.25 else 640
+    remaining=cost_cap*budget_fraction*1_000_000-size*input_price
+    if not math.isfinite(remaining) or remaining < 0:
+        return unavailable("budget")
+    if output_price > 0:
+        tokens=min(tokens,int(remaining/output_price))
+    if tokens < 160:
+        return unavailable("budget")
     endpoints = {
         "openrouter": "https://openrouter.ai/api/v1/chat/completions",
         "openai": "https://api.openai.com/v1/chat/completions",
@@ -255,17 +275,25 @@ def _inference(messages, settings, deadline, budget_fraction):
     body = {"model": model, "response_format": {"type": "json_object"}, "messages": messages}
     # Direct APIs document completion token limits; don't send the
     # deprecated max_tokens field to these providers.
-    body["max_tokens" if name == "openrouter" else "max_completion_tokens"] = 160
+    body["max_tokens" if name == "openrouter" else "max_completion_tokens"] = tokens
     if name == "openai":
         body["store"] = False
     result = provider_json(endpoints[name], headers={"Authorization": "Bearer " + key},
                            body=body, deadline=deadline)
-    choice = result["choices"][0]
-    if name != "openrouter" and choice.get("finish_reason") != "stop":
-        return None
-    if choice["message"].get("refusal") or not isinstance(choice["message"].get("content"), str):
-        return None
-    return choice["message"]["content"]
+    try:
+        choice = result["choices"][0]
+        finish=choice.get("finish_reason")
+        message=choice["message"]
+        if finish=="length":
+            return unavailable("output_limit")
+        if finish not in (None,"stop") or (name!="openrouter" and finish!="stop") or message.get("refusal"):
+            return unavailable("refused")
+        content=message.get("content")
+        if not isinstance(content,str) or not content.strip():
+            return unavailable("empty_response")
+        return content
+    except (KeyError,IndexError,TypeError,AttributeError):
+        return unavailable("invalid_response")
 
 
 def _validated_explanation(content, evidence):

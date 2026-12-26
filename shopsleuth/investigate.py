@@ -426,16 +426,30 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     evidence = redact_credentials(evidence, settings)
     for index, item in enumerate(evidence, 1):
         item.update(id=f"E{index}", checked=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    ai_diagnostics=[]
+    ai_options={"settings":settings}
+    if sources.ai_configured(settings):
+        ai_options["diagnostics"]=ai_diagnostics
+    if plan_attempted:
+        ai_options["budget_fraction"]=0.75
     try:
-        commentary = None if matched else redact_credentials(
-            synthesis(evidence,settings=settings,budget_fraction=0.75) if plan_attempted
-            else synthesis(evidence,settings=settings),settings)
+        commentary = None if matched else redact_credentials(synthesis(evidence,**ai_options),settings)
     except Exception:
         commentary = None
+        ai_diagnostics.append("provider_unavailable")
         gaps.append("AI-assisted explanation is unavailable.")
     ai_status="available" if commentary else ("unavailable" if sources.ai_configured(settings) and not matched else "not_configured")
-    if ai_status=="unavailable" and "AI-assisted explanation is unavailable." not in gaps:
-        gaps.append("AI-assisted explanation was not completed. The configured model, response format or cost limit may have prevented it; evidence ratings remain independent.")
+    ai_reason=ai_diagnostics[0] if ai_status=="unavailable" and ai_diagnostics else None
+    if ai_status=="unavailable":
+        reason_labels={"budget":"The estimated request exceeds the configured cost limit.",
+                       "output_limit":"The model used its completion-token allowance before returning a full answer.",
+                       "empty_response":"The model did not return a visible explanation.",
+                       "invalid_response":"The model returned an invalid or uncited explanation.",
+                       "configuration":"The configured AI model or pricing is incomplete.",
+                       "refused":"The model did not complete this request.",
+                       "provider_unavailable":"The AI provider could not complete the request.",
+                       "no_evidence":"There was no evidence to summarize."}
+        gaps.append("AI explanation not completed: "+reason_labels.get(ai_reason,"The configured AI did not return a usable response.")+" Evidence ratings remain independent.")
     shopping = redact_credentials(research.assessment(evidence, identified, reviews, offers, possible, listings, region, region_source=region_source), settings)
     shopping["mode"]="merchant" if homepage and not identified and not hint else "product"
     shopping["product"]["applicable"]=shopping["mode"]=="product"
@@ -474,6 +488,8 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         summary = "We found some information, but could not establish whether this shop is reliable."
         if merchant_details["identity"]["status"]=="reported":
             summary="Published sources give some information about who operates the shop. Its identity and reliability are not independently confirmed."
+        elif merchant_details["history"]["status"]=="reported":
+            summary="A directly read source provides historical operating or ownership information; the current operator remains unconfirmed."
         if shopping["website"]["score"] is not None:
             summary = "Independent published ratings give some insight into this shop. They do not guarantee safe shopping."
     else:
@@ -486,20 +502,22 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     elif concern or conflict or registration_concern or decision_ids or (shopping["website"]["score"] is not None and shopping["website"]["score"]<75):
         decision={"label":"Check carefully","confidence":"Moderate" if concern or conflict or registration_concern else "Low",
                   "detail":"There are concerns or conflicting signals. Check the actual seller and buyer protection before paying."}
-    elif merchant_details["identity"]["status"]=="reported" or shopping["website"]["sources"] or shopping["product"]["sources"]:
+    elif merchant_details["identity"]["status"]=="reported" or merchant_details["history"]["status"]=="reported" or shopping["website"]["sources"] or shopping["product"]["sources"]:
         decision={"label":"Some useful evidence","confidence":"Moderate" if shopping["website"]["confidence"]=="Moderate" else "Low",
                   "detail":"Published information helps you investigate further but does not establish a safe purchase."}
     else:
         decision={"label":"More verification needed","confidence":"Low",
                   "detail":"We did not find enough verified information for a useful trust assessment."}
+    if merchant_details["history"]["status"]=="reported" and merchant_details["identity"]["status"]!="reported" and not matched:
+        decision["detail"]+=" Historical operating/ownership information was found; the current operator is still unconfirmed."
     review_ids=[row["id"] for row in evidence if any(f.startswith("Published rating ") for f in row.get("facts",[]))]
     if merchant_details["coverage"]["registry_verified"]:
         decision_ids.extend(row["id"] for row in evidence if "registry_domain_match" in row.get("signals",[]))
-    decision["evidence_ids"]=list(dict.fromkeys(decision_ids+merchant_details["identity"]["evidence_ids"]+merchant_details["policies"]["evidence_ids"]+review_ids))
+    decision["evidence_ids"]=list(dict.fromkeys(decision_ids+merchant_details["identity"]["evidence_ids"]+merchant_details["policies"]["evidence_ids"]+merchant_details["history"]["evidence_ids"]+review_ids))
     return {
         "recommendation": "Avoid" if matched else "Caution" if concern or registration_concern or recall_signals.intersection({"verified_product_recall","possible_product_recall"}) else "Insufficient information",
         "confidence": "High" if matched else shopping["website"]["confidence"],
         "summary": summary,
-        "decision":decision,"ai_explanation": commentary, "ai_status":ai_status,"research_plan_status":"available" if ai_focus else ("unavailable" if plan_attempted else "not_configured"), "shopping": shopping,
+        "decision":decision,"ai_explanation": commentary, "ai_status":ai_status,"ai_reason":ai_reason,"research_plan_status":"available" if ai_focus else ("unavailable" if plan_attempted else "not_configured"), "shopping": shopping,
         "evidence": evidence, "limitations": gaps, "checked_at": int(time.time()),
     }

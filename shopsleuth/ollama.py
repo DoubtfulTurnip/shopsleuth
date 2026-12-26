@@ -43,7 +43,7 @@ def chat(config, messages, *, deadline):
         with session.post(
             url + "/api/chat",
             json={"model": model, "messages": messages, "format": "json", "stream": False,
-                  "options": {"num_predict": 160, "num_ctx": 4096}},
+                  "options": {"num_predict": 640, "num_ctx": 4096}},
             headers={"Accept": "application/json", "Accept-Encoding": "identity"},
             timeout=(2, read_timeout),
             stream=True,
