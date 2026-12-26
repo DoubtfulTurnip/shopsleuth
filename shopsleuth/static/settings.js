@@ -264,7 +264,7 @@ function show(settings) {
 async function settingsRequest(options) {
   const response = await fetch("/api/admin/settings", options);
   if (response.status === 401 || response.status === 403) {
-    throw new Error("Administrator access may have expired. Choose Refresh administrator access in Appearance.");
+    throw new Error("Administrator permission is required. If your provider group has changed, use Sync account in Users and sign-in; if signed out, sign in again.");
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -617,7 +617,7 @@ async function loadHealth() {
   try {
     const response = await fetch("/api/admin/health");
     if (response.status === 401 || response.status === 403) {
-      throw new Error("Administrator access may have expired. Choose Refresh administrator access in Appearance.");
+      throw new Error("Administrator permission is required. If your provider group has changed, use Sync account in Users and sign-in; if signed out, sign in again.");
     }
     if (!response.ok) throw new Error("Health is unavailable. Refresh to try again.");
     const health = await response.json();

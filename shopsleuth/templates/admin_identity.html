@@ -26,7 +26,7 @@
   <header class="admin-intro">
     <p class="section-label">Administration</p>
     <h1>Users and sign-in</h1>
-    <p>Connect your identity provider and choose who can access ShopSleuth.</p>
+    <p>Manage how people sign in, who can use ShopSleuth, and how the sign-in button looks.</p>
   </header>
   <div class="admin-layout">
     {% set admin_page_key = 'identity' %}
@@ -38,7 +38,7 @@
       <a class="button secondary" href="#groups-title">Access and roles</a>
       <a class="button secondary" href="#users">Users</a>
     </nav>
-    <p class="identity-refresh"><a class="button secondary" href="/account/refresh?return=identity">Refresh my administrator access</a></p>
+
 
   <p id="identity-status" class="identity-status" role="status" aria-live="polite">Loading sign-in settings.</p>
   <section class="admin-section" aria-labelledby="oidc-title">
@@ -48,23 +48,23 @@
         <div><h3>Provider configuration</h3><p id="oidc-active" class="field-help"></p></div>
         <span class="identity-chip" id="oidc-source-chip">Configured</span>
       </div>
-      <p class="field-help">Create an OpenID Connect application with your identity provider (such as Authentik), register the callback URL, then enter the matching client credentials.</p>
+      <p class="field-help">Use an OpenID Connect (OIDC) application in your sign-in provider, such as Authentik. Follow these steps to connect it to ShopSleuth.</p>
+      <h4 class="identity-step"><span>1</span> Identify your provider</h4>
       <div class="identity-fields integration-settings">
         <label for="oidc-issuer">Issuer URL</label>
         <input id="oidc-issuer" type="url" disabled aria-describedby="issuer-source">
-        <p class="field-help" id="issuer-source">Managed by deployment: OIDC_ISSUER. To change the trusted provider, update .env / Compose and redeploy.</p>
+        <p class="field-help" id="issuer-source">Set in your server environment (OIDC_ISSUER). This is the exact issuer published by your provider, not its login page. To change the trusted provider, update OIDC_ISSUER in .env / Compose and redeploy. It cannot be changed here.</p>
+        <h4 class="identity-step"><span>2</span> Register the callback</h4>
         <label for="oidc-callback">Redirect URI (callback URL)</label>
         <div class="identity-copy-row">
           <input id="oidc-callback" type="url" disabled aria-describedby="callback-source">
           <button type="button" class="secondary" id="oidc-copy-callback">Copy callback URL</button>
         </div>
-        <p class="field-help" id="callback-source">Copy this exact URL into your provider's allowed redirect URIs. It is derived from APP_URL in deployment.</p>
+        <p class="field-help" id="callback-source">Copy this exact URL into your provider’s allowed redirect URLs. ShopSleuth creates it from the server’s public APP_URL; change APP_URL in .env / Compose and redeploy if the public address changes.</p>
         <p id="oidc-copy-status" class="field-help" role="status" aria-live="polite"></p>
       </div>
-      <div class="identity-connection-check">
-        <button type="button" class="secondary" id="oidc-discovery-test">Test connection</button>
-        <p id="oidc-discovery-status" class="field-help" role="status" aria-live="polite">Checks the provider's public discovery and available signing keys. No credentials are sent.</p>
-      </div>
+      <h4 class="identity-step"><span>3</span> Enter the client credentials</h4>
+      <p class="field-help">In your provider, open the OIDC application’s credentials. Use its client ID and secret. Do not use your personal password.</p>
       <form id="oidc-form" class="integration-settings" autocomplete="off">
         <label for="oidc-client-id">Client ID</label>
         <input id="oidc-client-id" type="text" required maxlength="128" spellcheck="false" aria-describedby="oidc-client-source">
@@ -75,6 +75,8 @@
         <div class="app-limit-actions"><button type="submit">Save client changes</button></div>
         <p id="oidc-client-status" class="field-help" role="status" aria-live="polite"></p>
       </form>
+      <h4 class="identity-step"><span>4</span> Verify and apply</h4>
+      <p id="oidc-verify-help" class="field-help">Save the changes, test by signing in as yourself, then apply the verified changes within ten minutes. Current sign-in stays unchanged until you apply.</p>
       <div id="oidc-workflow" class="identity-workflow" hidden>
         <p id="oidc-draft" role="status"></p>
         <div id="oidc-actions" class="app-limit-actions" hidden>
@@ -82,13 +84,13 @@
           <button type="button" id="oidc-activate">Apply verified changes</button>
           <button type="button" id="oidc-discard" class="danger">Discard draft</button>
         </div>
-        <p class="field-help">Live sign-in stays unchanged until the same administrator verifies and applies these changes.</p>
+        <p class="field-help">Use the same administrator account when testing and applying. Discarding a draft leaves sign-in unchanged.</p>
       </div>
       <details class="identity-advanced" id="oidc-advanced">
         <summary>Advanced sign-in options</summary>
         <form class="integration-settings identity-panel" id="oidc-protocol-form" hidden>
           <h3>Scopes and sign-in behaviour</h3>
-          <p class="field-help">OpenID and profile are required. Authentik's profile scope normally supplies groups and may supply a profile picture. Add optional scopes only if your provider needs them.</p>
+          <p class="field-help">Most installations can keep these defaults. OpenID and profile are required. Authentik normally returns groups through its profile scope and may include a picture. Request email or groups separately only if your provider needs those scopes.</p>
           <fieldset class="identity-scope-options">
             <legend>Requested scopes</legend>
             <label><input type="checkbox" checked disabled> openid (required)</label>
@@ -98,7 +100,7 @@
           </fieldset>
           <p id="oidc-scope-source" class="field-help" aria-live="polite"></p>
           <label for="oidc-prompt">Login prompt</label>
-          <select id="oidc-prompt" aria-describedby="oidc-prompt-source"><option value="">Provider default (use existing session)</option><option value="login">Require fresh authentication</option></select>
+          <select id="oidc-prompt" aria-describedby="oidc-prompt-source"><option value="">Use provider’s normal sign-in behaviour</option><option value="login">Ask users to authenticate again</option></select>
           <p id="oidc-prompt-source" class="field-help" aria-live="polite"></p>
           <div class="app-limit-actions"><button type="submit" id="oidc-protocol-save">Save sign-in options</button></div>
           <p id="oidc-protocol-status" class="field-help" role="status" aria-live="polite"></p>
@@ -109,29 +111,34 @@
               <button type="button" id="oidc-protocol-activate">Apply verified options</button>
               <button type="button" class="danger" id="oidc-protocol-discard">Discard options draft</button>
             </div>
-            <p class="field-help">Testing and applying these options is separate from replacing client credentials.</p>
+            <p class="field-help">These changes are tested separately from client credentials. They take effect for future sign-ins only after verification and application.</p>
           </div>
         </form>
       </details>
       <details class="identity-advanced identity-deployment">
-        <summary>Discovery and recovery (deployment settings)</summary>
+        <summary>Provider checks and recovery (advanced)</summary>
+        <p class="field-help">Use this section to troubleshoot sign-in or recover from an invalid configuration. These server settings protect which provider and recovery client ShopSleuth trusts.</p>
+        <div class="identity-connection-check">
+          <button type="button" class="secondary" id="oidc-discovery-test">Test connection</button>
+          <p id="oidc-discovery-status" class="field-help" role="status" aria-live="polite">Checks that the provider publishes valid sign-in information. This sends no credentials and does not test a user login.</p>
+        </div>
         <div class="integration-settings identity-fields">
           <label for="oidc-discovery">Discovery metadata URL</label>
           <input id="oidc-discovery" disabled aria-describedby="discovery-source">
-          <p id="discovery-source" class="field-help">Derived from OIDC_ISSUER. Provider endpoints and signing keys come from trusted discovery.</p>
+          <p id="discovery-source" class="field-help">Created automatically from OIDC_ISSUER. ShopSleuth reads the provider’s sign-in addresses and verification keys here.</p>
           <label for="oidc-recovery">Recovery client ID</label>
           <input id="oidc-recovery" disabled aria-describedby="recovery-source">
-          <p id="recovery-source" class="field-help">Deployment: OIDC_RECOVERY_CLIENT_ID.</p>
+          <p id="recovery-source" class="field-help">Set in OIDC_RECOVERY_CLIENT_ID. This is a fallback client, separate from the ordinary client above. Keep it valid at your trusted provider.</p>
           <label for="oidc-recovery-secret">Recovery client secret</label>
           <input id="oidc-recovery-secret" type="password" disabled aria-describedby="recovery-secret-source">
-          <p id="recovery-secret-source" class="field-help">Deployment: OIDC_RECOVERY_CLIENT_SECRET. Never displayed.</p>
+          <p id="recovery-secret-source" class="field-help">Set in OIDC_RECOVERY_CLIENT_SECRET. The secret is never shown.</p>
           <label for="oidc-web-client">Allow WebUI client changes</label>
           <input id="oidc-web-client" disabled aria-describedby="web-client-source">
-          <p id="web-client-source" class="field-help">Deployment: OIDC_ALLOW_WEB_CLIENT and valid recovery credentials.</p>
+          <p id="web-client-source" class="field-help">To allow client changes here, set OIDC_ALLOW_WEB_CLIENT=1, keep valid recovery credentials, and omit both OIDC_CLIENT_ID and OIDC_CLIENT_SECRET. Redeploy after changing these variables.</p>
           <label for="oidc-deployment-only">Deployment-only recovery mode</label>
           <input id="oidc-deployment-only" disabled aria-describedby="deployment-only-source">
-          <p id="deployment-only-source" class="field-help">Deployment: OIDC_USE_DEPLOYMENT_ONLY. Use to recover sign-in if a saved configuration fails.</p>
-          <p class="field-help">S256 PKCE, signed identity tokens, verified group claims and the registered callback are mandatory. Sign-out revokes the local session.</p>
+          <p id="deployment-only-source" class="field-help">Emergency recovery only: set OIDC_USE_DEPLOYMENT_ONLY=1 in .env / Compose and redeploy to ignore saved web settings and use valid deployment credentials. Remove the override and redeploy when recovery is complete.</p>
+          <p class="field-help">ShopSleuth verifies the provider, signed identity, group membership and callback before granting access. These protections cannot be switched off here.</p>
         </div>
       </details>
     </div>
@@ -140,7 +147,7 @@
     <h2 id="appearance-title">Login appearance</h2>
     <div class="report identity-panel">
       <h3>Login button icon</h3>
-      <p class="field-help">This only changes the sign-in button's appearance, not the identity provider or access permissions.</p>
+      <p class="field-help">Preview the sign-in button below. Changing its label or image does not affect sign-in or permissions.</p>
       <div class="identity-login-preview" aria-label="Sign-in button preview">
         <img id="login-icon-preview" class="login-icon-preview" alt="Current login button icon" width="28" height="28" hidden>
         <span id="login-label-preview">Sign in</span>
@@ -159,11 +166,11 @@
   <section class="admin-section" aria-labelledby="groups-title">
     <h2 id="groups-title">Access and roles</h2>
     <div class="report identity-panel">
-      <p class="field-help">Users are assigned permissions from verified provider group claims. Changes apply during sign-in or account refresh.</p>
+      <p class="field-help">Your sign-in provider controls group membership. ShopSleuth checks those verified groups when someone signs in or refreshes their account.</p>
       <div class="identity-fields integration-settings">
         <label for="oidc-admin-groups">Administrator groups</label>
         <input id="oidc-admin-groups" type="text" disabled aria-describedby="admin-groups-source">
-        <p id="admin-groups-source" class="field-help">Managed by deployment: OIDC_ADMIN_GROUPS. Keep at least one trusted administrator.</p>
+        <p id="admin-groups-source" class="field-help">Set in your server environment (OIDC_ADMIN_GROUPS). Only members of these groups can administer ShopSleuth. Change membership in your provider; change the group names in .env / Compose and redeploy. Keep at least one trusted administrator.</p>
         <label for="oidc-allowed-groups">Approved member groups</label>
         <input id="oidc-allowed-groups" disabled aria-describedby="allowed-groups-source">
         <p class="field-help" id="allowed-groups-source"></p>
@@ -178,12 +185,13 @@
         <button type="button" class="secondary" id="identity-groups-reset">Use deployment defaults</button></div>
         <p id="oidc-groups-status" class="field-help" role="status" aria-live="polite"></p>
       </form>
-      <p class="field-help">Administrator access follows verified group membership during your normal sign-in session. Use Refresh my administrator access to check for group changes now.</p>
+      <p><a class="button secondary" href="/account/refresh?return=identity">Sync account</a></p>
+      <p class="field-help">Only needed after your group membership changes at the provider. Sync your account to update your role without signing out.</p>
     </div>
   </section>
   <section class="admin-section" id="users" aria-labelledby="users-title">
     <h2 id="users-title">ShopSleuth users</h2>
-    <p>Roles and matching groups reflect the last successful sign-in or account refresh. The provider remains the source of truth; this is not a live directory.</p>
+    <p>See people who have signed in to ShopSleuth before, their last recorded role and matching groups. This list is not a live provider directory; updates appear when people next sign in or refresh their account.</p>
     <div class="report identity-panel">
       <p id="users-status" role="status">Loading users.</p>
       <ul id="identity-users" class="identity-users"></ul>

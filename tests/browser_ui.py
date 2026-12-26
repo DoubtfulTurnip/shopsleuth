@@ -683,6 +683,7 @@ def exercise(browser, base, width, height, output, database):
     page.get_by_role("button", name="Copy callback URL").click()
     expect(page.locator("#oidc-copy-status")).to_have_text("Callback URL copied.")
     with patch("shopsleuth.identity_http.discovery_check", return_value="Provider discovery is connected. Sign-in has not been tested."):
+        page.get_by_text("Provider checks and recovery (advanced)", exact=True).click()
         page.get_by_role("button",name="Test connection",exact=True).click()
         expect(page.locator("#oidc-discovery-status")).to_contain_text("Sign-in has not been tested")
     expect(page.locator("#oidc-admin-groups")).to_be_disabled()
@@ -731,7 +732,7 @@ def exercise(browser, base, width, height, output, database):
         expect(page.locator("#identity-group-options input").first).to_be_disabled()
         expect(page.locator("#oidc-groups-source")).to_contain_text("OIDC_ALLOWED_GROUPS")
         assert "synthetic-env-secret" not in page.content()
-        page.get_by_text("Discovery and recovery (deployment settings)", exact=True).click()
+        page.get_by_text("Provider checks and recovery (advanced)", exact=True).click()
         expect(page.locator("#oidc-discovery")).to_be_disabled()
         expect(page.locator("#oidc-recovery")).to_have_value("fixture")
         assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")

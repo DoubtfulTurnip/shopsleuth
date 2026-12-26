@@ -10,7 +10,7 @@ async function api(path, body, confirmed = false) {
   const response = await fetch(path, body === undefined ? {} : {method: "POST",
     headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf, ...(confirmed ? {"X-Confirm-Destructive":"yes"} : {})}, body: JSON.stringify(body)});
   const data = await response.json().catch(() => ({}));
-  if ([401, 403].includes(response.status)) throw new Error("Administrator access may have expired. Choose Refresh my administrator access.");
+  if ([401, 403].includes(response.status)) throw new Error("Administrator permission is required. If your provider group has changed, use Sync account in Access and roles; if signed out, sign in again.");
   if (!response.ok) {
     const error = new Error(data.error || "This action could not be completed.");
     error.fields = data.fields || {};
@@ -30,22 +30,34 @@ function show(data) {
   get("oidc-deployment-only").value = data.deployment_only ? "Enabled" : "Disabled";
   get("oidc-admin-groups").value = data.admin_groups.join(", ") || "None";
   const sources = {
-    admin: "WebUI", env: "OIDC_CLIENT_ID and OIDC_CLIENT_SECRET", recovery: "deployment recovery",
+    admin: "saved in ShopSleuth", env: "server environment", recovery: "server fallback client",
   };
-  get("oidc-active").textContent = "Current client: " + data.current_id + " (" + sources[data.source] + ")";
-  get("oidc-source-chip").textContent = data.client_lock ? "Deployment managed" : "Client configured";
+  get("oidc-active").textContent = "Active client: " + data.current_id + " (" + sources[data.source] + ")";
+  get("oidc-source-chip").textContent = data.client_lock ? "Client editing locked" : "Client editing enabled";
   get("login-label-preview").textContent = data.login_label || "Sign in";
   get("oidc-recovery").value = data.recovery_id || "Not configured";
   get("oidc-recovery-secret").placeholder = data.recovery_id ? "********" : "Not configured";
-  const lock = data.client_lock ? data.client_lock + " Redeploy after changing the environment." : null;
-  get("oidc-client-source").textContent = lock || "Use the exact client ID from your provider. Saving changes creates a draft.";
-  get("oidc-secret-source").textContent = data.client_lock?.includes("OIDC_CLIENT_SECRET")
-    ? "Managed by OIDC_CLIENT_SECRET. The configured secret is never displayed."
-    : lock || "Current secret is hidden. Supply the matching replacement secret only when changing client credentials.";
+  let lock = "";
+  if (data.client_lock?.includes("OIDC_USE_DEPLOYMENT_ONLY")) {
+    lock = "Emergency recovery is active (OIDC_USE_DEPLOYMENT_ONLY). Remove the override from .env / Compose and redeploy to restore normal settings.";
+  } else if (data.client_lock?.includes("OIDC_CLIENT_ID")) {
+    lock = "Set in the server environment. Omit both OIDC_CLIENT_ID and OIDC_CLIENT_SECRET, enable OIDC_ALLOW_WEB_CLIENT=1 and keep valid recovery credentials in .env / Compose, then redeploy to edit this pair here.";
+  } else if (data.client_lock?.includes("OIDC_ALLOW_WEB_CLIENT")) {
+    lock = "Server policy disables client editing. Enable OIDC_ALLOW_WEB_CLIENT=1 with valid recovery credentials and redeploy.";
+  } else if (data.client_lock) {
+    lock = data.client_lock;
+  }
+  get("oidc-client-source").textContent = lock || "Enter the client ID exactly as shown in your provider. Saving creates a draft, not a live change.";
+  get("oidc-secret-source").textContent = lock
+    ? (data.client_lock.includes("OIDC_CLIENT_ID") ? "Managed by OIDC_CLIENT_SECRET and locked with the client ID. The configured secret is never shown." : "Client secret is locked together with the client ID. The configured secret is never shown.")
+    : "Enter the matching replacement client secret. The existing secret is hidden.";
+  get("oidc-verify-help").textContent = data.client_lock
+    ? "Client editing is locked. Follow the server instructions above; live credentials cannot be changed from this page."
+    : "Save the changes, test by signing in as yourself, then apply the verified changes within ten minutes. Current sign-in stays unchanged until you apply.";
   get("oidc-client-id").value = data.candidate_id || data.current_id;
   get("oidc-secret").placeholder = data.current_id || data.candidate_id ? "********" : "Enter replacement secret";
   get("oidc-draft").textContent = data.candidate_id
-    ? "Saved changes: " + data.candidate_id + (data.proof_ready ? ". Sign-in verified; apply when ready." : ". Test sign-in before applying.")
+    ? "Saved changes: " + data.candidate_id + (data.proof_ready ? ". Sign-in verified. Apply within ten minutes of verification." : ". Test sign-in before applying.")
     : "No client draft.";
   get("oidc-workflow").hidden = !data.candidate_id;
   for (const control of get("oidc-form").elements) control.disabled = Boolean(data.client_lock);
@@ -68,8 +80,8 @@ function show(data) {
   for (const [field, id] of [["scopes", "oidc-scope-source"], ["prompt", "oidc-prompt-source"]]) {
     const record = protocol[field];
     const current = Array.isArray(record.value) ? record.value.join(" ") : record.value || "Provider default";
-    const message = "Live: " + current + " (" + record.source + "). ";
-    get(id).textContent = message + (record.lock ? record.lock + (record.lock === "Managed by " + record.env + "." ? " Remove " + record.env + " from deployment and redeploy to edit here." : "") : "Editable here. " + record.env + " in deployment takes priority.");
+    const message = "Live: " + current + " (" + ({env: "server environment", WebUI: "saved in ShopSleuth", default: "default"}[record.source] || record.source) + "). ";
+    get(id).textContent = message + (record.lock ? record.lock + (record.lock === "Managed by " + record.env + "." ? " Remove " + record.env + " from .env / Compose and redeploy to edit here." : record.lock.includes("OIDC_USE_DEPLOYMENT_ONLY") ? " Emergency recovery is active. Remove that override and redeploy to restore normal settings." : "") : "Editable here. The server variable " + record.env + " takes priority if present.");
   }
   const protocolLocked = Boolean(protocol.scopes.lock && protocol.prompt.lock);
   get("oidc-protocol-save").disabled = protocolLocked;
@@ -84,8 +96,8 @@ function show(data) {
   get("oidc-protocol-draft").textContent = draft ? "Saved options: " + draft.scopes.join(" ") + "; prompt: " + (draft.prompt || "Provider default") + (data.protocol_proof_ready ? ". Verified; apply when ready." : ". Test before applying.") : "No protocol draft.";
   get("oidc-allowed-groups").value = data.allowed_groups.join(", ") || "None";
   get("allowed-groups-source").textContent = data.group_lock?.includes("OIDC_ALLOWED_GROUPS")
-    ? "Deployment-owned · OIDC_ALLOWED_GROUPS fixes member access. Remove it and configure OIDC_ALLOWED_MEMBER_GROUPS in .env / Compose, then redeploy to manage access here."
-    : "Deployment trust boundary · OIDC_ALLOWED_MEMBER_GROUPS. Change the approved choices in .env / Compose and redeploy.";
+    ? "Set in the server environment (OIDC_ALLOWED_GROUPS). Remove it and configure OIDC_ALLOWED_MEMBER_GROUPS in .env / Compose, then redeploy to choose allowed member groups here."
+    : "Server-approved member groups (OIDC_ALLOWED_MEMBER_GROUPS). Edit these available choices in .env / Compose and redeploy.";
   const rows = get("identity-group-options");
   rows.replaceChildren();
   for (const group of data.allowed_groups) {
@@ -99,7 +111,9 @@ function show(data) {
   }
   const groups = get("identity-groups");
   groups.hidden = false;
-  get("oidc-groups-source").textContent = data.group_lock ? data.group_lock + " Redeploy after changing the environment." : "WebUI · Select from deployment-approved OIDC_ALLOWED_MEMBER_GROUPS.";
+  get("oidc-groups-source").textContent = data.group_lock
+    ? data.group_lock + " Update .env / Compose and redeploy to unlock these controls."
+    : "Choose which server-approved groups may sign in as members. Administrators must still belong to an administrator group.";
   for (const control of groups.elements) control.disabled = Boolean(data.group_lock);
 }
 
@@ -217,7 +231,7 @@ async function users(page) {
       const name = document.createElement("strong");
       name.textContent = user.label;
       const detail = document.createElement("small");
-      detail.textContent = (user.role === "admin" ? "Admin" : user.role === "revoked" ? "No access" : "Member") + " | "
+      detail.textContent = (user.role === "admin" ? "Admin" : user.role === "revoked" ? "No access" : "Member") + " · Last seen: "
         + new Date(user.last_seen * 1000).toLocaleString("en-NZ");
       row.append(name, detail);
       if (user.groups) {
