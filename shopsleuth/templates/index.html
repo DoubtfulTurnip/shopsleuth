@@ -61,54 +61,57 @@
               <option value="{{ code }}"{% if code == default_region %} selected{% endif %}>{{ label }}</option>
               {% endfor %}
             </select>
-            <p class="field-help" id="region-help">We estimate the shop's target market from public listing or website clues. Choose a different country or worldwide to override it. We never use your location.</p>
+            <p class="field-help" id="region-help">We estimate from the listing or website. Choose another country or worldwide. We never use your location.</p>
           </div>
           {% if active_scan_options %}
           <details class="check-context">
               <summary><span class="context-summary-title">Optional security scans</span><span class="context-summary-hint">Send link to a scanner</span></summary>
               <fieldset><legend>Choose only if you want an external security scan</legend>
-                <p class="field-help">The selected services will visit your exact public product link and may retain scan data. Private, sensitive or uncertain links are not submitted. A scan cannot guarantee a shop is safe.</p>
+                <p class="field-help">The selected services will visit your exact public product link and may retain scan data. Private, sensitive or uncertain links are not submitted. A scan cannot guarantee a shop is safe. Checks with an active scan do not offer optional product questions.</p>
                 {% for name,label in active_scan_options.items() %}
                 <label><input type="checkbox" name="active_scans" value="{{ name }}"> {{ label }}{% if name == 'urlscan_private' %} (private only){% endif %}</label>
                 {% endfor %}
               </fieldset>
             </details>
           {% endif %}
-          <details class="check-context">
-            <summary><span class="context-summary-title">Optional details</span><span class="context-summary-hint">Product clues, source and notes</span></summary>
-            <div class="context-fields">
-              <fieldset id="product-clues" aria-describedby="product-clue-help">
-                <legend>Public product details (optional)</legend>
-                <p id="product-clue-help" class="field-help">Help us research the product if the page cannot be read. Use only publicly listed details, not personal information. Checks with these clues remain private and cannot use active external security scans.</p>
-                <div class="product-clue-fields">
-                  <label for="product-name">Product name<input type="text" id="product-name" name="product_name" maxlength="120" placeholder="e.g. Cordless desk lamp"></label>
-                  <label for="product-brand">Brand<input type="text" id="product-brand" name="product_brand" maxlength="60"></label>
-                  <label for="product-model">Model or SKU<input type="text" id="product-model" name="product_model" minlength="2" maxlength="48"></label>
-                  <label for="product-barcode">Barcode (GTIN)<input type="text" id="product-barcode" name="product_barcode" inputmode="numeric" maxlength="14" pattern="[0-9]{8}|[0-9]{12}|[0-9]{13}|[0-9]{14}" title="Enter 8, 12, 13 or 14 digits"></label>
-                </div>
-                <p id="clue-scan-note" class="field-help" aria-live="polite" hidden>Active external scans are unavailable when product details are entered.</p>
-              </fieldset>
-              <fieldset id="source" aria-describedby="source-help">
-                <legend>Where did you see it?</legend>
-                <p class="field-help" id="source-help">Choose one if you remember.</p>
-                <div class="source-choices">
-                  {% for value, label in sources.items() %}
-                  <label class="context-choice"><input type="radio" name="source" value="{{ value }}"{% if not value %} checked{% endif %}><span>{{ label }}</span></label>
-                  {% endfor %}
-                </div>
-              </fieldset>
-              <div>
-                <label for="notes">Your notes (optional)</label>
-                <textarea id="notes" rows="3" maxlength="600" placeholder="What caught your eye? Anything you want to remember?"></textarea>
-              </div>
-              <p class="field-help context-privacy-note">Your source and notes stay with your check. They are not sent to search services. Only clearly ordinary products identified from public shop pages count towards community statistics. Checks with notes or with private, sensitive or uncertain items never count.</p>
-            </div>
-          </details>
+          <p class="field-help optional-during-check">You can add optional product clues or private notes while we check the link.</p>
         </form>
         <div id="progress-panel" class="progress-panel" data-state="idle" hidden>
           <span class="state-mark" aria-hidden="true"></span>
           <div id="status" role="status" aria-live="polite" aria-atomic="true"></div>
         </div>
+        <section id="question-intake" class="question-intake" aria-labelledby="question-title" hidden>
+          <div class="question-heading">
+            <div class="question-lens" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><circle cx="21" cy="21" r="13" stroke="currentColor" stroke-width="2"/><path d="m31 31 11 11M21 14v14M14 21h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4 13V4h9M35 4h9v9M4 35v9h9" stroke="currentColor" opacity=".45" stroke-linecap="round"/></svg></div>
+            <div><p class="question-caption">While we check · Optional</p><h2 id="question-title" tabindex="-1"></h2></div>
+          </div>
+          <form id="intake-form">
+            <p id="question-help" class="field-help"></p>
+            <div id="question-input"></div>
+            <div class="question-actions">
+              <button type="submit" id="question-answer">Save answer</button>
+              <button type="button" class="secondary" id="question-skip">Skip</button>
+              <button type="button" class="secondary question-finish" id="question-finish">No more questions</button>
+            </div>
+          </form>
+          <p id="question-message" class="field-help" role="status" aria-live="polite"></p>
+          <div id="question-late" hidden>
+            <label for="question-draft">Your unsaved answer (not used)</label>
+            <textarea id="question-draft" rows="2" readonly></textarea>
+            <button id="question-copy" type="button" class="secondary">Copy answer</button>
+            <button id="question-dismiss" type="button" class="secondary">Dismiss</button>
+          </div>
+          <p class="question-footnote"><strong id="question-saved"></strong> There's no need to answer. Your report will appear as soon as it's ready.</p>
+        </section>
+        <template id="question-sources">
+          <fieldset class="question-source-group"><legend>Choose where you saw it</legend>
+            <div class="source-choices">
+              {% for value, label in sources.items() if value %}
+              <label class="context-choice"><input type="radio" name="source" value="{{ value }}"><span>{{ label }}</span></label>
+              {% endfor %}
+            </div>
+          </fieldset>
+        </template>
     </section>
     {% else %}
     <section class="checker signin" aria-labelledby="checker-title">

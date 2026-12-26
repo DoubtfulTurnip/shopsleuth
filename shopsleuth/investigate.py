@@ -257,7 +257,7 @@ def search(url, blocked, *, settings=None, region="NZ"):
     return results
 
 
-def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None, classify=None, research_cache=None, region=regions.DEFAULT_REGION, feed_lookup=None, active_scans=(), scan_lookup=None, product_hint=None):
+def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None, classify=None, research_cache=None, region=regions.DEFAULT_REGION, feed_lookup=None, active_scans=(), scan_lookup=None, product_hint=None, seal_intake=None):
     evidence = []
     gaps = [SCOPE]
     search_configured = searx.enabled(settings) or bool(provider_setting("BRAVE_SEARCH_API_KEY", settings))
@@ -313,6 +313,15 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                 gaps.append(label + " could not be checked because the URL or redirect did not pass the public-network safety check.")
             except Exception:
                 gaps.append(label + " could not be checked.")
+    if seal_intake is not None:
+        # This is the actual end of the public URL preflight, not a timer.
+        # No independent research, shared evidence cache or active scan has
+        # run yet. The owner may no longer change the immutable snapshot.
+        product_hint, private, community_allowed = seal_intake()
+        if private or not community_allowed:
+            research_cache = None
+        if private:
+            active_scans = ()
     if active_scans:
         from .active_scans import LABELS, eligible
         if not matched and ordinary and identified and eligible(url) and scan_lookup is not None:

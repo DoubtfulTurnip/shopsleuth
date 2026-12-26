@@ -212,8 +212,10 @@ def exercise(browser, base, width, height, output, database):
     action.click()
     expect(page.get_by_role("status")).to_contain_text("Queued")
     expect(page.get_by_role("status")).to_contain_text("shop.example.com")
-    expect(action).to_be_disabled()
-    expect(field).not_to_be_editable()
+    expect(action).to_be_hidden()
+    expect(field).to_be_hidden()
+    assert page.locator("#investigate button[type=submit]").is_disabled()
+    assert page.locator("#url").evaluate("el => el.readOnly")
     if output:
         page.screenshot(path=str(output / f"progress-{width}.png"))
     expect(page.get_by_role("status")).to_contain_text("Checking sources")
@@ -243,7 +245,7 @@ def exercise(browser, base, width, height, output, database):
     page.get_by_role("link", name="View report").click()
     expect(page.locator("#headline")).to_be_focused()
     expect(action).to_be_enabled()
-    assert posted == [{"url": URL, "region":"NZ"}]
+    assert posted == [{"url": URL, "region":"NZ", "intake":True}]
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     if output:
         page.screenshot(path=str(output / f"report-{width}.png"), full_page=True)
@@ -300,7 +302,7 @@ def exercise(browser, base, width, height, output, database):
     page.unroute("**/api/jobs", post_job)
     page.unroute("**/api/jobs/local-preview")
     def post_auto(route):
-        assert route.request.post_data_json == {"url": URL, "region":"AUTO"}
+        assert route.request.post_data_json == {"url": URL, "region":"AUTO", "intake":True}
         route.fulfill(status=202, json={"id": "local-auto"})
     page.route("**/api/jobs", post_auto)
     auto_report = {**REPORT, "shopping": {**REPORT["shopping"], "region_source":"currency_domain"}}
@@ -310,7 +312,7 @@ def exercise(browser, base, width, height, output, database):
     region.select_option("WORLD")
     page.unroute("**/api/jobs", post_auto)
     def post_worldwide(route):
-        assert route.request.post_data_json == {"url": URL, "region":"WORLD"}
+        assert route.request.post_data_json == {"url": URL, "region":"WORLD", "intake":True}
         route.fulfill(status=401)
     page.route("**/api/jobs", post_worldwide)
     action.click()
@@ -319,57 +321,84 @@ def exercise(browser, base, width, height, output, database):
     expect(action).to_be_enabled()
     # New account, feedback and statistics routes use the real session and SQLite fixtures.
     expect(page.get_by_role("heading", name="Community statistics")).to_be_visible()
-    optional = page.get_by_text("Optional details", exact=True)
-    source_group = page.get_by_role("group", name="Where did you see it?")
+    expect(page.get_by_text("Optional details", exact=True)).to_have_count(0)
     expect(page.get_by_role("group", name="Is the item sensitive?")).to_have_count(0)
-    expect(source_group).to_be_hidden()
-    optional.click()
-    unspecified_source = source_group.get_by_role("radio", name="Not specified", exact=True)
-    expect(unspecified_source).to_be_checked()
-    instagram = source_group.get_by_role("radio", name="Instagram")
+    expect(page.locator("#question-intake")).to_be_hidden()
+    page.unroute("**/api/jobs")
+    question_job = "synthetic-intake-preview-1"
+    question_state = {"open":True, "question":"source", "completed":{}}
+    selected = []
+    done = False
+    def intake_job(route):
+        assert route.request.post_data_json == {"url":URL,"region":"WORLD","intake":True}
+        route.fulfill(status=202,json={"id":question_job})
+    def intake_poll(route):
+        route.fulfill(json={"status":"done","report":REPORT,"intake":question_state,
+                           "context":{"source":"Instagram","notes":""}} if done else
+                      {"status":"running","intake":question_state,"target":{"url":URL,"region":"WORLD"}})
+    def intake_submit(route):
+        nonlocal done
+        payload = route.request.post_data_json
+        selected.append(payload)
+        if payload["field"] == "source":
+            question_state.update(question="product_name", completed={"source":"answer"})
+            route.fulfill(json={"intake":question_state})
+        elif payload["field"] == "product_name":
+            question_state.update(question="notes", completed={"source":"answer","product_name":"skip"})
+            route.fulfill(json={"intake":question_state})
+        else:
+            question_state.update(open=False, question=None)
+            done=True
+            route.fulfill(status=409,json={"error":"Questions have closed. This answer was not used."})
+    page.route("**/api/jobs",intake_job)
+    page.route("**/api/jobs/"+question_job,intake_poll)
+    page.route("**/api/jobs/"+question_job+"/intake",intake_submit)
+    action.click()
+    panel=page.locator("#question-intake")
+    expect(panel.get_by_role("heading",name="Where did you discover it?")).to_be_visible()
+    assert panel.get_by_role("heading").evaluate("el => {const r=el.getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight}")
+    source_group=panel.get_by_role("group",name="Choose where you saw it")
+    instagram=source_group.get_by_role("radio",name="Instagram")
     assert instagram.locator("..").bounding_box()["height"] >= 44
     instagram.locator("..").click()
     expect(instagram).to_be_checked()
     instagram.press("ArrowRight")
-    expect(source_group.get_by_role("radio", name="Facebook")).to_be_checked()
+    expect(source_group.get_by_role("radio",name="Facebook")).to_be_checked()
     instagram.locator("..").click()
-    notes = page.get_by_label("Your notes (optional)")
-    notes.fill("Synthetic notes")
-    product_name = page.get_by_label("Product name", exact=True)
-    product_model = page.get_by_label("Model or SKU")
-    product_name.fill("Example desk lamp")
-    product_model.fill("LAMP-X")
-    expect(page.locator("#clue-scan-note")).to_be_visible()
-    optional.click()
-    optional.click()
-    expect(instagram).to_be_checked()
-    expect(notes).to_have_value("Synthetic notes")
     set_mode("light")
     assert scheme() == "light"
+    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     expect(instagram).to_be_checked()
-    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     set_mode("dark")
-    assert scheme() == "dark"
-    page.unroute("**/api/jobs")
-    selected = []
-    def optional_submission(route):
-        selected.append(route.request.post_data_json)
-        route.fulfill(status=401)
-    page.route("**/api/jobs", optional_submission)
-    action.click()
-    expect(page.get_by_role("status")).to_contain_text("Your session expired")
-    assert selected == [{"url": URL, "region": "WORLD", "source": "instagram", "notes": "Synthetic notes",
-                         "product_name": "Example desk lamp", "product_model": "LAMP-X"}]
-    unspecified_source.locator("..").click()
-    notes.fill("")
-    product_name.fill("")
-    product_model.fill("")
-    action.click()
-    expect(page.get_by_role("status")).to_contain_text("Your session expired")
-    assert selected[-1] == {"url": URL, "region": "WORLD"}
-    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    panel.get_by_role("button",name="Save answer").click()
+    expect(panel.get_by_role("heading",name="What's the product called?")).to_be_visible()
+    expect(panel.get_by_role("heading")).to_be_focused()
+    # Reload while the job is running. Only opaque ID persisted; the same
+    # server question resumes and no additional job is created.
+    page.reload()
+    expect(panel.get_by_role("heading",name="What's the product called?")).to_be_visible()
+    expect(page.locator("#url")).to_have_value(URL)
+    page.emulate_media(reduced_motion="reduce")
+    panel.get_by_role("button",name="Skip",exact=True).click()
+    expect(panel.get_by_role("heading",name="Anything you'd like to remember?")).to_be_visible()
+    assert panel.get_by_role("heading").evaluate("el => getComputedStyle(el).animationName === 'none'")
+    page.emulate_media(reduced_motion="no-preference")
+    panel.get_by_label("Private notes").fill("Unsaved synthetic note")
     if output:
-        page.screenshot(path=str(output / f"optional-{width}.png"), full_page=True)
+        page.screenshot(path=str(output / f"optional-{width}.png"), full_page=True, animations="disabled")
+    panel.get_by_role("button",name="Save answer").click()
+    expect(panel.get_by_label("Your unsaved answer (not used)")).to_have_value("Unsaved synthetic note")
+    expect(page.locator("#status")).to_contain_text("Report ready")
+    expect(page.get_by_text("Seen on: Instagram")).to_be_visible()
+    assert selected[0] == {"action":"answer","field":"source","value":"instagram"}
+    assert selected[1] == {"action":"skip","field":"product_name","value":""}
+    assert selected[2]["value"] == "Unsaved synthetic note"
+    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    panel.get_by_role("button",name="Dismiss").click()
+    expect(panel).to_be_hidden()
+    page.unroute("**/api/jobs",intake_job)
+    page.unroute("**/api/jobs/"+question_job,intake_poll)
+    page.unroute("**/api/jobs/"+question_job+"/intake",intake_submit)
     page.get_by_role("link", name="Profile").click()
     expect(page.get_by_role("heading", name="Your profile")).to_be_visible()
     preference = page.get_by_role("checkbox", name="Include my activity in community statistics")

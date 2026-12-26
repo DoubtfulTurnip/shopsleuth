@@ -26,6 +26,10 @@ CREATE TABLE IF NOT EXISTS evidence_cache (
 CREATE TABLE IF NOT EXISTS job_region (job_id TEXT PRIMARY KEY, region TEXT NOT NULL);
 -- Separate encrypted, explicitly supplied public-product hints. No notes.
 CREATE TABLE IF NOT EXISTS job_product_hint (job_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, payload BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS job_intake (
+    job_id TEXT PRIMARY KEY, deadline INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0,
+    questions TEXT NOT NULL, completed TEXT NOT NULL DEFAULT '{}'
+);
 CREATE TABLE IF NOT EXISTS research_refresh (job_id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS job_active_scans (job_id TEXT PRIMARY KEY, providers TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS active_scan_usage (provider TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, last_started INTEGER NOT NULL, PRIMARY KEY(provider,day));
@@ -179,21 +183,34 @@ def deployment_health(path):
 
 
 def enqueue(path, owner, url, *, max_active_jobs=DEFAULTS["max_active_jobs"],
-            jobs_per_hour=DEFAULTS["jobs_per_hour"], context=None, community_candidate=False, evidence_scope="", share_candidate=False, refresh=False, region=DEFAULT_REGION, active_scans=(), product_hint=None):
+            jobs_per_hour=DEFAULTS["jobs_per_hour"], context=None, community_candidate=False, evidence_scope="", share_candidate=False, refresh=False, region=DEFAULT_REGION, active_scans=(), product_hint=None, intake=False):
     if not isinstance(active_scans,(list,tuple)) or any(not isinstance(n,str) or n not in ("checkphish","urlscan_private") for n in active_scans):
         raise ValueError("Choose listed scan providers.")
     if product_hint:
         if active_scans:
             raise ValueError("Product details cannot be combined with active scans.")
         community_candidate = share_candidate = False
+    if intake and (context or product_hint or active_scans):
+        raise ValueError("Optional questions require a check without prefilled details or active scans.")
     consent=json.dumps(sorted(set(active_scans)))
     if region not in REGIONS:
         raise ValueError("Choose a listed shopping country.")
     now = int(time.time())
     with connection(path) as db:
         db.execute("BEGIN IMMEDIATE")
+        if intake:
+            # Only resume an existing open intake belonging to this owner.
+            # A private answered/closed job must never be reused as a new check.
+            previous = db.execute(
+                "SELECT j.id FROM jobs j JOIN job_intake i ON i.job_id=j.id "
+                "JOIN job_region r ON r.job_id=j.id WHERE j.owner=? AND j.url=? AND r.region=? "
+                "AND i.closed=0 AND i.deadline>? AND j.status IN ('queued','running') "
+                "AND EXISTS(SELECT 1 FROM research_refresh WHERE job_id=j.id)=? "
+                "ORDER BY j.created DESC LIMIT 1", (owner,url,region,now,int(refresh))).fetchone()
+            if previous:
+                return previous["id"]
         duplicate = db.execute(
-            "SELECT jobs.id FROM jobs LEFT JOIN job_context ON job_context.job_id=jobs.id LEFT JOIN job_product_hint ON job_product_hint.job_id=jobs.id LEFT JOIN job_evidence_scope ON job_evidence_scope.job_id=jobs.id LEFT JOIN job_region ON job_region.job_id=jobs.id LEFT JOIN job_active_scans ON job_active_scans.job_id=jobs.id WHERE owner=? AND url=? AND COALESCE(job_active_scans.providers,'[]')=? AND COALESCE(job_region.region,'WORLD')=? AND COALESCE(job_context.fingerprint, '')=? AND COALESCE(job_product_hint.fingerprint, '')=? AND (? OR NOT EXISTS (SELECT 1 FROM share_candidates c WHERE c.job_id=jobs.id)) AND (status IN ('queued','running') "
+            "SELECT jobs.id FROM jobs LEFT JOIN job_context ON job_context.job_id=jobs.id LEFT JOIN job_product_hint ON job_product_hint.job_id=jobs.id LEFT JOIN job_evidence_scope ON job_evidence_scope.job_id=jobs.id LEFT JOIN job_region ON job_region.job_id=jobs.id LEFT JOIN job_active_scans ON job_active_scans.job_id=jobs.id WHERE owner=? AND url=? AND NOT EXISTS (SELECT 1 FROM job_intake i WHERE i.job_id=jobs.id AND i.closed=0) AND COALESCE(job_active_scans.providers,'[]')=? AND COALESCE(job_region.region,'WORLD')=? AND COALESCE(job_context.fingerprint, '')=? AND COALESCE(job_product_hint.fingerprint, '')=? AND (? OR NOT EXISTS (SELECT 1 FROM share_candidates c WHERE c.job_id=jobs.id)) AND (status IN ('queued','running') "
             "OR (?=0 AND status='done' AND finished>? AND COALESCE(job_evidence_scope.scope, '')=? AND COALESCE(started, created) >= "
             "MAX(COALESCE((SELECT updated_at FROM runtime_settings WHERE id=1), 0), "
             "COALESCE((SELECT updated_at FROM user_profiles WHERE owner=jobs.owner), 0)))) "
@@ -216,6 +233,12 @@ def enqueue(path, owner, url, *, max_active_jobs=DEFAULTS["max_active_jobs"],
             (job_id, owner, url, now),
         )
         db.execute("INSERT INTO job_region VALUES (?,?)", (job_id,region))
+        if intake:
+            from .intake import QUESTION_FIELDS, INTAKE_SECONDS
+            questions = list(QUESTION_FIELDS)
+            secrets.SystemRandom().shuffle(questions)
+            db.execute("INSERT INTO job_intake(job_id,deadline,questions) VALUES (?,?,?)",
+                       (job_id,now+INTAKE_SECONDS,json.dumps(questions)))
         if product_hint:
             db.execute("INSERT INTO job_product_hint VALUES (?,?,?)", (job_id, *product_hint))
         if active_scans:
@@ -245,6 +268,7 @@ def claim(path):
         )
         db.execute("DELETE FROM jobs WHERE created < ?", (now - 7 * 86400,))
         db.execute("DELETE FROM job_evidence_scope WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id=job_evidence_scope.job_id)")
+        db.execute("DELETE FROM job_intake WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id=job_intake.job_id)")
         db.execute("DELETE FROM job_product_hint WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id=job_product_hint.job_id)")
         db.execute("DELETE FROM job_context WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id=job_context.job_id)")
         db.execute("DELETE FROM community_eligibility WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id=community_eligibility.job_id)")
@@ -257,7 +281,7 @@ def claim(path):
         db.execute("DELETE FROM evidence_cache WHERE expires < ?", (now,))
         db.execute("DELETE FROM research_cache WHERE expires <= ?", (now,))
         job = db.execute(
-            "SELECT id, url, owner, (SELECT payload FROM job_product_hint WHERE job_id=jobs.id) AS product_hint, COALESCE((SELECT providers FROM job_active_scans WHERE job_id=jobs.id),'[]') AS active_scans, COALESCE((SELECT region FROM job_region WHERE job_id=jobs.id),'WORLD') AS region, EXISTS(SELECT 1 FROM research_refresh r WHERE r.job_id=jobs.id) AS refresh_research, EXISTS(SELECT 1 FROM community_eligibility c WHERE c.job_id=jobs.id) "
+            "SELECT id, url, owner, EXISTS(SELECT 1 FROM job_intake WHERE job_id=jobs.id) AS has_intake, (SELECT payload FROM job_product_hint WHERE job_id=jobs.id) AS product_hint, COALESCE((SELECT providers FROM job_active_scans WHERE job_id=jobs.id),'[]') AS active_scans, COALESCE((SELECT region FROM job_region WHERE job_id=jobs.id),'WORLD') AS region, EXISTS(SELECT 1 FROM research_refresh r WHERE r.job_id=jobs.id) AS refresh_research, EXISTS(SELECT 1 FROM community_eligibility c WHERE c.job_id=jobs.id) "
             "AS community_candidate, EXISTS(SELECT 1 FROM share_candidates c WHERE c.job_id=jobs.id) AS share_candidate FROM jobs WHERE status='queued' ORDER BY created LIMIT 1"
         ).fetchone()
         if job:
@@ -272,6 +296,7 @@ def finish(path, job_id, result, *, community_eligible=False, evidence_scope=Non
             ("done" if result else "failed", json.dumps(result) if result else None, int(time.time()), job_id),
         )
         if updated.rowcount:
+            db.execute("UPDATE job_intake SET closed=1 WHERE job_id=?", (job_id,))
             if share_projection and result:
                 db.execute("UPDATE share_candidates SET projection=? WHERE job_id=?",
                            (json.dumps(share_projection), job_id))
@@ -289,10 +314,16 @@ def finish(path, job_id, result, *, community_eligible=False, evidence_scope=Non
 def get_job(path, owner, job_id):
     with connection(path) as db:
         row = db.execute(
-            "SELECT status, result FROM jobs WHERE owner=? AND id=?", (owner, job_id)
+            "SELECT url, status, result, COALESCE((SELECT region FROM job_region WHERE job_id=jobs.id),'WORLD') AS region FROM jobs WHERE owner=? AND id=?", (owner, job_id)
         ).fetchone()
-    if row:
-        return {"status": row["status"], "report": json.loads(row["result"]) if row["result"] else None}
+        if row:
+            from .intake import public_state
+            result = {"status": row["status"], "report": json.loads(row["result"]) if row["result"] else None}
+            state = public_state(db, job_id, row["status"])
+            if state is not None:
+                result["intake"] = state
+                result["target"] = {"url": row["url"], "region": row["region"]}
+            return result
 
 
 FETCH_TIERS = ("direct", "firecrawl", "browserless", "browserless_cloud", "overall", "ai",
