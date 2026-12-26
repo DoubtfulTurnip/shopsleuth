@@ -85,9 +85,9 @@ class RegionTests(TestCase):
         from unittest.mock import patch
         from shopsleuth import investigate
         with patch.object(investigate,"fetch",side_effect=investigate.FetchFailure("HTTP 429")), \
-             patch.object(investigate,"search",return_value=[]) as search:
+             patch.object(research,"collect",return_value=([],[],[],[],[])) as collect:
             report=investigate.investigate("https://shop.co.nz/item",(),region="AUTO",settings={})
-        self.assertEqual(search.call_args.kwargs["region"],"WORLD")
+        self.assertEqual(collect.call_args.kwargs["region"],"WORLD")
         self.assertEqual(report["shopping"]["region_source"],"unknown")
 
     def test_automatic_and_worldwide_job_preferences_stay_distinct(self):

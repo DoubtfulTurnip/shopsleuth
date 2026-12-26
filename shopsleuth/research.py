@@ -442,7 +442,7 @@ def assessment(evidence,p,reviews,offers=None,possible=None,listings=None,region
     product_rating=_rating(reviews,"product")
     if not p:
         product_rating["detail"]="No single identifiable product listing was confirmed."
-    product_rating["listing"]=({k:p[k] for k in ("name","brand","mpn","gtin","price","currency","stock","published_rating") if k in p} if p else None)
+    product_rating["listing"]=({k:p[k] for k in ("name","brand","mpn","gtin","price","currency","stock","published_rating","variants","condition") if k in p} if p else None)
     signals={signal for row in evidence for signal in row.get("signals",[])}
     warnings=[]
     if "active_scan_concern" in signals:
