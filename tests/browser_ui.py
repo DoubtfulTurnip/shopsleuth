@@ -475,7 +475,7 @@ def exercise(browser, base, width, height, output, database):
     firecrawl.get_by_role("button", name="Save Firecrawl").click()
     expect(firecrawl.locator(".provider-save-status")).to_contain_text("No changes were saved")
     expect(firecrawl.get_by_label("Service URL")).to_have_attribute("aria-invalid","true")
-    expect(firecrawl.locator(".field-error")).to_contain_text("deployment-approved")
+    expect(firecrawl.locator(".field-error")).to_contain_text("enter a private HTTP service URL")
     expect(firecrawl.get_by_label("Service URL")).to_have_value("https://example.invalid")
     firecrawl.get_by_label("Service URL").fill(endpoint)
     page.reload()
