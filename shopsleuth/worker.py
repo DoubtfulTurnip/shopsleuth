@@ -11,7 +11,7 @@ from .db import claim, finish, initialise, reserve_render, reserve_active_scan, 
 from .investigate import investigate
 from .settings import worker_settings, evidence_scope, SHARED_ONLY, KEYS
 from .redaction import redact_credentials
-from . import notifications, shares
+from . import notifications, shares, product_details
 
 
 def run():
@@ -42,7 +42,7 @@ def run():
             scope = evidence_scope(Config.SHOPSLEUTH_SETTINGS_KEY, revision, settings, Config.BLOCKED_SUFFIXES, job["owner"])
             # Research reuse is public-only, isolated from owner credentials.
             # Community opt-out / private context also bypass shared research.
-            cacheable = scope is not None and not settings.pop("personal_profile", False) and job["community_candidate"] and not job["refresh_research"] and not urlsplit(url).query
+            cacheable = scope is not None and not settings.pop("personal_profile", False) and job["community_candidate"] and not job["refresh_research"] and not urlsplit(url).query and not job["product_hint"]
             community_eligible = False
             def tally(tier, outcome):
                 try:
@@ -50,6 +50,10 @@ def run():
                 except sqlite3.Error:
                     logging.warning("Fetch diagnostics unavailable")
             options = {"settings": settings, "record_fetch": tally, "region": job["region"]}
+            if job["product_hint"]:
+                hint = product_details.decode(Config.SECRET_KEY, job["product_hint"])
+                if hint is not None:
+                    options["product_hint"] = hint
             if cacheable:
                 from .research_cache import ResearchCache, source_scope
                 public_scope=source_scope(settings,Config.BLOCKED_SUFFIXES)

@@ -10,7 +10,7 @@ from authlib.integrations.flask_client import OAuth
 from flask import Flask, Response, abort, jsonify, redirect, render_template, request, session
 from flask.sessions import SessionInterface, SessionMixin
 
-from . import shares, community, feedback, identity as identity_store, identity_http, identity_media, notifications, notifications_http, profile
+from . import shares, community, product_details, feedback, identity as identity_store, identity_http, identity_media, notifications, notifications_http, profile
 from .config import Config
 from .confirmation import required as confirmation_required
 from .policy import LOGIN_DEFAULT, LOGIN_FIELD, release, semantic_version
@@ -621,6 +621,7 @@ def create_app(settings=None):
             url = normalise(raw.strip(), app.config["BLOCKED_SUFFIXES"])
             limits = app_policy(database, app.config["SHOPSLEUTH_SETTINGS_KEY"])
             context = community.prepare(app.config["SECRET_KEY"], session["owner"], url, body)
+            product_hint = product_details.prepare(app.config["SECRET_KEY"], session["owner"], url, body)
             region=body.get("region",DEFAULT_REGION)
             if not isinstance(region,str) or region not in REGIONS:
                 raise ValueError("Choose a listed shopping country.")
@@ -633,13 +634,13 @@ def create_app(settings=None):
             active_scans=body.get("active_scans",[])
             if not isinstance(active_scans,list) or any(not isinstance(n,str) or n not in LABELS for n in active_scans) or len(active_scans)>2:
                 raise ValueError("Choose listed scan providers.")
-            if active_scans and (not community.candidate_allowed(url,body) or not eligible(url) or any(n not in snapshot.get("active_scan_limits",{}) for n in active_scans)):
+            if active_scans and (product_hint or not community.candidate_allowed(url,body) or not eligible(url) or any(n not in snapshot.get("active_scan_limits",{}) for n in active_scans)):
                 raise ValueError("Active scanning requires an eligible public HTTPS product link without private details and a configured provider.")
             scope = evidence_scope(key, revision, snapshot, app.config["BLOCKED_SUFFIXES"], session["owner"])
             job_id = enqueue(database, session["owner"], url, max_active_jobs=limits["max_active_jobs"],
                              jobs_per_hour=limits["jobs_per_hour"], context=context,
                              community_candidate=community.candidate_allowed(url, body), evidence_scope=scope,
-                             share_candidate=community.candidate_allowed(url, body) and not context and not active_scans, refresh=refresh,region=region,active_scans=active_scans)
+                             share_candidate=community.candidate_allowed(url, body) and not context and not active_scans, refresh=refresh,region=region,active_scans=active_scans,product_hint=product_hint)
         except UnsafeURL as error:
             return jsonify(error=str(error)), 400
         except QueueFull:
@@ -658,6 +659,9 @@ def create_app(settings=None):
                 "SELECT job_context.payload FROM job_context JOIN jobs ON jobs.id=job_context.job_id "
                 "WHERE jobs.owner=? AND jobs.id=?", (session["owner"], job_id)
             ).fetchone()
+        if isinstance(result.get("report"), dict) and isinstance(result["report"].get("shopping"), dict):
+            result["report"]["shopping"]["price_history"] = product_details.price_history(
+                database, session["owner"], job_id, result["report"])
         if context:
             data = community.decode(app.config["SECRET_KEY"], context["payload"])
             if data:
