@@ -71,6 +71,13 @@ def exercise(browser, base, width):
     expect(urlscan.locator("[data-security-usage]")).not_to_have_text("Usage not loaded.")
     expect(urlscan.locator("[data-scan-usage]")).not_to_have_text("Usage not loaded.")
     assert urlscan.locator("input[type=password]").count() == 1
+    for check_width in (320,390,1440):
+        page.set_viewport_size({"width":check_width,"height":900})
+        assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth"), check_width
+        assert page.locator(".admin-sidebar").evaluate("el => getComputedStyle(el).position") == ("static" if check_width<832 else "sticky")
+        expect(urlscan.get_by_label("API key",exact=True)).to_have_attribute("placeholder","********")
+    page.set_viewport_size({"width":width,"height":900})
+
     if width == 390 and os.environ.get("SHOP_SECURITY_PREVIEW"):
         urlscan.screenshot(path=os.environ["SHOP_SECURITY_PREVIEW"], animations="disabled")
     # A single profile field covers both URLScan operations.
