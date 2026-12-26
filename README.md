@@ -133,6 +133,8 @@ OpenAI, Groq and local Ollama automatically populate their candidate model dropd
 
 Configure integrations in **Admin settings** or via deployment environment variables. Read the [provider configuration guide](docs/providers.md) before enabling any of them. It covers exact origin allowlists, renderer isolation, connection tests (including a confirmed, budget-counted Browserless Cloud HTML test), Cloud rendering caps and AI cost limits.
 
+Self-hosted renderers are optional external services. ShopSleuth can use an already-isolated renderer, or a dedicated instance with enforced egress restrictions; it does not automatically redirect arbitrary URLs or install Firecrawl/Browserless. See the [renderer setup and isolation checklist](docs/providers.md#choose-the-setup-that-suits-your-deployment) for a port-mapping diagram, example environment settings, and the steps from configuration to verification.
+
 Retailer refusals, rate limits and verification challenges are not a reason to bypass access controls. ShopSleuth does not retry through additional renderers when these restrictions are encountered.
 
 ## Administration
