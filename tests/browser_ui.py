@@ -483,6 +483,17 @@ def exercise(browser, base, width, height, output, database):
     reveal_admin_menu(page)
     page.get_by_role("link", name="Troubleshooting").click()
     expect(page.locator("#fetch-health")).to_be_visible()
+    expect(page.locator("#fetch-metrics")).to_contain_text("AI explanations")
+    expect(page.locator("#fetch-metrics")).to_contain_text("Request limit reached")
+    page.locator("#fetch-metrics").get_by_text("Request limit reached · 1", exact=True).click()
+    expect(page.locator("#fetch-metrics")).to_contain_text("Check provider usage and try later")
+    width_before, height_before = page.viewport_size["width"], page.viewport_size["height"]
+    for check_width in (320, 390, 768, 1440):
+        page.set_viewport_size({"width": check_width, "height": 844})
+        assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth"), check_width
+    page.set_viewport_size({"width": width_before, "height": height_before})
+    page.reload()
+    expect(page.locator("#fetch-health")).to_be_visible()
     reveal_admin_menu(page)
     page.get_by_role("link", name="Page fetching").click()
     expect(page.get_by_role("button", name="Save tier order")).to_be_visible()
@@ -841,6 +852,8 @@ if __name__ == "__main__":
             db.execute("INSERT INTO sessions VALUES (?, ?, ?)", (SID, payload, int(time.time()) + 300))
             db.execute("INSERT INTO sessions VALUES (?, ?, ?)",
                        (MEMBER_SID, json.dumps({"owner": "fixture-member", "csrf": CSRF}), int(time.time()) + 300))
+        from shopsleuth.db import record_fetch
+        record_fetch(database, "direct", "rate_limit")
         worker_checkin(database, "b" * 40)
         observe(database, "fixture-shopper", {"name": "Test Shopper"}, False, "s" * 40)
         server = make_server("127.0.0.1", 0, app, ssl_context="adhoc")

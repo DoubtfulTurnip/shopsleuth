@@ -625,7 +625,7 @@ async function loadHealth() {
       web_release: [health.version, health.web_release].filter(Boolean).join(" · ") || "Not reported",
       worker_release: health.worker.release || "Not reported",
       storage: health.storage === "ready" ? "Reachable" : "Unavailable",
-      worker_status: workerLabels[health.worker.status] + (health.worker.checked_at
+      worker_status: (workerLabels[health.worker.status] || "Status unknown") + (health.worker.checked_at
         ? " · " + new Date(health.worker.checked_at * 1000).toLocaleString("en-NZ") : ""),
       queued: health.queue.queued,
       running: health.queue.running,
@@ -634,7 +634,18 @@ async function loadHealth() {
       healthDetails.querySelector(`[data-health="${field}"]`).textContent = value;
     }
     healthDetails.hidden = false;
-    healthStatus.textContent = "Snapshot refreshed at " + new Date().toLocaleTimeString("en-NZ") + ".";
+    const workerNotes = {
+      recent: "A worker recently checked in. This confirms it reached the database, not that every provider works.",
+      busy_unconfirmed: "A job is marked running, but the latest worker check-in is delayed. It may be processing a slow request. Refresh before restarting anything.",
+      stale: "No recent worker check-in. Searches may wait or stall. Check the worker container and its database connection.",
+      not_seen: "No worker check-in has been recorded. Searches may remain queued. Check that a worker is running."
+    };
+    const active = health.queue.queued + health.queue.running;
+    const queueNote = (health.queue.queued ? " Searches are waiting in the queue." : " No searches are currently queued.") +
+      (health.queue_cap == null ? " Queue limit unknown." : active >= health.queue_cap ?
+        " The queue limit has been reached; new searches may be rejected. Let queued work finish before changing limits." :
+        " " + active + " of " + health.queue_cap + " active job slots in use.");
+    healthStatus.textContent = (workerNotes[health.worker.status] || "Worker state is unknown.") + queueNote + " Snapshot refreshed at " + new Date().toLocaleTimeString("en-NZ") + ".";
   } catch (error) {
     healthDetails.hidden = true;
     healthStatus.textContent = error.message;
@@ -715,24 +726,105 @@ document.querySelector("#tier-order").addEventListener("submit", async event => 
     message.textContent = "Tier order saved.";
   } catch(error) { message.textContent = error.message; }
 });
+const diagnosticLabels = {
+  success: ["Completed", "A product listing was found, or an AI explanation passed validation.", "This is evidence of a completed operation, not proof of a reliable shop.", "No action unless other outcomes need attention."],
+  no_product: ["Page read; no product found", "The page returned but no recognizable product listing was found.", "Shop-only links and pages without structured product information can produce this result.", "Review whether product pages need an approved renderer; do not bypass a refusal."],
+  refused: ["Request refused", "The retailer or renderer blocked or challenged the request.", "Some shops deliberately restrict automated reads; fewer product details may be available.", "Respect the refusal. Use independent sources; do not force another renderer."],
+  rate_limit: ["Request limit reached", "A service returned HTTP 429.", "Some details may be missing until the service allows requests again.", "Check provider usage and try later; avoid repeated tests."],
+  auth: ["Access rejected", "A provider returned an authentication or access rejection.", "That source may be omitted from results.", "Check the saved credential, region and account permissions."],
+  network: ["Connection unavailable", "The service could not be reached or the connection could not complete.", "Some evidence may be missing.", "Check the service address, DNS and permitted network route."],
+  timeout: ["Timed out", "The request did not complete within its time limit.", "Results may rely on other evidence.", "Check service load and responsiveness. Do not repeatedly retry."],
+  tls: ["Secure connection failed", "The retailer HTTPS connection could not be verified.", "The page was not read.", "Check certificate validity; do not disable certificate checks."],
+  not_found: ["Page unavailable", "The requested page was not found or is no longer available.", "No product information was collected from that page.", "Check the public link is still valid."],
+  unsafe: ["Blocked for safety", "The requested address did not pass safety checks.", "The page was not read.", "Use an ordinary public product or shop link. Do not relax safety checks."],
+  budget: ["Configured limit reached", "The estimated AI cost or renderer allowance exceeded the configured cap.", "That operation was skipped rather than spending more.", "Review caps and saved prices or choose another approved model. No need to increase limits blindly."],
+  account_limit: ["Provider account limit", "The provider reported that the account allowance is insufficient.", "That operation could not complete.", "Review account balance or plan."],
+  output_limit: ["AI answer too long", "The model reached its completion-token limit before returning a complete explanation.", "The report uses verified evidence without that AI explanation.", "Review the configured model and cost estimate."],
+  empty_response: ["No AI answer", "The model returned no visible explanation.", "The report uses verified evidence without that AI explanation.", "Review the configured model and test it only if necessary."],
+  invalid_response: ["AI answer not usable", "The answer did not pass format or citation validation.", "An unsupported AI explanation was discarded.", "Review the selected model; try a compatible model if this happens repeatedly."],
+  configuration: ["Configuration incomplete", "Required settings were missing or inconsistent.", "The operation was skipped.", "Open the provider settings and resolve missing fields."],
+  provider_unavailable: ["AI provider unavailable", "The model request could not complete.", "The report uses verified evidence instead.", "Check the provider status and saved settings."],
+  no_evidence: ["No evidence to summarize", "There was no usable evidence for the AI to explain.", "No unsupported recommendation was generated.", "Review the fetch and research sources."],
+  connection_only: ["Connection test passed", "The readiness endpoint responded successfully.", "No retailer page was read or rendered by this test.", "Keep rendering disabled until network isolation is verified."],
+  sample_loaded: ["Sample page loaded", "The provider successfully loaded the fixed sample page.", "A sample test does not establish that retailer pages will load.", "Review actual outcomes below."],
+  unavailable: ["Unavailable", "The operation could not complete; the exact reason was not recorded.", "Other sources may still provide useful evidence.", "Review saved settings and service status."],
+  failed: ["Failed", "The operation did not complete; the exact reason was not recorded.", "Some evidence may be missing.", "Review the other recorded outcomes and provider settings."]
+};
+function diagElement(tag, value) {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  return node;
+}
+function diagnosticGroup(label, group, config, probe, settingsAvailable) {
+  const section = document.createElement("section");
+  section.className = "report";
+  section.append(diagElement("h4", label));
+  if (config) {
+    const state = !settingsAvailable ? "Settings unavailable; current state unknown" :
+      config.conflict ? "Conflicting selections" : !config.enabled ? "Off — not used" :
+      config.probe_only ? "Connection tests only — rendering not approved" :
+      !config.configured ? "Incomplete configuration" : config.active ? "Configured to run — not a health check" :
+      "Configured but not selected";
+    section.append(diagElement("p", state + (config.env_locked ? ". Some settings are controlled by the environment; change them in deployment configuration." : ".")));
+  }
+  if (probe) {
+    const latest = probe.latest;
+    section.append(diagElement("p", latest ? "Last recorded manual test (hour): " +
+      (diagnosticLabels[latest.outcome]?.[0] || "Unknown result") + " · " + new Date(latest.hour*1000).toLocaleString() +
+      ". A previous test may predate settings changes." : "No recent saved-connection test recorded."));
+    const tests = Object.values(probe.counts || {}).reduce((a,b) => a+b,0);
+    if (tests) section.append(diagElement("p", tests + " manual test outcomes recorded in the last seven UTC calendar days."));
+  }
+  const counts = group?.counts || {};
+  const total = Object.values(counts).reduce((a,b) => a+b,0);
+  section.append(diagElement("p", total ? total + " recorded outcomes in the last seven UTC calendar days." :
+    "No recent outcomes recorded. This does not mean the provider is healthy or broken."));
+  if (group?.latest) section.append(diagElement("p", "Most recent recorded outcome (hour): " +
+    (diagnosticLabels[group.latest.outcome]?.[0] || "Unknown result") + " · " + new Date(group.latest.hour*1000).toLocaleString()));
+  for (const [code,count] of Object.entries(counts)) {
+    const detail = diagnosticLabels[code];
+    if (!detail) continue;
+    const card = document.createElement("details");
+    card.append(diagElement("summary", detail[0] + " · " + count));
+    const messages = code === "success" ? [label === "AI explanations" ?
+      "An AI explanation passed structure and citation validation." : "A live page returned recognizable product data.",
+      "This is not proof that a retailer is reliable.", "No action unless other outcomes need attention."] : detail.slice(1);
+    for (const message of messages) card.append(diagElement("p", message));
+    section.append(card);
+  }
+  return section;
+}
 async function loadFetchMetrics() {
   const status = document.querySelector("#fetch-status");
+  const list = document.querySelector("#fetch-metrics");
+  const refresh = document.querySelector("#refresh-fetch");
+  refresh.disabled = true;
+  status.textContent = "Refreshing recorded outcomes…";
   try {
     const response = await fetch("/api/admin/fetch-health");
-    if (!response.ok) throw new Error("Fetch diagnostics are unavailable.");
-    const data = await response.json(), list = document.querySelector("#fetch-metrics");
+    if (!response.ok) throw new Error("Fetch diagnostics are unavailable. Refresh or check service health.");
+    const data = await response.json();
     list.replaceChildren();
-    for (const [name,value] of Object.entries(data.counts)) {
-      const dt=document.createElement("dt"), dd=document.createElement("dd");
-      dt.textContent=name; dd.textContent=value; list.append(dt,dd);
+    for (const [key,label] of [["overall","Retailer results"],["direct","Direct page reads"],["firecrawl","Firecrawl"],["browserless","Browserless (self-hosted)"],["browserless_cloud","Browserless Cloud"]]) {
+      list.append(diagnosticGroup(label,data.groups[key],data.providers[key],data.groups[key+"_probe"],data.settings_available));
     }
-    const dt=document.createElement("dt"), dd=document.createElement("dd");
-    dt.textContent="Browserless Cloud usage (UTC month)";
-    dd.textContent=data.cloud_requests + " / " + data.cloud_cap; list.append(dt,dd);
-    status.textContent=data.cloud_requests >= data.cloud_cap ? "Cloud request cap reached or quota disabled." : "Diagnostics refreshed.";
+    const ai = diagnosticGroup("AI explanations",data.groups.ai);
+    for (const [key,label] of [["openrouter","OpenRouter"],["openai","OpenAI"],["groq","Groq"],["ollama","Ollama"]]) {
+      const info=data.providers[key];
+      if (info) ai.append(diagElement("p",label + ": " + (!data.settings_available ? "Unknown" : info.conflict ? "Conflicting selections" : !info.enabled ? "Off" : !info.configured ? "Incomplete settings" : info.active ? "Selected (not tested)" : "Not selected") + (info.env_locked ? " · Environment controlled" : "")));
+    }
+    list.append(ai);
+    const cap = data.cloud_cap === 0 ? "Cloud requests are disabled by the zero cap." : data.cloud_requests >= data.cloud_cap ?
+      "Monthly request cap reached. New Cloud renders cannot start until the next UTC month or an administrator changes the limit." :
+      "Within ShopSleuth’s request cap. Provider account limits may still apply.";
+    const capCard=document.createElement("section");
+    capCard.className="report";
+    capCard.append(diagElement("h4","Browserless Cloud allowance"),diagElement("p",data.cloud_requests + " of " + data.cloud_cap + " requests reserved this UTC month (including manual tests)."),diagElement("p",cap));
+    list.append(capCard);
+    status.textContent="Snapshot refreshed at " + new Date().toLocaleTimeString() + ". No provider tests were run.";
     document.querySelector("#cloud-usage").textContent = data.cloud_requests + " of " + data.cloud_cap + " ShopSleuth attempts this UTC month.";
-
-  } catch(error) { status.textContent = error.message; }
+  } catch(error) { list.replaceChildren(); status.textContent = error.message; }
+  finally { refresh.disabled = false; }
 }
 document.querySelector("#refresh-fetch").addEventListener("click",loadFetchMetrics);
 loadFetchMetrics();

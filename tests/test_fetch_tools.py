@@ -28,6 +28,27 @@ class FetchToolTests(TestCase):
             self.assertIn("429", " ".join(report["limitations"]))
             render.assert_not_called()
 
+    def test_diagnostics_use_fixed_categories_for_direct_refusals_and_failures(self):
+        for message, expected in [
+            ("HTTP 429", "rate_limit"), ("HTTP 403", "refused"),
+            ("The retailer did not respond within the check's time limit.", "timeout"),
+            ("The retailer's domain could not be resolved.", "network"),
+            ("HTTP 404", "not_found"), ("unexpected fixture text", "failed"),
+        ]:
+            with self.subTest(expected=expected), patch.object(investigate, "fetch", side_effect=FetchFailure(message)):
+                tally = Mock()
+                with self.assertRaises(FetchFailure):
+                    investigate.site(URL, (), record_fetch=tally)
+                self.assertEqual([call.args for call in tally.call_args_list], [("direct", expected), ("overall", "failed")])
+
+    def test_renderer_diagnostics_preserve_refusal_chain(self):
+        tally = Mock()
+        with patch.object(investigate, "fetch", return_value=(URL, b"<title>Shop</title>")), \
+                patch.object(renderers, "render", side_effect=renderers.RenderingRefused(outcome="rate_limit")) as render:
+            investigate.site(URL, (), settings={"fetch_tools": {"firecrawl": {}, "browserless_cloud": {}}}, record_fetch=tally)
+            render.assert_called_once()
+            tally.assert_any_call("firecrawl", "rate_limit")
+
     def test_access_denial_from_renderer_stops_later_renderers(self):
         with patch.object(investigate, "fetch", return_value=(URL, b"<title>Shop</title>")), \
                 patch.object(renderers, "render", side_effect=renderers.RenderingRefused) as render:

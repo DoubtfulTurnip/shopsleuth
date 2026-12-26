@@ -143,8 +143,18 @@ def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classi
         record("direct", "unsafe")
         record("overall", "failed")
         raise
-    except FetchFailure:
-        record("direct", "failed")
+    except FetchFailure as exc:
+        # FetchFailure contains only fixed internal explanations. Classify known
+        # reasons; never persist exception text or unexpected upstream details.
+        message = str(exc)
+        outcome = "failed"
+        if "HTTP 429" in message: outcome = "rate_limit"
+        elif any(f"HTTP {status}" in message for status in (401,403,451)) or "verification challenge" in message: outcome = "refused"
+        elif any(f"HTTP {status}" in message for status in (404,410)): outcome = "not_found"
+        elif "time limit" in message: outcome = "timeout"
+        elif "HTTPS connection could not be verified" in message: outcome = "tls"
+        elif "could not be resolved" in message or "connection could not be completed" in message: outcome = "network"
+        record("direct", outcome)
         record("overall", "failed")
         raise
     soup = BeautifulSoup(data, "html.parser")
@@ -161,12 +171,12 @@ def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classi
             label = renderers.LABELS[name]
             try:
                 rendered = renderers.render(name, config, final, blocked, reserve)
-            except renderers.RenderingRefused:
-                record(name, "refused")
+            except renderers.RenderingRefused as exc:
+                record(name, exc.outcome)
                 notes.append("The retailer or renderer did not permit the request. No further renderers were used.")
                 break
             except renderers.RenderingUnavailable as exc:
-                record(name, "unavailable")
+                record(name, exc.outcome)
                 notes.append(str(exc) or (label + " was unavailable."))
                 continue
             rendered_soup = BeautifulSoup(rendered, "html.parser")
@@ -434,12 +444,27 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         ai_options["budget_fraction"]=0.75
     try:
         commentary = None if matched else redact_credentials(synthesis(evidence,**ai_options),settings)
-    except Exception:
+    except Exception as exc:
         commentary = None
-        ai_diagnostics.append("provider_unavailable")
+        status = exc.status if isinstance(exc, sources.ProviderHTTPError) else None
+        from requests import exceptions as request_errors
+        if status in (401,403):
+            ai_diagnostics.append("auth")
+        elif status == 429:
+            ai_diagnostics.append("rate_limit")
+        elif status == 402:
+            ai_diagnostics.append("account_limit")
+        elif isinstance(exc, request_errors.Timeout):
+            ai_diagnostics.append("timeout")
+        elif isinstance(exc, request_errors.ConnectionError):
+            ai_diagnostics.append("network")
+        else:
+            ai_diagnostics.append("provider_unavailable")
         gaps.append("AI-assisted explanation is unavailable.")
     ai_status="available" if commentary else ("unavailable" if sources.ai_configured(settings) and not matched else "not_configured")
     ai_reason=ai_diagnostics[0] if ai_status=="unavailable" and ai_diagnostics else None
+    if record_fetch and ai_status in ("available", "unavailable"):
+        record_fetch("ai", "success" if ai_status=="available" else ai_reason or "unavailable")
     if ai_status=="unavailable":
         reason_labels={"budget":"The estimated request exceeds the configured cost limit.",
                        "output_limit":"The model used its completion-token allowance before returning a full answer.",
@@ -448,6 +473,11 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                        "configuration":"The configured AI model or pricing is incomplete.",
                        "refused":"The model did not complete this request.",
                        "provider_unavailable":"The AI provider could not complete the request.",
+                       "auth":"The AI provider rejected access.",
+                       "rate_limit":"The AI provider reported a request limit.",
+                       "account_limit":"The AI provider reported an account allowance problem.",
+                       "timeout":"The AI provider did not respond within the time limit.",
+                       "network":"The AI provider connection could not complete.",
                        "no_evidence":"There was no evidence to summarize."}
         gaps.append("AI explanation not completed: "+reason_labels.get(ai_reason,"The configured AI did not return a usable response.")+" Evidence ratings remain independent.")
     shopping = redact_credentials(research.assessment(evidence, identified, reviews, offers, possible, listings, region, region_source=region_source), settings)

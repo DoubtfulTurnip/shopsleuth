@@ -218,7 +218,10 @@ def create_app(settings=None):
         if not has_admin_access():
             abort(403)
         try:
-            return jsonify(web_release=release(), version=semantic_version(), **deployment_health(database))
+            snapshot = deployment_health(database)
+            config = read_settings(database, app.config["SHOPSLEUTH_SETTINGS_KEY"])
+            snapshot["queue_cap"] = config["app"]["max_active_jobs"]["value"] if config["editable"] else None
+            return jsonify(web_release=release(), version=semantic_version(), **snapshot)
         except sqlite3.Error:
             return jsonify(error="The database did not respond."), 503
 
@@ -252,6 +255,14 @@ def create_app(settings=None):
         credential = saved_renderer_probe_secret(database, app.config["SHOPSLEUTH_SETTINGS_KEY"], provider, endpoint)
         status = probe(provider, endpoint, credential) if credential else probe(provider, endpoint)
         label = "Firecrawl" if provider == "firecrawl" else "Browserless"
+        if endpoint == record["probe_endpoint"]:
+            from .db import record_fetch
+            try:
+                record_fetch(database, provider + "_probe",
+                             "connection_only" if status == 200 else "auth" if status in (401,403)
+                             else "rate_limit" if status == 429 else "network" if status is None else "unavailable")
+            except sqlite3.Error:
+                pass
         if status is None:
             return jsonify(error=f"Could not connect to {label}. Check the service URL and network access."), 502
         if status in (401, 403):
@@ -322,6 +333,14 @@ def create_app(settings=None):
         if not reserve_render(database, record["monthly_limit"]):
             return jsonify(error="The monthly Browserless Cloud request limit has been reached or is set to zero."), 429
         status = cloud_probe(endpoint, credential)
+        from .db import record_fetch
+        try:
+            record_fetch(database, "browserless_cloud_probe",
+                         "sample_loaded" if status == 200 else "auth" if status in (401,403)
+                         else "account_limit" if status == 402 else "rate_limit" if status == 429
+                         else "network" if status is None else "unavailable")
+        except sqlite3.Error:
+            pass
         if status == 200:
             return jsonify(message="Browserless Cloud is connected. A sample page loaded successfully. This used one monthly request.")
         if status in (401, 403):
@@ -399,6 +418,14 @@ def create_app(settings=None):
             snapshot = fetch_health(database)
             current = read_settings(database, app.config["SHOPSLEUTH_SETTINGS_KEY"])
             snapshot["cloud_cap"] = current["providers"]["browserless_cloud"]["monthly_limit"]
+            snapshot["settings_available"] = current["editable"]
+            snapshot["providers"] = {
+                name: {"enabled": provider["enabled"], "configured": provider["configured"],
+                       "active": provider["active"], "env_locked": bool(provider["locked"]),
+                       "probe_only": provider.get("probe_only", False), "conflict": provider["conflict"]}
+                for name, provider in current["providers"].items()
+                if name in ("firecrawl", "browserless", "browserless_cloud", "openrouter", "openai", "groq", "ollama")
+            }
             return jsonify(snapshot)
         except sqlite3.Error:
             return jsonify(error="Fetch diagnostics unavailable."), 503

@@ -51,6 +51,9 @@ CREATE TABLE IF NOT EXISTS fetch_outcomes (
     day TEXT NOT NULL, tier TEXT NOT NULL, outcome TEXT NOT NULL, total INTEGER NOT NULL,
     PRIMARY KEY (day,tier,outcome)
 );
+CREATE TABLE IF NOT EXISTS diagnostic_latest (
+    tier TEXT PRIMARY KEY, outcome TEXT NOT NULL, checked_hour INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS worker_checkins (
     id INTEGER PRIMARY KEY CHECK (id = 1), checked_at INTEGER NOT NULL, release TEXT
 );
@@ -292,8 +295,13 @@ def get_job(path, owner, job_id):
         return {"status": row["status"], "report": json.loads(row["result"]) if row["result"] else None}
 
 
-FETCH_TIERS = ("direct", "firecrawl", "browserless", "browserless_cloud", "overall")
-FETCH_OUTCOMES = ("success", "unavailable", "refused", "no_product", "failed", "unsafe")
+FETCH_TIERS = ("direct", "firecrawl", "browserless", "browserless_cloud", "overall", "ai",
+               "firecrawl_probe", "browserless_probe", "browserless_cloud_probe")
+FETCH_OUTCOMES = ("success", "unavailable", "refused", "no_product", "failed", "unsafe",
+                  "rate_limit", "timeout", "network", "tls", "not_found", "auth", "budget",
+                  "output_limit", "empty_response", "invalid_response", "configuration",
+                  "provider_unavailable", "no_evidence", "account_limit", "connection_only",
+                  "sample_loaded")
 
 
 def record_fetch(path, tier, outcome):
@@ -307,6 +315,12 @@ def record_fetch(path, tier, outcome):
         db.execute("DELETE FROM fetch_outcomes WHERE day<=?", (cutoff,))
         db.execute("INSERT INTO fetch_outcomes VALUES (?,?,?,1) "
                    "ON CONFLICT(day,tier,outcome) DO UPDATE SET total=total+1", (day,tier,outcome))
+        # Hour-level aggregate only. No per-request or user history.
+        hour = int(now.timestamp()) // 3600 * 3600
+        db.execute("DELETE FROM diagnostic_latest WHERE checked_hour<?", (hour-7*86400,))
+        db.execute("INSERT INTO diagnostic_latest VALUES (?,?,?) ON CONFLICT(tier) "
+                   "DO UPDATE SET outcome=excluded.outcome, checked_hour=excluded.checked_hour",
+                   (tier, outcome, hour))
 
 
 def fetch_health(path):
@@ -318,4 +332,13 @@ def fetch_health(path):
                   for r in db.execute("SELECT tier,outcome,sum(total) AS n FROM fetch_outcomes "
                                       "WHERE day>? GROUP BY tier,outcome ORDER BY tier,outcome", (cutoff,))
                   if r["tier"] in FETCH_TIERS and r["outcome"] in FETCH_OUTCOMES}
-        return {"counts": counts, "cloud_requests": row["requests"] if row else 0}
+        groups = {tier: {"counts": {}, "latest": None} for tier in FETCH_TIERS}
+        for result in db.execute("SELECT tier,outcome,sum(total) AS n FROM fetch_outcomes "
+                                 "WHERE day>? GROUP BY tier,outcome", (cutoff,)):
+            if result["tier"] in groups and result["outcome"] in FETCH_OUTCOMES:
+                groups[result["tier"]]["counts"][result["outcome"]] = result["n"]
+        for result in db.execute("SELECT * FROM diagnostic_latest WHERE checked_hour>=?",
+                                 (int(now.timestamp())-7*86400,)):
+            if result["tier"] in groups and result["outcome"] in FETCH_OUTCOMES:
+                groups[result["tier"]]["latest"] = {"outcome": result["outcome"], "hour": result["checked_hour"]}
+        return {"counts": counts, "groups": groups, "cloud_requests": row["requests"] if row else 0}
