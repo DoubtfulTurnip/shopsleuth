@@ -95,6 +95,7 @@
             <label><input type="checkbox" checked disabled> profile (required)</label>
             <label><input type="checkbox" id="oidc-scope-email" aria-describedby="oidc-scope-source"> email</label>
             <label><input type="checkbox" id="oidc-scope-groups" aria-describedby="oidc-scope-source"> groups</label>
+            <label><input type="checkbox" id="oidc-scope-offline" aria-describedby="oidc-scope-source"> offline_access (automatic group sync)</label>
           </fieldset>
           <p id="oidc-scope-source" class="field-help" aria-live="polite"></p>
           <label for="oidc-prompt">Login prompt</label>
@@ -178,7 +179,7 @@
         <button type="button" class="secondary" id="identity-groups-reset">Use deployment defaults</button></div>
         <p id="oidc-groups-status" class="field-help" role="status" aria-live="polite"></p>
       </form>
-      <p class="field-help">Administrator access follows verified group membership during your normal sign-in session. Use Refresh my administrator access to check for group changes now.</p>
+      <p class="field-help">Administrator access follows verified group membership during your normal sign-in session. Use Refresh my administrator access to check for group changes now. To sync groups automatically, enable offline_access in your provider and in Scopes and sign-in behaviour, then refresh your account. No additional sign-in lifetime is created.</p>
     </div>
   </section>
   <section class="admin-section" id="users" aria-labelledby="users-title">

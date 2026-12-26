@@ -13,6 +13,10 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY, data TEXT NOT NULL, expires INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS session_oidc_refresh (
+    sid TEXT PRIMARY KEY, payload BLOB, admin_group TEXT, next_check INTEGER NOT NULL,
+    lease TEXT, lease_until INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, url TEXT NOT NULL,
     status TEXT NOT NULL, created INTEGER NOT NULL,
@@ -242,6 +246,7 @@ def claim(path):
         db.execute("DELETE FROM active_scan_usage WHERE day < date('now','-7 days')")
         db.execute("DELETE FROM research_refresh WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id=research_refresh.job_id)")
         db.execute("DELETE FROM sessions WHERE expires < ?", (now,))
+        db.execute("DELETE FROM session_oidc_refresh WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE id=session_oidc_refresh.sid)")
         db.execute("DELETE FROM evidence_cache WHERE expires < ?", (now,))
         db.execute("DELETE FROM research_cache WHERE expires <= ?", (now,))
         job = db.execute(

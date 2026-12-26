@@ -65,7 +65,7 @@ class Config:
             raise RuntimeError("Both OIDC_RECOVERY_CLIENT_ID and OIDC_RECOVERY_CLIENT_SECRET are required.")
         return {"client_id": client_id, "client_secret": secret}
 
-    SCOPES = ("openid", "profile", "email", "groups")
+    SCOPES = ("openid", "profile", "email", "groups", "offline_access")
     REQUIRED_SCOPES = ("openid", "profile")
     PROMPTS = ("", "login")
 
@@ -73,7 +73,7 @@ class Config:
     def normalise_scopes(scopes):
         if (not isinstance(scopes, list) or any(not isinstance(item, str) for item in scopes)
                 or not set(Config.REQUIRED_SCOPES).issubset(scopes) or not set(scopes).issubset(Config.SCOPES)):
-            raise ValueError("Keep openid and profile; optional scopes are email and groups.")
+            raise ValueError("Keep openid and profile; optional scopes are email, groups and offline_access.")
         return [scope for scope in Config.SCOPES if scope in scopes]
 
     @staticmethod

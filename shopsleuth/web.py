@@ -10,7 +10,7 @@ from authlib.integrations.flask_client import OAuth
 from flask import Flask, Response, abort, jsonify, redirect, render_template, request, session
 from flask.sessions import SessionInterface, SessionMixin
 
-from . import shares, community, feedback, identity as identity_store, identity_http, identity_media, notifications, notifications_http, profile
+from . import shares, community, feedback, identity as identity_store, identity_http, identity_media, notifications, notifications_http, profile, oidc_refresh
 from .config import Config
 from .confirmation import required as confirmation_required
 from .policy import LOGIN_DEFAULT, LOGIN_FIELD, release, semantic_version
@@ -69,6 +69,7 @@ class DatabaseSessions(SessionInterface):
 def revoke(database):
     with connection(database) as db:
         cursor = db.execute("DELETE FROM sessions WHERE id=? AND expires>?", (session.sid, int(time.time())))
+        db.execute("DELETE FROM session_oidc_refresh WHERE sid=?", (session.sid,))
         return cursor.rowcount == 1
 
 
@@ -92,7 +93,11 @@ def create_app(settings=None):
     )
 
     def known_admin():
-        return bool(session.get("owner") and session.get("admin_group") in app.config["OIDC_ADMIN_GROUPS"])
+        if not session.get("owner"):
+            return False
+        refreshed = oidc_refresh.role(database, session.sid)
+        group = refreshed["admin_group"] if refreshed is not None else session.get("admin_group")
+        return group in app.config["OIDC_ADMIN_GROUPS"]
 
     def has_admin_access():
         # Admin is an authorization role, not a second authentication session.
@@ -120,17 +125,103 @@ def create_app(settings=None):
         return state, client, binding, options
 
 
+    def save_refresh(current, state_binding, options, token, owner, admin_group, *, new=False):
+        try:
+            credentials = identity_store.credentials(app.config, current)
+            fingerprint = oidc_refresh.binding(app.config, state_binding, credentials)
+            oidc_refresh.save(database, app.config["SHOPSLEUTH_SETTINGS_KEY"], session.sid, owner,
+                              fingerprint, token.get("refresh_token") if "offline_access" in options["scopes"] else None,
+                              admin_group, new=new)
+            return True
+        except (ValueError, sqlite3.Error, TypeError):
+            app.logger.warning("Optional OIDC group sync could not be configured")
+            # A successfully verified manual refresh must not leave a
+            # stale authoritative role behind if saving its new state fails.
+            if not new:
+                revoke(database)
+                session.clear()
+                session.needs_save = True
+                return False
+            return True
+
+    def automatic_group_refresh():
+        try:
+            refreshed = oidc_refresh.role(database, session.sid)
+            if not refreshed or not refreshed["enabled"] or refreshed["next_check"] > int(time.time()):
+                return None
+            acquired = oidc_refresh.acquire(database, session.sid)
+        except sqlite3.Error:
+            return None
+        if acquired is None:
+            return None
+        lease, payload = acquired
+        owner = session["owner"]
+        key = app.config["SHOPSLEUTH_SETTINGS_KEY"]
+        try:
+            current, _, state_binding, options = current_identity()
+            if "offline_access" not in options["scopes"]:
+                oidc_refresh.disable(database, session.sid, lease)
+                return None
+            credentials = identity_store.credentials(app.config, current)
+            fingerprint = oidc_refresh.binding(app.config, state_binding, credentials)
+            try:
+                token = oidc_refresh.unpack(key, session.sid, owner, fingerprint, payload)
+            except Exception:
+                # Changed client, encryption key or corrupt token requires
+                # a later explicit account sync, never use the old grant.
+                oidc_refresh.disable(database, session.sid, lease)
+                return None
+            claim, rotated = oidc_refresh.exchange(app.config, credentials, owner, token)
+            actual, claim, admin_group, allowed = checked_claim(claim, current)
+            if actual != owner:
+                raise ValueError("Refresh identity changed")
+            if not allowed:
+                if oidc_refresh.invalidate(database, session.sid, lease):
+                    try:
+                        identity_store.observe(database, owner, claim, False, app.config["SECRET_KEY"], allowed=False,
+                                               approved_groups=(*Config.member_groups(app.config), *app.config["OIDC_ADMIN_GROUPS"]))
+                    except sqlite3.Error:
+                        app.logger.warning("Could not record revoked account in directory")
+                    session.clear()
+                    session.needs_save = True
+                    return "Your account no longer has access to ShopSleuth.", 403
+            elif oidc_refresh.complete(database, key, session.sid, owner, fingerprint, lease, rotated, admin_group):
+                apply_account(owner, claim, admin_group)
+        except oidc_refresh.Revoked:
+            if oidc_refresh.invalidate(database, session.sid, lease):
+                session.clear()
+                session.needs_save = True
+                return "Your sign-in provider revoked this session. Sign in again.", 401
+        except oidc_refresh.RetryWithToken as error:
+            # Rotation succeeded but UserInfo failed. Store the new token
+            # encrypted without extending or changing the verified role.
+            rotated_payload = oidc_refresh._pack(key, session.sid, owner, fingerprint, error.token)
+            oidc_refresh.retry(database, session.sid, lease, rotated_payload)
+        except Exception:
+            # Temporary errors do not invent group changes or impose a
+            # separate administrator timeout. Retry within the normal session.
+            oidc_refresh.retry(database, session.sid, lease)
+            app.logger.warning("Optional OIDC group sync temporarily unavailable")
+        return None
+
     @app.before_request
     def require_session():
-        if request.endpoint in {"index", "login", "callback", "health", "static", "shared_page", "shared_report", "login_icon"}:
+        if request.endpoint in {"login", "callback", "health", "static", "shared_page", "shared_report", "login_icon"}:
             return None
         if not session.get("owner"):
-            return jsonify(error="Sign in to continue."), 401
+            return None if request.endpoint == "index" else (jsonify(error="Sign in to continue."), 401)
         if request.method == "POST":
             token = request.headers.get("X-CSRF-Token", "")
             expected = session.get("csrf")
             if not expected or not secrets.compare_digest(token.encode(), expected.encode()):
                 abort(403)
+        # Group sync is optional and never extends the absolute sign-in session.
+        # Sign-out and an explicit browser refresh must not rotate a token.
+        if request.endpoint not in {"account_refresh", "logout"}:
+            denied = automatic_group_refresh()
+            if denied is not None:
+                return denied
+        if request.method == "POST":
             # Keep authorization responses unchanged; only require the marker
             # for a route the authenticated user may actually invoke.
             confirmation_endpoints = {
@@ -465,7 +556,9 @@ def create_app(settings=None):
         return Response(identity_media.decode(avatar), mimetype="image/png")
 
     def verified_account(client, token, current):
-        claim = identity_http.account_claim(client, token, issuer)
+        return checked_claim(identity_http.account_claim(client, token, issuer), current)
+
+    def checked_claim(claim, current):
         if claim.get("iss") != issuer or not isinstance(claim.get("sub"), str) or not claim["sub"]:
             raise ValueError("Unexpected identity")
         groups = claim.get("groups", [])
@@ -536,11 +629,12 @@ def create_app(settings=None):
         proof = session.pop("oidc_refresh", None)
         session.needs_save = True
         try:
-            current, client, binding, _ = current_identity()
+            current, client, binding, options = current_identity()
             if (not proof or proof["expires"] < time.time() or proof["owner"] != session["owner"]
                     or proof["binding"] != binding or not secrets.compare_digest(proof["state"], request.args.get("state", ""))):
                 raise ValueError("Unexpected refresh callback")
-            owner, claim, admin_group, allowed = verified_account(client, client.authorize_access_token(), current)
+            token = client.authorize_access_token()
+            owner, claim, admin_group, allowed = verified_account(client, token, current)
             if owner != session["owner"]:
                 raise ValueError("Different account")
         except Exception:
@@ -557,6 +651,8 @@ def create_app(settings=None):
             session.clear()
             return "Your account no longer has access to ShopSleuth.", 403
         apply_account(owner, claim, admin_group)
+        if not save_refresh(current, binding, options, token, owner, admin_group):
+            return "Account group sync could not be saved. Sign in again.", 503
         if proof["return"] in {"admin", "identity"}:
             if not admin_group:
                 return redirect("/profile?sync=changed")
@@ -575,10 +671,11 @@ def create_app(settings=None):
             return "Sign-in expired. Return to the home page and try again.", 400
         session.needs_save = True
         try:
-            current, client, binding, _ = current_identity()
+            current, client, binding, options = current_identity()
             if session.get("oidc_login_binding", "deployment") != binding:
                 raise ValueError("OIDC settings changed during sign-in")
-            owner, claim, admin_group, allowed = verified_account(client, client.authorize_access_token(), current)
+            token = client.authorize_access_token()
+            owner, claim, admin_group, allowed = verified_account(client, token, current)
             if not allowed:
                 session.clear()
                 return "Your account does not have access to ShopSleuth.", 403
@@ -591,6 +688,7 @@ def create_app(settings=None):
         session.expires = None
         session.update(owner=owner, csrf=secrets.token_urlsafe(32))
         apply_account(owner, claim, admin_group)
+        save_refresh(current, binding, options, token, owner, admin_group, new=True)
         return redirect("/")
 
     @app.post("/logout")

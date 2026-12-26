@@ -59,7 +59,7 @@ function show(data) {
   const draft = data.protocol_draft;
   get("oidc-protocol-form").hidden = false;
   const scopes = draft?.scopes || protocol.scopes.value;
-  for (const [name, scope] of [["oidc-scope-email", "email"], ["oidc-scope-groups", "groups"]]) {
+  for (const [name, scope] of [["oidc-scope-email", "email"], ["oidc-scope-groups", "groups"], ["oidc-scope-offline", "offline_access"]]) {
     get(name).checked = scopes.includes(scope);
     get(name).disabled = Boolean(protocol.scopes.lock);
   }
@@ -174,6 +174,7 @@ get("oidc-protocol-form").addEventListener("submit", async event => {
     changes.scopes = ["openid", "profile"];
     if (get("oidc-scope-email").checked) changes.scopes.push("email");
     if (get("oidc-scope-groups").checked) changes.scopes.push("groups");
+    if (get("oidc-scope-offline").checked) changes.scopes.push("offline_access");
   }
   if (!settings.protocol.prompt.lock) changes.prompt = get("oidc-prompt").value;
   mutate("protocol_stage", {changes}, "Protocol draft saved. Live sign-in is unchanged.", true);
