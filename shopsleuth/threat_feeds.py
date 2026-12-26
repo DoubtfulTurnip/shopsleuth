@@ -18,7 +18,9 @@ from .db import connection
 from .fetch import normalise
 
 TTL = 3600
-RETRY_DELAY = 300
+# Count every real download attempt. A failing provider must not burn the
+# daily allowance faster than the normal hourly refresh schedule.
+RETRY_DELAY = TTL
 MAX_DOWNLOAD = 256 * 1024 * 1024
 MAX_EXPANDED = 320 * 1024 * 1024
 MAX_ROWS = 1500000
@@ -195,6 +197,12 @@ def snapshot(path,storage_key,name,key,*,now=None,reserve_security=None):
                    (name,scope,now))
     if reserve_security is not None and not reserve_security(name):
         from .db import SecurityAllowance
+        # No external request was made. Remove only our unfulfilled
+        # reservation, so a raised/reset allowance can be used immediately.
+        # A real download failure still retains the full retry delay.
+        with connection(path) as db:
+            db.execute("DELETE FROM threat_feed_cache WHERE provider=? AND scope=? AND attempted=? AND checked IS NULL",
+                       (name,scope,now))
         raise SecurityAllowance()
     values=download(name,key)
     if not isinstance(values,set) or len(values)>MAX_HASHES or any(not isinstance(x,bytes) or len(x)!=32 for x in values):

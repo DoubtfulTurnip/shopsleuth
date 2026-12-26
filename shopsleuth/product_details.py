@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from cryptography.fernet import Fernet, InvalidToken
 
 from . import research
+from .classification import SENSITIVE
 
 FIELDS = {"product_name": "name", "product_brand": "brand", "product_model": "mpn", "product_barcode": "gtin"}
 # Reject credentials, emails/URLs, long token-like material and accidental
@@ -22,8 +23,19 @@ def _key(secret, purpose):
     return hmac.digest(secret.encode(), ("shopsleuth-product-hint:" + purpose).encode(), hashlib.sha256)
 
 
-def _validate(hint):
+SENSITIVE_ERROR = "Do not enter sensitive product details. You can skip this question."
+
+
+def validate_hint_url(url):
+    if not research.safe_public_url(url):
+        raise ValueError("Product details require a public link without private information.")
+    if SENSITIVE.search(urlsplit(url).path):
+        raise ValueError(SENSITIVE_ERROR)
+
+
+def _validate(hint, url):
     from .investigate import _gtin
+    validate_hint_url(url)
     if not isinstance(hint, dict) or set(hint) != {"name", "brand", "mpn", "gtin", "variants"} or hint["variants"] != {}:
         raise ValueError("Enter only public product details.")
     for field in ("name", "brand", "mpn", "gtin"):
@@ -32,6 +44,8 @@ def _validate(hint):
             raise ValueError("Enter product details as text.")
         if value != value.strip():
             raise ValueError("Enter only public product details.")
+        if value and SENSITIVE.search(value):
+            raise ValueError(SENSITIVE_ERROR)
         if value and (TOKEN.search(value) or research.PRIVATE.search(value)):
             raise ValueError("Do not enter private details or links in product fields.")
     for field, limit in (("name", 120), ("brand", 60)):
@@ -58,19 +72,19 @@ def prepare(secret, owner, url, body):
         return None
     # A private or signed original URL cannot become a search lead via hints.
     original = urlsplit(body.get("url", url).strip())
-    if original.query or original.fragment or not research.safe_public_url(url):
+    if original.query or original.fragment:
         raise ValueError("Product details require a public link without private information.")
-    data = json.dumps(_validate({**values, "variants": {}}), separators=(",", ":")).encode()
+    data = json.dumps(_validate({**values, "variants": {}}, url), separators=(",", ":")).encode()
     fingerprint = hmac.new(_key(secret, "fingerprint"), owner.encode() + b"\0" + data, hashlib.sha256).hexdigest()
     payload = Fernet(base64.urlsafe_b64encode(_key(secret, "encryption"))).encrypt(data)
     return fingerprint, payload
 
 
-def decode(secret, payload):
+def decode(secret, payload, url):
     if not isinstance(secret, str) or not payload:
         return None
     try:
-        return _validate(json.loads(Fernet(base64.urlsafe_b64encode(_key(secret, "encryption"))).decrypt(payload)))
+        return _validate(json.loads(Fernet(base64.urlsafe_b64encode(_key(secret, "encryption"))).decrypt(payload)), url)
     except (ValueError, TypeError, InvalidToken):
         return None
 

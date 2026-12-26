@@ -56,7 +56,7 @@ def run():
             options = {"settings": settings, "record_fetch": tally, "region": job["region"],
                        "reserve_security":security_reservation}
             if job["product_hint"]:
-                hint = product_details.decode(Config.SECRET_KEY, job["product_hint"])
+                hint = product_details.decode(Config.SECRET_KEY, job["product_hint"], url)
                 if hint is not None:
                     options["product_hint"] = hint
             if cacheable:
