@@ -40,7 +40,45 @@ function updateEndpoint(form, provider) {
     label.append(input);
     form.elements.enabled.closest("label").after(label);
   }
-  const options = new Set(["", ...provider.endpoint_choices]);
+  const renderer = ["firecrawl", "browserless"].includes(form.dataset.provider);
+  const approved = provider.endpoint_choices || [];
+  if (renderer) {
+    const help = form.querySelector("[data-renderer-url-help]");
+    const pinned = Boolean(provider.locked.endpoint);
+    help.textContent = pinned
+      ? "This URL is configured in the deployment environment. It cannot be changed here."
+      : approved.length
+        ? "Only approved, network-isolated URLs can be used. Use the service listed here; it already protects your private network."
+        : "Save a private service URL as a draft. To fetch pages, the deployment administrator must isolate the renderer from private network resources and approve this exact URL. Connection testing needs separate approval.";
+    const select = !pinned && approved.length > 0;
+    if (select && input.tagName !== "SELECT") {
+      fieldFeedback.clear(input);
+      const replacement = document.createElement("select");
+      replacement.name = "endpoint";
+      input.replaceWith(replacement);
+      input = replacement;
+    } else if (!select && input.tagName === "SELECT") {
+      fieldFeedback.clear(input);
+      const replacement = document.createElement("input");
+      replacement.type = "url";
+      replacement.maxLength = 150;
+      replacement.name = "endpoint";
+      replacement.setAttribute("list", form.dataset.provider + "-approved");
+      input.replaceWith(replacement);
+      input = replacement;
+    }
+    if (select) {
+      const draft = provider.endpoint_draft;
+      input.replaceChildren(new Option("Choose an approved service URL", ""), ...approved.map(value => new Option('Isolated service · ' + value, value)));
+      if (draft && !approved.includes(draft)) {
+        const option = new Option(draft + " (saved draft — not approved)", draft);
+        option.disabled = true;
+        input.add(option);
+      }
+      return;
+    }
+  }
+  const options = new Set(["", ...approved]);
   if (provider.endpoint) options.add(provider.endpoint);
   if (input.tagName === "INPUT") {
     const list = document.getElementById(input.getAttribute("list"));
@@ -152,6 +190,11 @@ function show(settings) {
       }
       input.value = field === "endpoint" && provider.endpoint_draft ? provider.endpoint_draft : provider[field] ?? "";
       input.dataset.initial = input.value;
+      if (field === "endpoint" && input.tagName === "SELECT" &&
+          ["firecrawl", "browserless"].includes(form.dataset.provider) &&
+          !provider.endpoint && !provider.endpoint_draft && provider.endpoint_choices.length === 1) {
+        input.value = provider.endpoint_choices[0];
+      }
     }
     for (const item of form.elements) {
       if (!item.name) continue;
@@ -503,7 +546,7 @@ async function saveProvider(form, changes, confirmed = false) {
     localStatus.textContent = statusText.textContent = "Settings saved.";
   } catch (error) {
     validationError = error.status === 400 ? error : null;
-    localStatus.textContent = statusText.textContent = error.message + (validationError ? " No changes were saved; correct the highlighted settings." : " Your non-secret unsaved inputs remain here.");
+    localStatus.textContent = statusText.textContent = error.message + (validationError ? " No changes were saved." : " Your non-secret unsaved inputs remain here.");
   } finally {
     if (form.elements.secret && !validationError) form.elements.secret.value = "";
     restoreForm(form);

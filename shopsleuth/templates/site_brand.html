@@ -1,4 +1,10 @@
 <a href="{{ url_for('index') }}" class="brand">
-  <img src="{{ url_for('static', filename='mark.svg') }}" alt="" width="36" height="36">
+  <svg class="brand-mark" viewBox="0 0 40 40" width="36" height="36" aria-hidden="true" focusable="false">
+    <rect width="40" height="40" rx="11" class="brand-mark-surface"/>
+    <g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="brand-mark-line">
+      <path d="M11 13v-2h6m6 0h6v6m0 6v6h-6m-6 0h-6v-6"/>
+      <path d="m15 20 3 3 7-7" stroke-width="2.6"/>
+    </g>
+  </svg>
   <span>ShopSleuth</span>
 </a>

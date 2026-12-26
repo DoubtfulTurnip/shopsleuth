@@ -14,7 +14,9 @@
   --field: #151d1b;
   --field-border: #82988c;
   --panel: #2c3733;
-  --link: #c0dfae;
+  --companion: #e9b5a0;
+  --detail: #abcbed;
+  --link: var(--companion);
   --action: #bbdca9;
   --action-hover: #d6eac8;
   --action-ink: #172b1f;
@@ -45,7 +47,9 @@
   --field: #e7ebe6;
   --field-border: #657d6c;
   --panel: #dce6dd;
-  --link: #255c37;
+  --companion: #85452e;
+  --detail: #285782;
+  --link: var(--companion);
   --action: #30633c;
   --action-hover: #24522f;
   --action-ink: #ffffff;
@@ -60,7 +64,8 @@
   --positive-dot: #37623c;
   --shadow: #23392924;
 }
-/* Complete, coordinated editorial palettes. Status colours retain their meaning. */
+/* Three coordinated accent roles: primary action, companion links, detail cues.
+   Status colours retain their independent meaning. Each role is readable in both modes. */
 :root[data-palette="blue"] {
   --canvas: #101829;
   --header: #0c1323;
@@ -73,7 +78,9 @@
   --line: #465e79;
   --field-border: #829cba;
   --focus: #c5d9ff;
-  --link: #b7d8fd;
+  --companion: #f3c59b;
+  --detail: #94d8cd;
+  --link: var(--companion);
   --action: #9cc8f5;
   --action-hover: #c6e0ff;
   --action-ink: #142942;
@@ -93,7 +100,9 @@
   --line: #97aec8;
   --field-border: #527497;
   --focus: #173f77;
-  --link: #244e82;
+  --companion: #89441e;
+  --detail: #21645a;
+  --link: var(--companion);
   --action: #285c97;
   --action-hover: #1d487e;
   --action-ink: #ffffff;
@@ -113,7 +122,9 @@
   --line: #675043;
   --field-border: #b29a80;
   --focus: #f8d3a1;
-  --link: #edbd94;
+  --companion: #a4d7db;
+  --detail: #c4d99a;
+  --link: var(--companion);
   --action: #ebab80;
   --action-hover: #f5c5a2;
   --action-ink: #352318;
@@ -133,7 +144,9 @@
   --line: #c7a88e;
   --field-border: #947052;
   --focus: #76401c;
-  --link: #79401d;
+  --companion: #185f66;
+  --detail: #34541c;
+  --link: var(--companion);
   --action: #8c4625;
   --action-hover: #71381c;
   --action-ink: #ffffff;
@@ -153,7 +166,9 @@
   --line: #67577f;
   --field-border: #9e8db7;
   --focus: #e5d0ff;
-  --link: #d8bdf4;
+  --companion: #efb6bf;
+  --detail: #b3e0cf;
+  --link: var(--companion);
   --action: #c9a8e5;
   --action-hover: #dfc8f5;
   --action-ink: #2b1a3e;
@@ -173,7 +188,9 @@
   --line: #bba8d1;
   --field-border: #85709f;
   --focus: #663a8a;
-  --link: #643d87;
+  --companion: #8c3b50;
+  --detail: #1f6248;
+  --link: var(--companion);
   --action: #784b9d;
   --action-hover: #633b84;
   --action-ink: #ffffff;
@@ -193,7 +210,9 @@
   --line: #47694f;
   --field-border: #7fae8a;
   --focus: #c5f0cc;
-  --link: #99e4ab;
+  --companion: #f0cd94;
+  --detail: #a9c9ee;
+  --link: var(--companion);
   --action: #87db9f;
   --action-hover: #b8edc3;
   --action-ink: #12291d;
@@ -213,7 +232,9 @@
   --line: #96b79b;
   --field-border: #598369;
   --focus: #1b6439;
-  --link: #1b613a;
+  --companion: #77531e;
+  --detail: #2a527b;
+  --link: var(--companion);
   --action: #1c683d;
   --action-hover: #15522e;
   --action-ink: #ffffff;
@@ -246,7 +267,7 @@ small { color: var(--muted); }
 .topbar { border-bottom: 1px solid var(--line); background: var(--header); }
 .topbar-inner { display: grid; min-height: 4.1rem; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .45rem .55rem; padding-block: .55rem; }
 .brand { display: inline-flex; gap: .52rem; min-height: 2.75rem; align-items: center; width: fit-content; font-size: 1.1rem; font-weight: 780; letter-spacing: -.035em; text-decoration: none; color: var(--ink); }
-.brand img { flex: none; }
+.brand img, .brand-mark { flex: none; display:block; }
 .workspace-nav { grid-row: 2; grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .topbar-tools { grid-row: 1; grid-column: 2; display: flex; align-items: center; gap: .35rem; }
 .topbar nav a { display: inline-flex; align-items: center; min-height: 2.75rem; }
@@ -261,7 +282,7 @@ small { color: var(--muted); }
 }
 @media (max-width: 22rem) {
   .brand { font-size: 1rem; gap: .35rem; }
-  .brand img { width: 30px; height: 30px; }
+  .brand img, .brand-mark { width: 30px; height: 30px; }
   .topbar .feedback-entry { padding-inline: .45rem; gap: .25rem; }
   .topbar-tools .icon-button { width: 2.75rem; }
 }
@@ -344,14 +365,14 @@ input:disabled, select:disabled, textarea:disabled { opacity: .68; cursor: not-a
 .appearance-options select { min-block-size: 2.75rem; }
 .appearance-options p { margin-block-end: 0; }
 .palette-preview {
-  display: grid; grid-template-columns: 1.15fr 1fr .8fr; gap: .3rem;
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .3rem;
   padding: .5rem; margin-top: .5rem; background: var(--canvas);
   border: 1px solid var(--field-border); border-radius: var(--control);
 }
 .palette-preview span { min-height: 1.75rem; border-radius: .22rem; }
-.palette-preview .swatch-surface { background: var(--surface); border: 1px solid var(--line); }
-.palette-preview .swatch-panel { background: var(--panel); border: 1px solid var(--line); }
 .palette-preview .swatch-action { background: var(--action); }
+.palette-preview .swatch-companion { background: var(--companion); }
+.palette-preview .swatch-detail { background: var(--detail); }
 .field-help { color: var(--muted); font-size: .875rem; margin-top: .45rem; }
 .check-context { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .7rem; }
 .check-context summary { cursor: pointer; min-height: 2.75rem; display: list-item; font-weight: 650; padding-block: .6rem; }
@@ -549,24 +570,26 @@ input, textarea, select { transition: border-color 140ms ease, background-color 
   --radius: 1rem;
   --control: .55rem;
   --glass-tint: color-mix(in srgb, var(--surface) 76%, transparent);
-  --glass-edge: color-mix(in srgb, var(--line) 76%, var(--ink));
+  --glass-edge: color-mix(in srgb, var(--line) 68%, var(--detail));
   --glass-highlight: color-mix(in srgb, var(--ink) 12%, transparent);
 }
 body {
   background:
     radial-gradient(ellipse at 12% 0%, color-mix(in srgb, var(--action) 13%, transparent), transparent 44rem),
-    radial-gradient(ellipse at 95% 25%, color-mix(in srgb, var(--panel) 45%, transparent), transparent 46rem),
+    radial-gradient(ellipse at 95% 18%, color-mix(in srgb, var(--companion) 10%, transparent), transparent 44rem),
+    radial-gradient(ellipse at 62% 72%, color-mix(in srgb, var(--detail) 6%, transparent), transparent 48rem),
     var(--canvas);
   min-height: 100vh;
 }
 [data-theme="light"] body {
   background:
     radial-gradient(ellipse at 12% 0%, color-mix(in srgb, var(--action) 9%, transparent), transparent 44rem),
-    radial-gradient(ellipse at 95% 25%, color-mix(in srgb, var(--panel) 55%, transparent), transparent 46rem),
+    radial-gradient(ellipse at 95% 18%, color-mix(in srgb, var(--companion) 7%, transparent), transparent 44rem),
+    radial-gradient(ellipse at 62% 72%, color-mix(in srgb, var(--detail) 5%, transparent), transparent 48rem),
     var(--canvas);
 }
 .topbar { background: color-mix(in srgb, var(--header) 92%, transparent); border-bottom-color: var(--line); }
-.topbar .brand img { filter: drop-shadow(0 1px 9px color-mix(in srgb, var(--action) 18%, transparent)); }
+.topbar .brand img, .brand-mark { filter: drop-shadow(0 1px 9px color-mix(in srgb, var(--action) 18%, transparent)); }
 .checker, .report, .admin-sidebar, .appearance-options, .confirm-dialog {
   background: var(--surface);
   border-color: var(--line);
@@ -606,7 +629,10 @@ body {
 }
 .illustration-layer {
   position: absolute; inset: 0; z-index: -1;
-  background: radial-gradient(ellipse at 64% 48%, color-mix(in srgb, var(--action) 14%, transparent), transparent 65%);
+  background:
+    radial-gradient(ellipse at 21% 29%, color-mix(in srgb, var(--action) 14%, transparent), transparent 60%),
+    radial-gradient(ellipse at 79% 65%, color-mix(in srgb, var(--companion) 13%, transparent), transparent 60%),
+    radial-gradient(ellipse at 53% 45%, color-mix(in srgb, var(--detail) 9%, transparent), transparent 48%);
 }
 .investigation-art { width: 100%; height: auto; display: block; }
 .illustration-caption {
@@ -706,3 +732,53 @@ body {
 .topbar { position:relative; z-index:10; }
 .skip-link { z-index:100; }
 .research-citations a { min-height:2.75rem; min-width:2.75rem; justify-content:center; }
+
+/* A three-colour vocabulary throughout the interface. Long-form reading and
+   input labels keep neutral ink; accent roles indicate navigation, evidence
+   and interaction, never a safety verdict or success/failure by colour alone. */
+.desk-kicker > span {
+  background: var(--detail);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--detail) 16%, transparent);
+}
+.step-number, .stats-mark, .evidence-id, .report-meta .confidence,
+.research-citations a, .research-coverage span, .admin-sidebar .admin-nav-label,
+.provider-grid .provider-card summary::marker { color: var(--detail); }
+.step-number, .evidence-id, .research-citations a, .report-meta .confidence {
+  border-color: color-mix(in srgb, var(--detail) 46%, var(--line));
+}
+.research-coverage span {
+  border-color: color-mix(in srgb, var(--detail) 38%, var(--line));
+  background: color-mix(in srgb, var(--detail) 7%, var(--field));
+}
+.research-context h3, .shopping-list h3, .report-explanation h3 { color: var(--companion); }
+.report-explanation { border-left-color: var(--companion); }
+.shopping-next { border-left-color: var(--detail); }
+.investigation-art .art-retailer { color: var(--action); stroke: currentColor; }
+.investigation-art .art-product { color: var(--companion); stroke: currentColor; }
+.investigation-art .art-lens { color: var(--detail); stroke: currentColor; }
+.illustration-caption span:nth-of-type(1) { color: var(--action); }
+.illustration-caption span:nth-of-type(2) { color: var(--companion); }
+.illustration-caption span:nth-of-type(3) { color: var(--detail); }
+.illustration-caption i { background: var(--detail); }
+@media (forced-colors: active) {
+  .step-number, .evidence-id, .research-citations a, .report-meta .confidence,
+  .research-coverage span { border-color: ButtonText; }
+}
+
+/* The palette's selected primary colour carries through the masthead mark.
+   The favicon remains the recognisable fixed original. */
+.brand-mark-surface { fill:var(--action); }
+.brand-mark-line { stroke:var(--action-ink); }
+/* A menu sits above the page: stronger opacity keeps text legible even when
+   the topbar creates a separate backdrop-filter boundary. */
+.appearance-options { background:var(--surface); }
+@supports ((backdrop-filter:blur(12px)) or (-webkit-backdrop-filter:blur(12px))) {
+  .appearance-options { background:color-mix(in srgb,var(--surface) 97%,transparent); }
+}
+@media (prefers-reduced-transparency:reduce),(forced-colors:active) {
+  .appearance-options { background:var(--surface); }
+}
+@media (forced-colors:active) {
+  .brand-mark-surface {fill:Highlight;}
+  .brand-mark-line {stroke:HighlightText;}
+}

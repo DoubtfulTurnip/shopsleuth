@@ -295,7 +295,12 @@ class AdminSettingsTests(unittest.TestCase):
                 self.assertEqual(resp.status_code, 502)
                 self.assertEqual(resp.json["error"], "Firecrawl responded but is not ready. Check the service and try again.")
                 self.assertEqual(resp.json["http_status"], 503)
-            self.assertEqual(self.save(1, {"firecrawl":{"endpoint":"http://10.9.8.8:3000"}}).status_code, 400)
+            rejected = self.save(1, {"firecrawl":{"endpoint":"http://10.9.8.7:3002"}})
+            self.assertEqual(rejected.status_code, 400)
+            self.assertIn("Firecrawl", rejected.json["error"])
+            self.assertIn("http://10.9.8.7:3000", rejected.json["fields"]["endpoint"])
+            self.assertIn("network-isolated", rejected.json["fields"]["endpoint"])
+            self.assertEqual(self.read().json["providers"]["firecrawl"]["endpoint"], "http://10.9.8.7:3000")
             with patch.dict("os.environ", {"SHOPSLEUTH_FIRECRAWL_URL": ""}):
                 self.assertEqual(self.save(1, {"firecrawl":{"endpoint":"http://10.9.8.7:3000"}}).status_code, 400)
 

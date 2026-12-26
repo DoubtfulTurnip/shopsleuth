@@ -55,6 +55,7 @@ def exercise(browser, base, width):
     feed.get_by_role("button",name="Save PhishTank (local phishing feed)").click()
     expect(feed.locator(".provider-state")).to_have_text("Active")
     expect(feed.get_by_label("Replace credential")).to_have_value("")
+    expect(feed.get_by_label("Replace credential")).to_have_attribute("placeholder", "********")
     feed.get_by_role("button",name="Remove credential and disable provider").click()
     page.get_by_role("button",name="Remove and disable").click()
     expect(feed.locator(".provider-state")).to_have_text("Off")
@@ -104,6 +105,14 @@ def exercise(browser, base, width):
         card = page.locator(f"details:has(form[data-provider='{name}'])")
         if card.locator("summary").count() and not card.evaluate("(el) => el.open"):
             card.locator("summary").click()
+        if name == "firecrawl":
+            endpoint = card.get_by_label("Service URL")
+            expect(endpoint).to_have_js_property("tagName", "SELECT")
+            expect(endpoint.locator("option", has_text="http://10.9.8.7:3000")).to_have_count(1)
+            expect(card.get_by_text("Only approved, network-isolated URLs can be used.", exact=False)).to_be_visible()
+            expect(endpoint).to_have_value("http://10.9.8.7:3000")
+            card.get_by_role("button", name="Save URL only").click()
+            expect(card.locator(".provider-save-status")).to_contain_text("saved")
         card.get_by_role("button", name="Test connection").click()
         expect(card.locator(f"[data-probe-status='{name}']")).to_have_text(
             f"{label} is connected. Page fetching has not been tested.")
@@ -127,7 +136,7 @@ if __name__ == "__main__":
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             with sync_playwright() as p, patch("shopsleuth.sources.openrouter_models",return_value=[]), patch("shopsleuth.provider_probe.probe",return_value="Provider is connected. A test request worked.") as probe, \
-                 patch.dict(os.environ, {"SHOPSLEUTH_ISOLATED_RENDERERS":"1", "SHOPSLEUTH_FIRECRAWL_URL":"http://10.9.8.7:3000", "SHOPSLEUTH_BROWSERLESS_URL":"http://10.9.8.8:3000"}), \
+                 patch.dict(os.environ, {"SHOPSLEUTH_ISOLATED_RENDERERS":"1", "SHOPSLEUTH_FIRECRAWL_ALLOWED_URLS":"http://10.9.8.7:3000", "SHOPSLEUTH_BROWSERLESS_URL":"http://10.9.8.8:3000"}), \
                  patch("shopsleuth.renderers.probe", return_value=200) as renderer_probe:
                 browser = p.chromium.launch(channel="msedge")
                 for width in (390,1440):

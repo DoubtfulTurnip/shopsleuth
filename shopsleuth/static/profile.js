@@ -36,7 +36,7 @@ function render(data) {
     label.textContent = "Your new API key";
     const input = document.createElement("input");
     input.type = "password"; input.name = "secret"; input.autocomplete = "new-password"; input.minLength = 8; input.pattern = "[!-~]{8,512}";
-    input.maxLength = 512; input.required = true; input.placeholder = "Enter new key";
+    input.maxLength = 512; input.required = true; input.placeholder = provider.personal ? "********" : "Enter new key";
     label.append(input);
     const save = document.createElement("button");
     save.type = "submit"; save.textContent = "Save key";

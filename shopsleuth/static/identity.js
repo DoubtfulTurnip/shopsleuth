@@ -36,14 +36,14 @@ function show(data) {
   get("oidc-source-chip").textContent = data.client_lock ? "Deployment managed" : "Client configured";
   get("login-label-preview").textContent = data.login_label || "Sign in";
   get("oidc-recovery").value = data.recovery_id || "Not configured";
-  get("oidc-recovery-secret").placeholder = data.recovery_id ? "Configured · hidden" : "Not configured";
+  get("oidc-recovery-secret").placeholder = data.recovery_id ? "********" : "Not configured";
   const lock = data.client_lock ? data.client_lock + " Redeploy after changing the environment." : null;
   get("oidc-client-source").textContent = lock || "Use the exact client ID from your provider. Saving changes creates a draft.";
   get("oidc-secret-source").textContent = data.client_lock?.includes("OIDC_CLIENT_SECRET")
     ? "Managed by OIDC_CLIENT_SECRET. The configured secret is never displayed."
     : lock || "Current secret is hidden. Supply the matching replacement secret only when changing client credentials.";
   get("oidc-client-id").value = data.candidate_id || data.current_id;
-  get("oidc-secret").placeholder = data.client_lock ? "Configured (hidden)" : "Enter replacement secret";
+  get("oidc-secret").placeholder = data.current_id || data.candidate_id ? "********" : "Enter replacement secret";
   get("oidc-draft").textContent = data.candidate_id
     ? "Saved changes: " + data.candidate_id + (data.proof_ready ? ". Sign-in verified; apply when ready." : ". Test sign-in before applying.")
     : "No client draft.";

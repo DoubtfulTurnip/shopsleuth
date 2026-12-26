@@ -10,9 +10,47 @@ Direct HTTP retrieval is the first retailer fetch tier; a known threat match can
 
 ### Self-hosted Firecrawl and Browserless
 
-Provide an exact deployment-approved private IPv4 HTTP origin, not URL credentials, arbitrary paths or query strings. Pin it through `SHOPSLEUTH_FIRECRAWL_URL` or `SHOPSLEUTH_BROWSERLESS_URL`, or use `SHOPSLEUTH_FIRECRAWL_ALLOWED_URLS` or `SHOPSLEUTH_BROWSERLESS_ALLOWED_URLS` to approve exact origins for WebUI selection. A URL may be staged as a WebUI draft but cannot activate rendering without deployment approval.
+Provide an exact deployment-approved private IPv4 HTTP origin, not URL credentials, arbitrary paths or query strings. Pin it through `SHOPSLEUTH_FIRECRAWL_URL` or `SHOPSLEUTH_BROWSERLESS_URL`, or use `SHOPSLEUTH_FIRECRAWL_ALLOWED_URLS` or `SHOPSLEUTH_BROWSERLESS_ALLOWED_URLS` to approve exact origins for WebUI selection. A URL may be staged as a WebUI draft but cannot activate rendering without deployment approval. When approved routes exist, the admin sees an isolated-service selector rather than having to enter the mapped port by hand; a single available route is offered automatically without saving or enabling it. These are the actual isolated renderer service addresses, not redirects to a separate shared renderer.
 
 Independently verify that the rendering service's browser cannot access private, metadata or management addresses through redirects, subresources or other egress. Only then set `SHOPSLEUTH_ISOLATED_RENDERERS=1` and restrict worker network access to the approved provider address and port. Firecrawl uses the current v2 scrape API with raw HTML and status/source metadata; select legacy v1 in Admin only for an older instance. `SHOPSLEUTH_FIRECRAWL_API_VERSION` may lock this selection in the deployment. A Firecrawl API key is optional if the self-hosted instance has authentication disabled. Browserless uses its ordinary content API and a token when authentication is enabled.
+
+### Choose the setup that suits your deployment
+
+ShopSleuth does not bundle Firecrawl or Browserless, and it is not an HTTP redirector. You can reuse an existing renderer if you can demonstrate that **its own outbound network** is restricted. A separate instance is recommended only if an existing shared renderer cannot be isolated without affecting other applications.
+
+The service URL is the address that ShopSleuth can actually reach. If a container publishes internal port 3002 on host port 13002, enter or select the host port 13002, not the internal port. For example:
+
+```text
+ShopSleuth web / worker
+        |
+        | only approved private host:13002
+        v
+isolated renderer gateway (external port 13002)
+        |
+        | internal port 3002
+        v
+Firecrawl API + browser -> public websites only
+                         X private / metadata networks
+```
+
+1. Choose one self-hosted renderer, or both if you need them. A separate VM or a dedicated container network with enforced outbound restrictions is suitable; a Docker bridge by itself is not isolation.
+2. Publish its API only to the ShopSleuth host or trusted private network. Record the published service URL, not the upstream container port. Do not expose renderer ports through a public reverse proxy.
+3. Verify the private synthetic canary and public rendering checks below. A copied example alone is not proof of isolation.
+4. Set approved addresses in the environment of **both web and worker**. These are fictional examples; substitute your own isolated host and published ports:
+
+   ```dotenv
+   SHOPSLEUTH_ISOLATED_RENDERERS=1
+   SHOPSLEUTH_FIRECRAWL_ALLOWED_URLS=http://10.85.0.20:13002
+   SHOPSLEUTH_BROWSERLESS_ALLOWED_URLS=http://10.85.0.20:13000
+   SHOPSLEUTH_FIRECRAWL_PROBE_ALLOWED_URLS=http://10.85.0.20:13002
+   SHOPSLEUTH_BROWSERLESS_PROBE_ALLOWED_URLS=http://10.85.0.20:13000
+   ```
+
+   Set the isolation flag only after successful verification; remove it if the isolation boundary changes. If you prefer deployment-owned configuration, replace an allowed-URLs variable with the corresponding fixed URL variable; the field becomes read-only. Leave the fixed URL variable absent for WebUI selection.
+5. Redeploy ShopSleuth using the same settings in both services. In Admin → Retailer fetch tools, choose the listed isolated service, save it, and test its connection. Enter its matching API credential only if the renderer needs one. Enable it explicitly, then run a public-product check and verify fetch diagnostics.
+6. Monitor container health and restart counts as well as connection tests. A successful readiness response is not proof of sustained availability or successful page fetching. Investigate a restarting service rather than increasing provider retries.
+
+An environment that has no isolated renderer can use direct fetching and optional cloud providers without deploying any local rendering service. The supplied ShopSleuth Compose files start the app, not a preconfigured self-hosted renderer/firewall stack; the exact host firewall and renderer network configuration depends on your container runtime and network.
 
 ### What network isolation means, and how to implement it
 

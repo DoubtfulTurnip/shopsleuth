@@ -25,6 +25,8 @@ function showFieldSource(control, { source, variable = "", detail = "", hint = n
     code.textContent = variable;
     explanation.append("Configured by ", code, " in .env / Compose. Remove it and redeploy to edit here.");
   }
+  // A fixed placeholder signals saved credentials without disclosing their value or length.
+  if (credential !== null && control.type === "password") control.placeholder = credential ? "********" : "Not configured";
   if (credential !== null) explanation.append(" " + (credential ? "Credential configured; value hidden." : "No credential configured.") + (!variable && credential && !unavailable ? " Leave blank to retain the existing value." : ""));
   if (detail) explanation.append(" " + detail);
   if (explanation.textContent) tag.append(explanation);
