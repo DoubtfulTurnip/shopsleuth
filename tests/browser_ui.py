@@ -686,6 +686,7 @@ def exercise(browser, base, width, height, output, database):
         page.get_by_text("Provider checks and recovery (advanced)", exact=True).click()
         page.get_by_role("button",name="Test connection",exact=True).click()
         expect(page.locator("#oidc-discovery-status")).to_contain_text("Sign-in has not been tested")
+        page.get_by_text("Provider checks and recovery (advanced)", exact=True).click()
     expect(page.locator("#oidc-admin-groups")).to_be_disabled()
     expect(page.locator("#oidc-advanced")).not_to_have_attribute("open", "")
     expect(page.get_by_role("textbox", name="Client ID", exact=True)).to_be_enabled()
