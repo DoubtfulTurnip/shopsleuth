@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS job_intake (
 );
 CREATE TABLE IF NOT EXISTS research_refresh (job_id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS job_active_scans (job_id TEXT PRIMARY KEY, providers TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS security_usage (
+    provider TEXT NOT NULL, period TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(provider,period)
+);
 CREATE TABLE IF NOT EXISTS active_scan_usage (provider TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, last_started INTEGER NOT NULL, PRIMARY KEY(provider,day));
 CREATE TABLE IF NOT EXISTS threat_feed_cache (
     provider TEXT PRIMARY KEY, scope TEXT NOT NULL, attempted INTEGER NOT NULL,
@@ -101,6 +104,15 @@ PRAGMA user_version = 1;
 """
 
 
+class SecurityAllowance(ValueError):
+    def __init__(self):
+        super().__init__("ShopSleuth allowance used; no request was sent.")
+
+
+class ScanAllowance(ValueError):
+    pass
+
+
 class QueueFull(ValueError):
     pass
 
@@ -139,19 +151,50 @@ def reserve_render(path, maximum):
         return True
 
 
-def reserve_active_scan(path, provider, maximum):
+def security_period(period):
+    now = datetime.now(timezone.utc)
+    return now.strftime("%Y-%m" if period == "month" else "%Y-%m-%d")
+
+
+def security_count(db, provider, period):
+    row = db.execute("SELECT count FROM security_usage WHERE provider=? AND period=?", (provider,period)).fetchone()
+    return row["count"] if row else 0
+
+
+def reserve_security_count(db, provider, period, limit):
+    # Caller holds BEGIN IMMEDIATE. Attempts, including failures, consume a slot.
+    if type(limit) is not int or limit <= 0 or security_count(db,provider,period) >= limit:
+        return False
+    db.execute("INSERT INTO security_usage VALUES (?,?,1) ON CONFLICT(provider,period) DO UPDATE SET count=count+1",
+               (provider,period))
+    db.execute("DELETE FROM security_usage WHERE substr(period,1,7) < strftime('%Y-%m','now','-2 months')")
+    return True
+
+
+def reserve_active_scan(path, provider, maximum, monthly=775, *, limits=None):
     if provider not in ("checkphish","urlscan_private") or type(maximum) is not int or not 1 <= maximum <= 25:
         return False
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     now = int(time.time())
     with connection(path) as db:
         db.execute("BEGIN IMMEDIATE")
+        if limits is not None:
+            daily_now, monthly_now = limits(db)
+            maximum, monthly = min(maximum,daily_now), min(monthly,monthly_now)
+        if maximum <= 0 or monthly <= 0:
+            return False
         recent=db.execute("SELECT MAX(last_started) FROM active_scan_usage WHERE provider=?",(provider,)).fetchone()[0]
         # Serialize scan starts across workers and admin example tests, including UTC midnight.
         if recent is not None and now-recent < 30:
             return False
         row=db.execute("SELECT count FROM active_scan_usage WHERE provider=? AND day=?",(provider,day)).fetchone()
         if row and row["count"] >= maximum:
+            return False
+        # Existing installations only retain seven days of submissions. Seed
+        # the new monthly count with those retained rows, not a fabricated full month.
+        db.execute("INSERT OR IGNORE INTO security_usage SELECT ?, ?, COALESCE(SUM(count),0) FROM active_scan_usage WHERE provider=? AND substr(day,1,7)=?",
+                   (provider,day[:7],provider,day[:7]))
+        if not reserve_security_count(db, provider, day[:7], monthly):
             return False
         db.execute("INSERT INTO active_scan_usage VALUES (?,?,1,?) ON CONFLICT(provider,day) DO UPDATE SET count=count+1,last_started=excluded.last_started",(provider,day,now))
         return True

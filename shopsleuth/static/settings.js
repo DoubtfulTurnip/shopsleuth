@@ -2,12 +2,12 @@ const statusText = document.querySelector("#settings-status");
 const forms = Array.from(document.querySelectorAll(".integration-settings[data-provider]"));
 const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
 const editableFields = ["model", "input_usd_per_million", "output_usd_per_million",
-  "max_estimated_usd", "endpoint", "priority", "monthly_limit", "daily_limit", "api_version"];
-const numberFields = new Set(["priority", "monthly_limit", "daily_limit"]);
+  "max_estimated_usd", "endpoint", "priority", "monthly_limit", "daily_limit", "request_limit", "scan_monthly_limit", "api_version"];
+const numberFields = new Set(["priority", "monthly_limit", "daily_limit", "request_limit", "scan_monthly_limit"]);
 const sourceLabels = {env: "deployment environment (.env / Compose)", admin: "admin panel",
   default: "built-in default", unset: "not set"};
 const fieldLabels = {model: "Model", input_usd_per_million: "Input price", output_usd_per_million: "Output price",
-  max_estimated_usd: "Cost cap", endpoint: "Endpoint", priority: "Priority", monthly_limit: "Monthly cap", daily_limit: "Daily scan cap", api_version: "API version"};
+  max_estimated_usd: "Cost cap", endpoint: "Endpoint", priority: "Priority", monthly_limit: "Monthly cap", daily_limit: "Daily scan cap", request_limit: "Request cap", scan_monthly_limit: "Monthly scan cap", api_version: "API version"};
 let revision = null;
 const appearance = document.querySelector("#appearance-form");
 const appearanceStatus = document.querySelector("#appearance-status");
@@ -100,6 +100,32 @@ function lockAppButtons(form, enabled) {
   }
 }
 
+function renderSecurityUsage(form, provider) {
+  const element = form.querySelector("[data-security-usage]");
+  if (!element) return;
+  const usage = provider.usage;
+  if (!usage) { element.textContent = "Usage unavailable."; return; }
+  const daily = usage.period.length === 10;
+  if (usage.month !== undefined) {
+    element.textContent = usage.count + " / " + provider.daily_limit + " reserved today (UTC " + usage.period +
+      "; resets at 00:00 UTC). " + usage.monthly_count + " / " + provider.scan_monthly_limit +
+      " reserved this UTC month (" + usage.month + "; resets on the first).";
+  } else {
+    element.textContent = usage.count + " / " + provider.request_limit + " requests reserved (" + usage.period +
+      " UTC; resets " + (daily ? "at 00:00 UTC" : "on the first of each UTC month") + ").";
+  }
+  if ((usage.month !== undefined && (usage.count >= provider.daily_limit || usage.monthly_count >= provider.scan_monthly_limit)) ||
+      (usage.month === undefined && usage.count >= provider.request_limit)) element.textContent += " ShopSleuth allowance used; new requests of this type will not be sent.";
+}
+async function refreshSecurityUsage() {
+  try {
+    const response = await fetch("/api/admin/settings");
+    if (!response.ok) return;
+    const data = await response.json();
+    for (const form of forms) renderSecurityUsage(form,data.providers[form.dataset.provider]);
+  } catch (_) { /* Keep saved form edits and existing usage snapshot. */ }
+}
+document.addEventListener("security-usage-refresh",refreshSecurityUsage);
 function show(settings) {
   revision = settings.revision;
   appForm.hidden = false;
@@ -123,6 +149,8 @@ function show(settings) {
   lockAppButtons(appForm, settings.editable && appFields.some(field => !settings.app[field].env));
   for (const form of forms) {
     const provider = settings.providers[form.dataset.provider];
+    renderSecurityUsage(form,provider);
+
     form.hidden = false;
     const card = form.closest("details");
     card.hidden = false;

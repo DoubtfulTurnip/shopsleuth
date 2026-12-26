@@ -135,10 +135,13 @@ def provider_setting(name, settings):
     return os.getenv(name) if settings is None else settings.get(name)
 
 
-def threat(url, *, settings=None):
+def threat(url, *, settings=None, reserve_security=None):
     key = provider_setting("WEB_RISK_API_KEY", settings)
     if not key or urlsplit(url).query:
         return []
+    if reserve_security is not None and not reserve_security("web_risk"):
+        from .db import SecurityAllowance
+        raise SecurityAllowance()
     data = provider_json(
         "https://webrisk.googleapis.com/v1/uris:search",
         params={

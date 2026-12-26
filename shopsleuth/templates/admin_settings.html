@@ -119,9 +119,22 @@
       {% elif name == 'urlhaus' %}<p>Downloads a list of recent malware links at most once an hour. Links are checked on ShopSleuth’s server, not sent to URLhaus. Requires the administrator’s abuse.ch Auth-Key. Free community use is subject to fair-use terms; commercial use may require a subscription. <a href="https://urlhaus.abuse.ch/api/" target="_blank" rel="noopener noreferrer">API documentation and key</a>.</p>{% endif %}
 
       {% endif %}
+      {% if name in ('web_risk','urlscan','nzbn','phishtank','urlhaus') %}
+      <label>{{ 'Monthly' if name == 'web_risk' else 'Daily' }} {{ 'feed downloads' if name in ('phishtank','urlhaus') else 'lookup requests' }} cap
+      <input name="request_limit" type="number" min="0" max="{{ {'web_risk':1000000,'urlscan':10000,'nzbn':10000,'phishtank':288,'urlhaus':288}[name] }}" step="1"></label>
+      <p class="field-help" data-security-usage role="status">Usage not loaded.</p>
+      <p>Set zero to stop new requests. Includes attempts and tests using all accounts. {{ 'Fresh local list comparisons do not consume a download.' if name in ('phishtank','urlhaus') else 'Each actual lookup request reserves one slot.' }}</p>
+      {% endif %}
+      {% if name in ('web_risk','urlscan','urlscan_private','checkphish','phishtank','urlhaus','nzbn') %}
+      <p class="field-help">Set a cap within your provider's allowance, leaving room for other apps using the same account. ShopSleuth cannot measure your other usage or guarantee your provider bill.</p>
+      {% elif name in ('dns_context','rdap_context') %}
+      <p class="field-help">Public service, no provider account needed. Public-service limits still apply.</p>
+      {% endif %}
       {% if name in ('checkphish','urlscan_private') %}
       <label>Maximum daily submissions (all accounts) <input name="daily_limit" type="number" min="1" max="25" step="1"></label>
-      <p>Set a cap at or below your plan allowance, leaving room for any other app using the same account. It counts new scan attempts for this provider per UTC day across all users and keys, including tests that submit a scan. Scans start at least 30 seconds apart. Provider usage and billing limits still apply.</p>
+      <label>Maximum monthly submissions (all accounts) <input name="scan_monthly_limit" type="number" min="0" max="775" step="1"></label>
+      <p class="field-help" data-security-usage role="status">Usage not loaded.</p>
+      <p>Choose caps within your plan allowance. New scan attempts count, including CheckPhish example tests and personal keys. Checking urlscan's allowance or scan results does not start a scan. Set the monthly cap to zero to stop submissions; scans are spaced at least 30 seconds apart.</p>
       {% endif %}
       {% if name == 'openrouter' %}
       <label>Filter models <input data-openrouter-filter type="search" maxlength="128" placeholder="Filter the model catalog" autocomplete="off"></label>

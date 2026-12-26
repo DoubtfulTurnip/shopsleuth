@@ -82,6 +82,8 @@ def probe(path, storage_key, name):
     key = settings.secret_for(name, config)
     if not key:
         raise ProbeConfiguration("Save a shared API key before testing. Personal keys are not used.")
+    if name in settings.SECURITY_CAPS and not settings.reserve_security(path,storage_key,name):
+        raise ProbeUnavailable("ShopSleuth allowance used; no request was sent. Review the cap and reset period.",429)
     if name == "brave":
         data = provider_json("https://api.search.brave.com/res/v1/web/search",
                              params={"q": FIXTURE_QUERY, "count": 1, "country": "NZ"},
@@ -106,9 +108,8 @@ def probe(path, storage_key, name):
         return "urlscan.io is connected and your account provides private scans. No website was scanned."
     if name == "checkphish":
         from .active_scans import run_scan
-        from .db import reserve_active_scan
-        if not reserve_active_scan(path,name,settings.scan_limit(name,config)[0]):
-            raise ProbeConfiguration("Scan allowance reached or another scan started recently. Try again later.")
+        if not settings.reserve_scan(path,storage_key,name,settings.scan_limit(name,config)[0],settings.scan_monthly_limit(name,config)[0]):
+            raise ProbeConfiguration("ShopSleuth scan allowance used or another scan started recently; no request was sent. Review the caps or try later.")
         result=run_scan(name,key,FIXTURE_URL)
         return "CheckPhish accepted an example scan. " + ("A result was returned." if result["signals"] else "Result still pending or inconclusive.")
     if name == "nzbn":

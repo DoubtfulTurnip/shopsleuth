@@ -9,7 +9,7 @@ from decimal import Decimal
 from cryptography.fernet import Fernet, InvalidToken
 
 from . import ollama, policy, private_endpoints, renderers
-from .db import connection
+from .db import connection, security_count, security_period, reserve_security_count
 
 
 KEYS = {
@@ -57,6 +57,10 @@ COST_LIMIT = Decimal("0.02")
 FETCH_PRIORITY = {"firecrawl": 10, "browserless": 20, "browserless_cloud": 30}
 MONTHLY_DEFAULT = 20
 ACTIVE_SCAN_DEFAULTS = {"checkphish": 5, "urlscan_private": 3}
+# Application safeguards, not vendor plan limits. No automatic paid tier selection.
+SECURITY_CAPS = {"web_risk": ("month", 1000, 1000000), "urlscan": ("day",100,10000),
+                 "nzbn": ("day",100,10000), "phishtank": ("day",24,288), "urlhaus": ("day",24,288)}
+SCAN_MONTHLY_MAX = 775
 
 
 def valid_model_field(field, value, name="openrouter"):
@@ -87,8 +91,11 @@ def provider_env(name):
         fields["api_version"] = prefix + "_API_VERSION"
     if name == "browserless_cloud":
         fields["monthly_limit"] = prefix + "_MONTHLY_LIMIT"
+    if name in SECURITY_CAPS:
+        fields["request_limit"] = prefix + "_REQUEST_LIMIT"
     if name in ACTIVE_SCAN_DEFAULTS:
         fields["daily_limit"] = prefix + "_DAILY_LIMIT"
+        fields["scan_monthly_limit"] = prefix + "_MONTHLY_LIMIT"
     if name in CLOUD_AI_FIELDS:
         fields.update(CLOUD_AI_FIELDS[name])
     if name == "ollama":
@@ -127,6 +134,54 @@ def integer(raw, lowest, highest, bad):
 
 def scan_limit(name, config):
     return resolve(name, "daily_limit", config, ACTIVE_SCAN_DEFAULTS[name], lambda raw: integer(raw, 1, 25, 0))
+
+
+def security_limit(name, config):
+    _, default, maximum = SECURITY_CAPS[name]
+    def parse(raw):
+        return int(raw) if re.fullmatch(r"[0-9]{1,7}", raw) and 0 <= int(raw) <= maximum else 0
+    return resolve(name,"request_limit",config,default,parse)
+
+
+def scan_monthly_limit(name, config):
+    return resolve(name,"scan_monthly_limit",config,SCAN_MONTHLY_MAX,lambda raw: integer(raw,0,SCAN_MONTHLY_MAX,0))
+
+
+def reserve_security(path, key, name):
+    if name not in SECURITY_CAPS:
+        return False
+    with connection(path) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _, config = load(db, cipher(key))
+        limit=security_limit(name,config.get(name,{}))[0]
+        return reserve_security_count(db,name,security_period(SECURITY_CAPS[name][0]),limit)
+
+
+def reserve_scan(path, key, name, daily, monthly):
+    from .db import reserve_active_scan
+    def limits(db):
+        _, current = load(db,cipher(key))
+        config=current.get(name,{})
+        return scan_limit(name,config)[0],scan_monthly_limit(name,config)[0]
+    return reserve_active_scan(path,name,daily,monthly,limits=limits)
+
+
+def security_usage(path, data):
+    with connection(path) as db:
+        for name in (*SECURITY_CAPS,*ACTIVE_SCAN_DEFAULTS):
+            provider=data["providers"][name]
+            if name in SECURITY_CAPS:
+                period=security_period(SECURITY_CAPS[name][0])
+                provider["usage"]={"period":period,"count":security_count(db,name,period)}
+            else:
+                day=security_period("day")
+                row=db.execute("SELECT count FROM active_scan_usage WHERE provider=? AND day=?",(name,day)).fetchone()
+                monthly=db.execute("SELECT count FROM security_usage WHERE provider=? AND period=?",(name,day[:7])).fetchone()
+                if monthly is None:
+                    monthly=db.execute("SELECT COALESCE(SUM(count),0) AS count FROM active_scan_usage WHERE provider=? AND substr(day,1,7)=?",(name,day[:7])).fetchone()
+                provider["usage"]={"period":day,"count":row["count"] if row else 0,
+                                   "month":day[:7],"monthly_count":monthly["count"]}
+    return data
 
 
 def cloud_field(field, config):
@@ -299,8 +354,11 @@ def view(revision, settings, editable=True):
             record["mode"] = "content" if name != "firecrawl" else "raw HTML"
         if name == "browserless_cloud":
             record["monthly_limit"], fields["monthly_limit"] = cloud_field("monthly_limit", config)
+        if name in SECURITY_CAPS:
+            record["request_limit"], fields["request_limit"] = security_limit(name,config)
         if name in ACTIVE_SCAN_DEFAULTS:
             record["daily_limit"], fields["daily_limit"] = scan_limit(name,config)
+            record["scan_monthly_limit"], fields["scan_monthly_limit"] = scan_monthly_limit(name,config)
         record["field_sources"] = fields
         record["enabled_source"] = enabled_field(name, config)[1]
         providers[name] = record
@@ -312,7 +370,8 @@ def view(revision, settings, editable=True):
 def read_settings(path, key):
     try:
         with connection(path) as db:
-            return view(*load(db, cipher(key)))
+            data = view(*load(db, cipher(key)))
+        return security_usage(path,data)
     except SettingsUnavailable:
         return view(None, {}, editable=False)
 
@@ -359,8 +418,10 @@ def update_provider(name, prior, changes):
         allowed.update(("endpoint", "monthly_limit"))
     if name in LOCAL_ENDPOINTS:
         allowed.add("endpoint")
+    if name in SECURITY_CAPS:
+        allowed.add("request_limit")
     if name in ACTIVE_SCAN_DEFAULTS:
-        allowed.add("daily_limit")
+        allowed.update(("daily_limit","scan_monthly_limit"))
     if not set(changes) <= allowed:
         raise InvalidSettings("Unknown or deployment-only setting.")
     for field in changes:
@@ -390,6 +451,12 @@ def update_provider(name, prior, changes):
             if type(value) is not int or not minimum <= value <= maximum:
                 raise InvalidSettings(f"{field.replace('_', ' ').capitalize()} must be a whole number between {minimum} and {maximum}.", field=field)
             candidate[field] = value
+    for field, maximum in (("request_limit", SECURITY_CAPS.get(name,("",0,0))[2]),("scan_monthly_limit", SCAN_MONTHLY_MAX)):
+        if field in changes:
+            value=changes[field]
+            if type(value) is not int or not 0 <= value <= maximum:
+                raise InvalidSettings(f"Enter a whole number from 0 to {maximum}.",field=field)
+            candidate[field]=value
     if name == "firecrawl" and "api_version" in changes:
         value = changes["api_version"]
         if value not in ("v1", "v2"):
@@ -516,7 +583,7 @@ def save_settings(path, key, document):
         db.execute("INSERT INTO runtime_settings(id, revision, payload, updated_at) VALUES (1, ?, ?, ?) "
                    "ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, payload=excluded.payload, "
                    "updated_at=excluded.updated_at", (current, payload, time.time()))
-        return view(current, settings)
+    return security_usage(path,view(current, settings))
 
 
 def app_policy(path, key):
@@ -582,6 +649,7 @@ def worker_settings(path, key, owner=None):
             active[KEYS[name]] = secret_for(name, config, overrides)
             if name in ACTIVE_SCAN_DEFAULTS:
                 active.setdefault("active_scan_limits",{})[name] = scan_limit(name,config)[0]
+                active.setdefault("scan_monthly_limits",{})[name] = scan_monthly_limit(name,config)[0]
             if name in CLOUD_AI_FIELDS:
                 active.update({env: model_field(field, config, name)[0] for field, env in CLOUD_AI_FIELDS[name].items()})
     return revision, active

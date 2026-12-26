@@ -257,12 +257,13 @@ def search(url, blocked, *, settings=None, region="NZ"):
     return results
 
 
-def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None, classify=None, research_cache=None, region=regions.DEFAULT_REGION, feed_lookup=None, active_scans=(), scan_lookup=None, product_hint=None, seal_intake=None):
+def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None, classify=None, research_cache=None, region=regions.DEFAULT_REGION, feed_lookup=None, active_scans=(), scan_lookup=None, product_hint=None, seal_intake=None, reserve_security=None):
     evidence = []
     gaps = [SCOPE]
     search_configured = searx.enabled(settings) or bool(provider_setting("BRAVE_SEARCH_API_KEY", settings))
     if not search_configured:
         gaps.append("Independent search is not configured.")
+    from .db import SecurityAllowance, ScanAllowance
     if feed_lookup is not None:
         from .settings import KEYS
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -271,13 +272,17 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
             for name,task in checks:
                 try:
                     evidence.append(task.result())
+                except SecurityAllowance:
+                    gaps.append(threat_feeds.LABELS[name]+": ShopSleuth allowance used; no feed download was sent.")
                 except Exception:
                     gaps.append(threat_feeds.LABELS[name]+" was unavailable; no safety conclusion from this source.")
     if not provider_setting("WEB_RISK_API_KEY", settings) or not research.safe_public_url(url):
         gaps.append("Google Web Risk was not checked for this URL.")
     try:
         if research.safe_public_url(url) and not any("verified_threat" in item.get("signals",[]) for item in evidence):
-            evidence.extend(threat(url, settings=settings))
+            evidence.extend(threat(url, settings=settings, **({"reserve_security": reserve_security} if reserve_security is not None else {})))
+    except SecurityAllowance:
+        gaps.append("Google Web Risk: ShopSleuth allowance used; no request was sent.")
     except Exception:
         gaps.append("The threat intelligence provider is unavailable.")
     matched = any("verified_threat" in item.get("signals", []) for item in evidence)
@@ -293,7 +298,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         else:
             checks.append(("Retailer website", pool.submit(site, url, blocked, settings=settings, reserve=reserve, record_fetch=record_fetch, classify=classify, product_capture=capture)))
         if provider_setting("URLSCAN_API_KEY",settings):
-            checks.append((urlscan.LABEL,pool.submit(urlscan.lookup,url,blocked,settings)))
+            checks.append((urlscan.LABEL,pool.submit(urlscan.lookup,url,blocked,settings, **({"reserve_security": reserve_security} if reserve_security is not None else {}))))
         for name, label in domain_context.NAMES.items():
             if (settings or {}).get(name) is True:
                 checks.append((label, pool.submit(domain_context.lookup, name, url, blocked)))
@@ -307,6 +312,8 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                     gaps.append("Independent search returned no usable references.")
                 if label in domain_context.NAMES.values() and not items:
                     gaps.append(label + " returned no usable records or was outside supported coverage.")
+            except SecurityAllowance:
+                gaps.append(label + ": ShopSleuth allowance used; no request was sent.")
             except FetchFailure as exc:
                 gaps.append(label + " could not be checked: " + str(exc))
             except UnsafeURL:
@@ -330,8 +337,10 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                     continue
                 try:
                     evidence.append(scan_lookup(name,url))
+                except ScanAllowance:
+                    gaps.append(LABELS[name]+": ShopSleuth submission cap or cooldown prevented scanning; no request was sent.")
                 except Exception:
-                    gaps.append(LABELS[name]+": scan unavailable or allowance exhausted; no conclusion.")
+                    gaps.append(LABELS[name]+": scan unavailable; no conclusion.")
         else:
             gaps.append("Active scanning was skipped: a confirmed ordinary public product page is required and known dangerous links are not submitted.")
     concern=any("active_scan_concern" in row.get("signals",[]) for row in evidence)
@@ -418,7 +427,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         if len(nzbns)==1:
             try:
                 from . import nzbn
-                registry=nzbn.lookup(next(iter(nzbns)),research.hostname(url),registry_key)
+                registry=nzbn.lookup(next(iter(nzbns)),research.hostname(url),registry_key, **({"reserve_security": reserve_security} if reserve_security is not None else {}))
                 if registry:
                     evidence.append(registry)
                     if "registry_domain_match" in registry.get("signals",[]):
@@ -426,6 +435,8 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                         gaps.append("An official register record matches the domain; trading reliability is still not guaranteed.")
                 else:
                     gaps.append("The reported NZBN could not be confirmed by the official register.")
+            except SecurityAllowance:
+                gaps.append("Official business register: ShopSleuth allowance used; no request was sent.")
             except Exception:
                 gaps.append("The official business register was unavailable.")
         elif len(nzbns)>1:

@@ -170,7 +170,7 @@ def probe_connection(name,key):
     return LABELS[name]+" is connected. A sample record was read. The complete feed loads during the next check; no website was scanned."
 
 
-def snapshot(path,storage_key,name,key,*,now=None):
+def snapshot(path,storage_key,name,key,*,now=None,reserve_security=None):
     """Shared per-provider reference snapshot, refreshed at most hourly.
 
     Reserve a failed-attempt cooldown in SQLite so worker/admin processes do
@@ -193,6 +193,9 @@ def snapshot(path,storage_key,name,key,*,now=None):
                 raise FeedUnavailable()
         db.execute("INSERT INTO threat_feed_cache VALUES (?,?,?,NULL,NULL) ON CONFLICT(provider) DO UPDATE SET scope=excluded.scope,attempted=excluded.attempted,checked=NULL,payload=NULL",
                    (name,scope,now))
+    if reserve_security is not None and not reserve_security(name):
+        from .db import SecurityAllowance
+        raise SecurityAllowance()
     values=download(name,key)
     if not isinstance(values,set) or len(values)>MAX_HASHES or any(not isinstance(x,bytes) or len(x)!=32 for x in values):
         raise FeedUnavailable()
@@ -219,8 +222,8 @@ def has_indicator(payload,digest):
     return False
 
 
-def lookup(path,storage_key,name,key,url,*,now=None):
-    payload,checked,_=snapshot(path,storage_key,name,key,now=now)
+def lookup(path,storage_key,name,key,url,*,now=None,reserve_security=None):
+    payload,checked,_=snapshot(path,storage_key,name,key,now=now,reserve_security=reserve_security)
     matched=has_indicator(payload,indicator(url))
     status=("This exact link is in the downloaded verified online phishing list." if name=="phishtank" else
             "This exact link is in the downloaded recent active malware list.") if matched else (
