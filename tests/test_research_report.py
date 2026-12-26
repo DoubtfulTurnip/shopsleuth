@@ -76,6 +76,9 @@ class ConsumerResearchTests(unittest.TestCase):
         self.assertIn(rating["confidence"],("Low","Moderate"))
 
     def test_real_pipeline_searches_extracted_identity_and_omits_unrelated_results(self):
+        recall_patch = patch('shopsleuth.recalls.lookup', return_value=[])
+        recall_patch.start()
+        self.addCleanup(recall_patch.stop)
         other={**PRODUCT,"offers":{**PRODUCT["offers"],"price":"49.99"}}
         with patch.object(investigate,"fetch",return_value=(URL,html(PRODUCT))), \
              patch.object(research,"query_links",return_value=[
@@ -89,6 +92,9 @@ class ConsumerResearchTests(unittest.TestCase):
         self.assertEqual(report["shopping"]["product"]["label"],"Not rated")
 
     def test_catalogue_model_query_never_turns_wholesale_lead_into_cheaper_offer(self):
+        recall_patch = patch('shopsleuth.recalls.lookup', return_value=[])
+        recall_patch.start()
+        self.addCleanup(recall_patch.stop)
         url="https://shop.example/p/acme-long-handled-desk-lamp/R1234567.html"
         fixture={"@type":"Product","name":"Acme Long Handled Desk Lamp","brand":"Acme",
                  "mpn":"EX-5866","gtin13":"9312432032506","offers":{"price":"69.99","priceCurrency":"NZD",

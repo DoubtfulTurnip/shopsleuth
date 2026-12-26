@@ -101,6 +101,9 @@ class ClassificationTests(unittest.TestCase):
             self.assertFalse(self.classify(url=url, final=url))
 
     def test_classification_stays_out_of_report_and_provider_arguments(self):
+        recall_patch = patch('shopsleuth.recalls.lookup', return_value=[])
+        recall_patch.start()
+        self.addCleanup(recall_patch.stop)
         observed = []
         with patch.object(investigate, "fetch", return_value=(URL, html())), \
                 patch.object(investigate, "threat", return_value=[]), \
@@ -114,6 +117,9 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(synthesis.call_args.kwargs, {"settings": {}})
 
     def test_worker_classifies_fresh_direct_product_for_each_owner(self):
+        recall_patch = patch('shopsleuth.recalls.lookup', return_value=[])
+        recall_patch.start()
+        self.addCleanup(recall_patch.stop)
         with tempfile.TemporaryDirectory() as tmp:
             path = str(Path(tmp) / "db")
             db.initialise(path)
