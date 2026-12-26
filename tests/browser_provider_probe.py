@@ -1,4 +1,4 @@
-"""Local browser fixture for all twelve Search and analysis connection tests."""
+"""Local browser fixture for all Search and analysis connection tests."""
 import json
 import os
 import sys
@@ -80,7 +80,7 @@ def exercise(browser, base, width):
     expect(scan.locator(".provider-state")).to_have_text("Off")
     scan.locator("summary").click()
     for name in PROVIDERS:
-        security = name in ("web_risk","urlscan","phishtank","urlhaus","checkphish","urlscan_private","dns_context","rdap_context")
+        security = name in ("web_risk","urlscan","phishtank","urlhaus","checkphish","urlscan_private","dns_context","rdap_context","nzbn")
         reveal_admin_menu(page)
         page.get_by_role("link",name="Security & reputation" if security else "Search & AI").click()
         card = page.locator(f"details:has(form[data-provider='{name}'])")
@@ -134,6 +134,6 @@ if __name__ == "__main__":
                     exercise(browser,f"https://127.0.0.1:{server.server_port}",width)
                 assert probe.call_count == len(PROVIDERS)*2, probe.call_count
                 assert renderer_probe.call_count == 4, renderer_probe.call_count
-                print("All fourteen provider-test controls and both local renderers verified at 390px and 1440px.")
+                print("All provider-test controls and both local renderers verified at 390px and 1440px.")
         finally:
             server.shutdown()

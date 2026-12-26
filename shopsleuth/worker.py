@@ -9,7 +9,7 @@ from .config import Config
 from .policy import release
 from .db import claim, finish, initialise, reserve_render, reserve_active_scan, worker_checkin, record_fetch
 from .investigate import investigate
-from .settings import worker_settings, evidence_scope, SHARED_ONLY, KEYS
+from .settings import worker_settings, evidence_scope, FEED_PROVIDERS, KEYS
 from .redaction import redact_credentials
 from . import notifications, shares
 
@@ -60,7 +60,7 @@ def run():
                     nonlocal community_eligible
                     community_eligible = value is True
                 options["classify"] = classify
-            if any(settings.get(KEYS[name]) for name in SHARED_ONLY):
+            if any(settings.get(KEYS[name]) for name in FEED_PROVIDERS):
                 from .threat_feeds import lookup
                 options["feed_lookup"] = lambda name, target: lookup(
                     path, Config.SHOPSLEUTH_SETTINGS_KEY, name, settings[KEYS[name]], target)

@@ -3,8 +3,8 @@ from . import domain_context, searx, settings
 from .db import connection
 from .sources import ProviderHTTPError, provider_json
 
-PROVIDERS = ("searxng", "brave", "web_risk", "urlscan", "phishtank", "urlhaus", "checkphish", "urlscan_private", "dns_context", "rdap_context", "openrouter", "openai", "groq", "ollama")
-QUOTA = ("brave", "web_risk", "urlscan", "phishtank", "urlhaus", "checkphish", "urlscan_private")
+PROVIDERS = ("searxng", "brave", "web_risk", "urlscan", "phishtank", "urlhaus", "checkphish", "urlscan_private", "nzbn", "dns_context", "rdap_context", "openrouter", "openai", "groq", "ollama")
+QUOTA = ("brave", "web_risk", "urlscan", "phishtank", "urlhaus", "checkphish", "urlscan_private", "nzbn")
 FIXTURE_DOMAIN = "example.com"
 FIXTURE_URL = "https://example.com/"
 FIXTURE_QUERY = "IANA example domains"
@@ -111,7 +111,20 @@ def probe(path, storage_key, name):
             raise ProbeConfiguration("Scan allowance reached or another scan started recently. Try again later.")
         result=run_scan(name,key,FIXTURE_URL)
         return "CheckPhish accepted an example scan. " + ("A result was returned." if result["signals"] else "Result still pending or inconclusive.")
-    if name in settings.SHARED_ONLY:
+    if name == "nzbn":
+        from .nzbn import probe_connection
+        try:
+            probe_connection(key)
+        except ProviderHTTPError as exc:
+            if exc.status in (400, 401, 403):
+                raise ProbeConfiguration("NZBN did not accept the saved production subscription key. Check the approved subscription and its key.") from None
+            if exc.status == 429:
+                raise ProbeUnavailable("NZBN request limit reached. Try again later.", 429) from None
+            if exc.status >= 500:
+                raise ProbeUnavailable("NZBN register temporarily unavailable. Try again later.") from None
+            raise
+        return "NZBN is connected. A fixed documented public register lookup worked. No shopper data was sent."
+    if name in settings.FEED_PROVIDERS:
         from .threat_feeds import probe_connection
         return probe_connection(name,key)
     if name == "openrouter":
