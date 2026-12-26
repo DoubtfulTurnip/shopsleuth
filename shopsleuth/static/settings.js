@@ -47,10 +47,10 @@ function updateEndpoint(form, provider) {
     const help = form.querySelector("[data-renderer-url-help]");
     const pinned = Boolean(provider.locked.endpoint);
     help.textContent = pinned
-      ? "This URL is configured in the deployment environment. It cannot be changed here."
+      ? ""
       : approved.length
-        ? "Only approved, network-isolated URLs can be used. Use the service listed here; it already protects your private network."
-        : "Save a private service URL as a draft. To fetch pages, the deployment administrator must isolate the renderer from private network resources and approve this exact URL. Connection testing needs separate approval.";
+        ? "Choose a deployment-approved, network-isolated URL."
+        : "Leave the provider off to save a private URL as a draft. Rendering requires deployment-approved isolation; test access is separate.";
     const select = !pinned && approved.length > 0;
     if (select && input.tagName !== "SELECT") {
       fieldFeedback.clear(input);
@@ -129,6 +129,13 @@ async function refreshSecurityUsage() {
 }
 document.addEventListener("security-usage-refresh",refreshSecurityUsage);
 function show(settings) {
+  // One save must not erase edits in a different renderer. Retain volatile
+  // drafts only if the saved baseline and ownership have not changed.
+  const drafts = revision === null ? [] : forms.filter(form => form.classList.contains("renderer-form"))
+    .map(form => ({form, fields: Object.entries(collectProviderChanges(form)).map(([field,value]) => {
+      const control = form.elements[field];
+      return {field,value,baseline:field === "secret" ? control.dataset.configured : control.dataset.initial};
+    })})).filter(draft => draft.fields.length);
   revision = settings.revision;
   appForm.hidden = false;
   appearance.hidden = false;
@@ -164,6 +171,7 @@ function show(settings) {
       : provider.active ? (security ? "On" : "Active")
       : provider.enabled ? (security ? "Needs setup" : "Not ready") : "Off";
     if (scanProvider && settings.editable) chip.textContent = provider.credential_conflict ? "Check key" : provider.active || scanProvider.active ? "On" : provider.enabled || scanProvider.enabled ? "Needs setup" : "Off";
+    if (form.classList.contains("renderer-form") && settings.editable) chip.textContent = provider.active ? "Enabled" : provider.enabled ? "Needs setup" : "Off";
     chip.dataset.active = String(provider.active || Boolean(scanProvider?.active));
     const status = form.querySelector(".provider-status");
     const details = [!settings.editable ? "Storage unavailable" : provider.active ? "Active"
@@ -186,26 +194,15 @@ function show(settings) {
       details.push(label + ": " + (value === "" ? "not set" : String(value)) + " (" + sourceLabels[source] + ")");
     }
     if (["firecrawl", "browserless"].includes(form.dataset.provider)) {
-      const name = form.dataset.provider === "firecrawl" ? "Firecrawl" : "Browserless";
-      const lines = [];
-      if (!settings.editable) lines.push("Settings storage unavailable.");
-      else if (provider.active) lines.push(name + " is enabled. Approved network-isolated endpoint; connection and render results are separate.");
-      else if (provider.configured) lines.push(name + " is ready to enable.");
-      else if (provider.endpoint_draft) lines.push("Saved draft: " + provider.endpoint_draft + ".");
-      else lines.push("No approved rendering endpoint.");
-      if (provider.probe_only) lines.push("Connection testing is allowed; rendering is blocked until network isolation is verified.");
-      else if (!provider.endpoint) lines.push("Your deployment administrator must approve an exact service URL and verify renderer egress isolation.");
-      if (form.dataset.provider === "firecrawl") {
-        lines.push(provider.credential_configured ? "API key configured." : "No API key set. This is normal for a self-hosted Firecrawl instance without authentication.");
-      } else {
-        lines.push(provider.credential_configured ? "Token configured." : "No token set. A token is required if server authentication is enabled.");
-      }
-      status.textContent = lines.join(" ");
+      status.textContent = !settings.editable ? "Settings unavailable." :
+        provider.active ? "Enabled for checks; not a connection test." :
+        provider.configured ? "Ready to enable." :
+        provider.endpoint_draft ? "Saved draft: " + provider.endpoint_draft + (provider.probe_only ? " · Test approved; rendering blocked." : " · Awaiting approval.") :
+        "Choose or save a service URL.";
     } else if (form.dataset.provider === "browserless_cloud") {
-      const region = Array.from(form.elements.endpoint.options).find(option => option.value === provider.endpoint);
-      status.textContent = (provider.active ? "Enabled." : provider.enabled ? "Enabled but not ready." : "Off.") +
-        (region ? " Saved region: " + region.text + "." : " Select a valid region.") +
-        (provider.credential_configured ? " Token saved." : " Add an account token before testing.");
+      status.textContent = !settings.editable ? "Settings unavailable." :
+        provider.active ? "Enabled for checks; not a connection test." :
+        provider.credential_configured ? "Token saved; ready to enable when configured." : "Add an account token before testing.";
     } else if (["openrouter", "openai", "groq"].includes(form.dataset.provider)) {
       status.textContent = (provider.active ? "Active." : "Off.") + " " +
         (provider.missing.length ? "Required before enabling: " + provider.missing.join(", ") + "." : "Ready to enable. Configuration complete.") +
@@ -282,6 +279,10 @@ function show(settings) {
     if (probe) {
       probe.dataset.locked = settings.editable ? "0" : "1";
       probe.disabled = !settings.editable;
+      if (form.classList.contains("renderer-form")) {
+        probe.dataset.locked = !settings.editable || !provider.probe_endpoint ? "1" : "0";
+        probe.disabled = probe.dataset.locked === "1";
+      }
     }
     for (const button of form.querySelectorAll("[data-openrouter-prices], [data-save-openrouter-draft]")) {
       button.dataset.locked = settings.editable ? "0" : "1";
@@ -302,11 +303,6 @@ function show(settings) {
       cloudTest.dataset.locked = !settings.editable || !provider.credential_configured || !provider.endpoint ? "1" : "0";
       cloudTest.disabled = cloudTest.dataset.locked === "1";
     }
-    const saveURL = form.querySelector("[data-save-url]");
-    if (saveURL) {
-      saveURL.dataset.locked = !settings.editable || Boolean(provider.locked.endpoint) ? "1" : "0";
-      saveURL.disabled = saveURL.dataset.locked === "1";
-    }
     const disable = form.querySelector("[data-disable]");
     const remove = form.querySelector("[data-remove]");
     disable.dataset.locked = !settings.editable || !(provider.enabled || scanProvider?.enabled) || Boolean(scanProvider ? provider.locked.enabled && provider.enabled || scanProvider.locked.enabled && scanProvider.enabled : provider.locked.enabled) ? "1" : "0";
@@ -316,8 +312,37 @@ function show(settings) {
       remove.disabled = remove.dataset.locked === "1";
     }
   }
-  document.querySelector("#save-all-fetch-settings").disabled = !settings.editable || !fetchForms().some(form =>
-    Array.from(form.elements).some(control => control.name && !control.disabled));
+  for (const form of forms.filter(item => item.classList.contains("renderer-form"))) {
+    const provider = settings.providers[form.dataset.provider];
+    const enable = form.querySelector(".renderer-enable");
+    enable.hidden = provider.enabled;
+    const lock = form.querySelector("[data-enabled-lock]");
+    lock.hidden = !(provider.enabled && provider.locked.enabled);
+    lock.textContent = lock.hidden ? "" : "Enabled by " + provider.locked.enabled + " in .env / Compose. Remove it and redeploy to change.";
+    const danger = form.querySelector(".renderer-danger");
+    danger.hidden = [...danger.querySelectorAll("button")].every(button => button.disabled);
+    for (const button of danger.querySelectorAll("button")) button.hidden = button.disabled;
+    const test = form.querySelector("[data-probe], [data-cloud-test]");
+    const message = form.querySelector(".renderer-test-result");
+    if (test.disabled) message.textContent = form.dataset.provider === "browserless_cloud" ? "Save a region and token before testing." : "Save a URL approved for testing first.";
+    else if (message.textContent.startsWith("Save ")) message.textContent = "";
+  }
+  for (const draft of drafts) {
+    let conflict = false, retained = false;
+    for (const {field,value,baseline} of draft.fields) {
+      const control = draft.form.elements[field];
+      if (!control || control.disabled || baseline !== (field === "secret" ? control.dataset.configured : control.dataset.initial)) {
+        conflict = true;
+        continue;
+      }
+      if (field === "enabled") control.checked = value;
+      else control.value = String(value);
+      retained = true;
+    }
+    if (conflict || retained) draft.form.querySelector(".provider-save-status").textContent = conflict ?
+      "Some settings changed while editing. Review the latest values before saving." :
+      "Unsaved changes retained. Save changes to apply them.";
+  }
   showTiers(settings);
   if (!settings.editable) {
     statusText.textContent = "Encrypted settings are unavailable. Check the deployment key; no provider is active.";
@@ -358,9 +383,6 @@ function collectProviderChanges(form) {
     changes[field] = numberFields.has(field) ? Number(input.value) : input.value.trim();
   }
   return changes;
-}
-function fetchForms() {
-  return forms.filter(form => ["firecrawl", "browserless", "browserless_cloud"].includes(form.dataset.provider));
 }
 for (const form of forms) {
   form.addEventListener("submit", async event => {
@@ -514,26 +536,6 @@ for (const form of forms) {
     filter.addEventListener("input", renderCatalog);
     refresh.addEventListener("click", () => loadCatalog(true));
   }
-  form.querySelector("[data-save-url]")?.addEventListener("click", async event => {
-    if (event.currentTarget.disabled) return;
-    const input = form.elements.endpoint;
-    if (!input.reportValidity()) return;
-    const endpoint = input.value.trim();
-    const isCloudRegion = form.dataset.provider === "browserless_cloud";
-    const localStatus = form.querySelector(".provider-save-status");
-    if (endpoint === input.dataset.initial) {
-      localStatus.textContent = isCloudRegion ? "This region is already saved." : "This URL is already saved."; return;
-    }
-    if (isCloudRegion && Object.keys(collectProviderChanges(form)).some(field => field !== "endpoint")) {
-      localStatus.textContent = "Other settings have changed too. Use Save Browserless Cloud to save them together.";
-      return;
-    }
-    if (!endpoint && !await confirmAction("Remove saved endpoint?", "The existing service URL will be removed.", "Remove endpoint")) return;
-    await saveProvider(form, {endpoint}, !endpoint);
-    if (isCloudRegion && localStatus.textContent === "Settings saved.") {
-      localStatus.textContent = statusText.textContent = "Region saved. You can test this connection now.";
-    }
-  });
   for (const button of form.querySelectorAll("[data-disable], [data-remove]")) {
     button.addEventListener("click", async () => {
       if (button.disabled) return;
@@ -556,51 +558,6 @@ for (const form of forms) {
   }
 }
 let providerSaving = false;
-document.querySelector("#save-all-fetch-settings").addEventListener("click", async event => {
-  if (providerSaving || revision === null) return;
-  const button = event.currentTarget;
-  const status = document.querySelector("#all-fetch-status");
-  const selected = fetchForms();
-  if (!selected.every(form => form.reportValidity())) { status.textContent = "Check the highlighted field."; return; }
-  const updates = Object.fromEntries(selected.map(form => [form.dataset.provider, collectProviderChanges(form)])
-    .filter(([, changes]) => Object.keys(changes).length));
-  if (!Object.keys(updates).length) { status.textContent = "No settings changed."; return; }
-  const destructive = selected.some(form => {
-    const fields = updates[form.dataset.provider];
-    return fields && (fields.enabled === false || fields.endpoint === "" ||
-      (fields.secret && form.elements.secret?.dataset.configured === "true"));
-  });
-  if (destructive && !await confirmAction("Confirm fetch tier changes?", "This will disable a provider, remove a URL or replace a saved credential. Confirm to save all changes.", "Save changes")) return;
-  providerSaving = true;
-  button.disabled = true;
-  for (const form of selected) for (const control of form.elements) control.disabled = true;
-  status.textContent = "Saving fetch tier settings.";
-  try {
-    const settings = await settingsRequest({
-      method:"POST", headers:{"Content-Type":"application/json","X-CSRF-Token":csrfToken,
-        ...(destructive ? {"X-Confirm-Destructive":"yes"} : {})},
-      body:JSON.stringify({revision,providers:updates})
-    });
-    show(settings);
-    status.textContent = "Fetch tier settings saved.";
-  } catch (error) {
-    status.textContent = error.message + " No changes were saved. Check each provider; use Save URL only for a draft.";
-    for (const form of selected) {
-      if (form.elements.secret && error.status !== 400) form.elements.secret.value = "";
-      restoreForm(form);
-    }
-    const failed = selected.find(form => form.dataset.provider === error.provider);
-    if (failed) {
-      failed.closest("details").open = true;
-      failed.querySelector(".provider-save-status").textContent = error.message;
-      fieldFeedback.show(failed, error.fields);
-    }
-  } finally {
-    for (const form of selected) restoreForm(form);
-    button.disabled = false;
-    providerSaving = false;
-  }
-});
 function providerUpdates(name, changes) {
   const main = {...changes};
   if (name !== "urlscan") return {[name]: main};
@@ -629,7 +586,12 @@ async function saveProvider(form, changes, confirmed = false) {
       body: JSON.stringify({ revision, providers: providerUpdates(form.dataset.provider, changes) }),
     });
     show(settings);
+    if (form.classList.contains("renderer-form") && Object.keys(changes).some(field => ["secret","clear_secret","endpoint","api_version","monthly_limit"].includes(field))) {
+      const test = form.querySelector("[data-probe], [data-cloud-test]");
+      if (!test.disabled) form.querySelector(".renderer-test-result").textContent = "Settings changed. Test the saved connection when ready.";
+    }
     localStatus.textContent = statusText.textContent = "Settings saved.";
+    if (form.dataset.provider === "browserless_cloud") loadFetchMetrics();
   } catch (error) {
     validationError = error.status === 400 ? error : null;
     localStatus.textContent = statusText.textContent = error.message + (validationError ? " No changes were saved." : " Your non-secret unsaved inputs remain here.");
@@ -751,13 +713,14 @@ function drawTiers() {
   list.replaceChildren();
   order.forEach((name, i) => {
     const li = document.createElement("li");
-    li.textContent = tierLabels[name] + " ";
+    const title = document.createElement("span"); title.className = "tier-name"; title.textContent = tierLabels[name]; li.append(title);
+    const actions = document.createElement("span"); actions.className = "tier-actions";
     const badge = document.createElement("span");
     badge.className = "source-badge";
     badge.dataset.source = tierSources[name];
     badge.textContent = {env: "Environment · locked", admin: "Admin saved", default: "Built-in default", unavailable: "Unavailable"}[tierSources[name]];
-    li.append(badge);
     if (tierSources[name] === "env") {
+      li.append(badge);
       const explanation = document.createElement("p");
       explanation.className = "field-help";
       explanation.textContent = "Configured by " + tierLocks[name] + " in .env / Compose. Remove it and redeploy to edit here.";
@@ -774,8 +737,9 @@ function drawTiers() {
         drawTiers();
         list.children[i + delta].querySelectorAll("button")[delta < 0 ? 0 : 1].focus();
       });
-      li.append(button);
+      actions.append(button);
     }
+    li.append(actions);
     list.append(li);
   });
 }
@@ -909,7 +873,7 @@ async function loadFetchMetrics() {
     list.append(capCard);
     status.textContent="Snapshot refreshed at " + new Date().toLocaleTimeString() + ". No provider tests were run.";
     document.querySelector("#cloud-usage").textContent = data.cloud_requests + " of " + data.cloud_cap + " ShopSleuth attempts this UTC month.";
-  } catch(error) { list.replaceChildren(); status.textContent = error.message; }
+  } catch(error) { list.replaceChildren(); status.textContent = error.message; document.querySelector("#cloud-usage").textContent = "Monthly usage unavailable."; }
   finally { refresh.disabled = false; }
 }
 document.querySelector("#refresh-fetch").addEventListener("click",loadFetchMetrics);
@@ -918,21 +882,22 @@ loadFetchMetrics();
 for (const button of document.querySelectorAll("[data-probe]")) {
   button.addEventListener("click", async () => {
     const status = document.querySelector('[data-probe-status="' + button.dataset.probe + '"]');
+    if (button.disabled) return;
+    if (Object.keys(collectProviderChanges(button.form)).length) {
+      status.textContent = "Save your changes before testing.";
+      return;
+    }
     button.disabled = true;
     status.textContent = "Checking connection...";
     try {
       const response = await fetch("/api/admin/renderer-probe", {
         method:"POST", headers:{"Content-Type":"application/json","X-CSRF-Token":csrfToken},
-        body:JSON.stringify({
-          provider:button.dataset.probe,
-          ...(button.form?.elements.endpoint && !button.form.elements.endpoint.disabled &&
-            button.form.elements.endpoint.value.trim() ? {endpoint:button.form.elements.endpoint.value.trim()} : {})
-        })
+        body:JSON.stringify({provider:button.dataset.probe})
       });
       const result = await response.json();
       status.textContent = response.ok ? result.message : (result.error || "Could not connect. Try again later.");
     } catch (_) { status.textContent = "Could not connect. Try again later."; }
-    finally { button.disabled = false; }
+    finally { button.disabled = button.dataset.locked === "1"; }
   });
 }
 

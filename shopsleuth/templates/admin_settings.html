@@ -222,76 +222,81 @@
     {% endfor %}
     <section class="admin-section" aria-labelledby="retailer-tools" data-admin-section="retailer-tools">
     <h2 id="retailer-tools" tabindex="-1">Page fetching</h2>
-    <p>ShopSleuth checks the page directly first, then uses enabled rendering tools if the page loads but product details are missing. Blocked or rate-limited pages are not retried through renderers. Choose the order below; server-set priorities cannot be changed here.</p>
+    <p class="field-help">Read the shop directly first. If product details are missing, try enabled renderers in this order. Blocked or rate-limited pages are not retried.</p>
     <form id="tier-order" class="report integration-settings" hidden>
-      <h3>Fetch tier order</h3>
+      <h3>Fallback order</h3>
+      <p class="field-help">Move the services to change which one is tried first.</p>
       <ol id="tier-list"></ol>
       <button type="submit">Save tier order</button>
       <p id="tier-status" role="status"></p>
     </form>
-    <section class="report renderer-configuration" aria-labelledby="renderer-config-title">
-    <h3 id="renderer-config-title">Fetch tier configuration</h3>
-    <div class="provider-grid renderer-grid">
-    {% for name, title in [('firecrawl', 'Firecrawl'), ('browserless', 'Browserless (self-hosted)'), ('browserless_cloud', 'Browserless Cloud')] %}
-    <details class="provider-card renderer-card" open hidden>
-      <summary><span>{{ title }}</span><span class="provider-state" aria-label="Provider status"></span></summary>
-      <form method="post" action="{{ url_for('admin_settings') }}" autocomplete="off" class="integration-settings" data-provider="{{ name }}" hidden>
-      <p class="provider-status"></p>
-      <label><input name="enabled" type="checkbox"> Enable this provider</label>
-
-      {% if name == 'browserless_cloud' %}
-      <label>Browserless Cloud region
-        <select name="endpoint" required>
-          <option value="https://production-sfo.browserless.io">San Francisco (US West)</option>
-          <option value="https://production-lon.browserless.io">London (UK)</option>
-          <option value="https://production-ams.browserless.io">Amsterdam (Europe)</option>
-        </select>
-      </label>
-      <p class="field-help">Choose where Browserless runs its browser. Save the region separately if your token and other settings are already saved.</p>
-      <div class="app-limit-actions"><button type="button" class="secondary" data-save-url>Save region only</button></div>
-      <label>Monthly request cap (UTC)
-        <input name="monthly_limit" type="number" min="1" max="1000" step="1">
-      </label>
-      <p>This counts ShopSleuth attempts, including failures and connection tests. It is not a limit on Browserless billing units or requests from other apps.</p>
-      <p id="cloud-usage" role="status">Loading monthly attempts.</p>
-      <p><strong>Page fetching mode:</strong> Standard browser rendering. Sites that require verification or block access are reported as unavailable; this service does not solve verification challenges or use hosted proxies.</p>
-      {% else %}
-      <label>Service URL <input name="endpoint" type="url" list="{{ name }}-approved" maxlength="150" placeholder="http://approved-address:port"></label>
-      <datalist id="{{ name }}-approved"></datalist>
-      <p class="field-help" data-renderer-url-help>Loading available service URLs.</p>
-      <div class="app-limit-actions"><button type="button" class="secondary" data-save-url>Save URL only</button>
-      <button type="button" class="secondary" data-probe="{{ name }}">Test connection</button></div>
-      <p class="field-help">Save the URL without enabling the provider or changing other settings.</p>
-      <p data-probe-status="{{ name }}" role="status">Checks whether the service is reachable. It does not fetch a shop page.</p>
-      {% if name == 'firecrawl' %}
-      <label>Firecrawl API version
-        <select name="api_version"><option value="v2">v2 (current)</option><option value="v1">v1 (legacy)</option></select>
-      </label>
-      {% endif %}
-      {% endif %}
-      <label>{% if name == 'firecrawl' %}Replace API key (optional){% else %}Replace credential{% endif %}
-        <input name="secret" type="password" minlength="8" maxlength="512" pattern="[!-~]{8,512}" autocomplete="new-password" spellcheck="false">
-      </label>
-      <p>Leave blank to keep the existing credential. It is never displayed.</p>
-      {% if name == 'browserless_cloud' %}
-      <div class="app-limit-actions"><button type="button" class="secondary" data-cloud-test>Test saved connection</button></div>
-      <p data-cloud-test-status role="status" aria-live="polite">Save the region and token first. The test loads a sample page and may use Browserless units. It does not enable the provider.</p>
-      {% endif %}
-
-      <div class="app-limit-actions">
-        <button type="submit">Save {{ title }}</button>
-        <button type="button" class="danger" data-disable>Disable provider</button>
-        {% if name not in ('searxng', 'ollama', 'dns_context', 'rdap_context') %}<button type="button" class="danger" data-remove>Remove credential and disable provider</button>{% endif %}
+    <section class="renderer-configuration" aria-labelledby="renderer-config-title">
+      <h3 id="renderer-config-title">Rendering services</h3>
+      <p class="field-help">Open a service to edit its settings or test its saved connection.</p>
+      <div class="provider-grid renderer-grid">
+      {% for name, title, purpose in [('firecrawl', 'Firecrawl', 'Extracts page and product details'), ('browserless', 'Browserless (self-hosted)', 'Renders pages using your own browser service'), ('browserless_cloud', 'Browserless Cloud', 'Hosted browser rendering with a request cap')] %}
+      <details class="provider-card renderer-card" hidden>
+        <summary>
+          <span class="renderer-summary-heading"><strong>{{ title }}</strong><span class="provider-state" aria-label="Provider status"></span></span>
+          <span class="renderer-purpose">{{ purpose }}</span>
+          {% if name == 'browserless_cloud' %}<span class="renderer-usage-summary" id="cloud-usage" role="status">Loading monthly attempts…</span>{% endif %}
+        </summary>
+        <form method="post" action="{{ url_for('admin_settings') }}" autocomplete="off" class="integration-settings renderer-form" data-provider="{{ name }}" hidden>
+          <p class="provider-status"></p>
+          <div class="renderer-enable"><label><input name="enabled" type="checkbox"> Use this provider for checks</label></div>
+          <p class="field-help" data-enabled-lock hidden></p>
+          <div class="renderer-fields">
+          {% if name == 'browserless_cloud' %}
+          <label>Browserless Cloud region
+            <select name="endpoint" required>
+              <option value="https://production-sfo.browserless.io">San Francisco (US West)</option>
+              <option value="https://production-lon.browserless.io">London (UK)</option>
+              <option value="https://production-ams.browserless.io">Amsterdam (Europe)</option>
+            </select>
+          </label>
+          <label>Monthly request cap (UTC)<input name="monthly_limit" type="number" min="1" max="1000" step="1"></label>
+          <p class="field-help">Counts ShopSleuth attempts, including failures and tests, not account-wide billing units.</p>
+          <p class="field-help"><strong>Mode:</strong> Standard content rendering. No proxy or verification-challenge bypass.</p>
+          {% else %}
+          <label>Service URL <input name="endpoint" type="url" list="{{ name }}-approved" maxlength="150" placeholder="http://approved-address:port"></label>
+          <datalist id="{{ name }}-approved"></datalist>
+          <p class="field-help" data-renderer-url-help>Loading available service URLs.</p>
+          {% if name == 'firecrawl' %}
+          <label>Firecrawl API version <select name="api_version"><option value="v2">v2 (current)</option><option value="v1">v1 (legacy)</option></select></label>
+          {% endif %}
+          {% endif %}
+          <label>{% if name == 'firecrawl' %}API key (optional){% else %}Account token{% endif %}
+            <input name="secret" type="password" minlength="8" maxlength="512" pattern="[!-~]{8,512}" autocomplete="new-password" spellcheck="false">
+          </label>
+          </div>
+          <div class="renderer-actions">
+            <button type="submit">Save changes</button>
+            {% if name == 'browserless_cloud' %}
+            <button type="button" class="secondary" data-cloud-test>Test saved connection</button>
+            {% else %}
+            <button type="button" class="secondary" data-probe="{{ name }}">Test saved connection</button>
+            {% endif %}
+          </div>
+          <p class="provider-save-status" role="status" aria-live="polite"></p>
+          {% if name == 'browserless_cloud' %}
+          <p class="field-help">Test loads a sample page with the saved token and uses one monthly request.</p>
+          <p data-cloud-test-status role="status" aria-live="polite" class="renderer-test-result"></p>
+          {% else %}
+          <p class="field-help">Test checks connectivity, not page rendering.</p>
+          <p data-probe-status="{{ name }}" role="status" aria-live="polite" class="renderer-test-result"></p>
+          {% endif %}
+          <details class="renderer-danger" hidden>
+            <summary>Turn off or remove credentials</summary>
+            <p class="field-help">Turning off retains settings. Removing a credential also turns the service off.</p>
+            <div class="renderer-danger-actions">
+              <button type="button" class="danger" data-disable>Turn off provider</button>
+              <button type="button" class="danger" data-remove>Remove credential and disable provider</button>
+            </div>
+          </details>
+        </form>
+      </details>
+      {% endfor %}
       </div>
-      <p class="provider-save-status" role="status" aria-live="polite"></p>
-      </form>
-    </details>
-    {% endfor %}
-    </div>
-    <div class="app-limit-actions">
-      <button type="button" id="save-all-fetch-settings">Save fetch tier settings</button>
-    </div>
-    <p id="all-fetch-status" role="status" aria-live="polite"></p>
     </section></section>
     <section class="admin-section" aria-labelledby="fetch-health" data-admin-section="fetch-health">
       <h2 id="fetch-health" tabindex="-1">Troubleshooting</h2>
