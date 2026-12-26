@@ -39,17 +39,35 @@ class RefreshTests(unittest.TestCase):
             data["admin_until"]=0
             con.execute("UPDATE sessions SET data=? WHERE id=?", (json.dumps(data),sid))
 
-    def test_admin_renewal_without_logout_preserves_owner(self):
+    def test_idle_admin_does_not_require_renewal(self):
         self.admin()
         self.expire()
         self.assertIn(b"Admin settings",self.client.get("/").data)
-        self.assertEqual(self.client.get("/admin/settings").location,"/account/refresh?return=admin")
-        denied=self.client.get(BASE)
-        self.assertEqual(denied.status_code,403)
-        self.assertEqual(denied.json["refresh_url"],"/account/refresh?return=identity")
+        self.assertEqual(self.client.get("/admin/settings").status_code,200)
+        self.assertEqual(self.client.get(BASE).status_code,200)
+        self.assertEqual(self.client.get(BASE+"/users").status_code,200)
         state=self.begin()
         self.assertEqual(self.callback(state,"s-admin",["shoppers","admins"]).location,"/admin/settings")
         self.assertEqual(self.client.get(BASE).status_code,200)
+
+    def test_absolute_session_expiry_and_deployment_role_list_are_enforced(self):
+        self.admin()
+        sid=self.client.get_cookie("__Host-shopsleuth").value
+        self.app.config["OIDC_ADMIN_GROUPS"]=("new-admins",)
+        self.assertEqual(self.client.get(BASE).status_code,403)
+        self.app.config["OIDC_ADMIN_GROUPS"]=("admins",)
+        self.assertEqual(self.client.get(BASE).status_code,200)
+        with db.connection(self.path) as con:
+            con.execute("UPDATE sessions SET expires=? WHERE id=?", (int(time.time())-1,sid))
+        self.assertEqual(self.client.get(BASE).status_code,401)
+
+    def test_new_session_has_no_second_admin_timer(self):
+        self.admin()
+        sid=self.client.get_cookie("__Host-shopsleuth").value
+        with db.connection(self.path) as con:
+            data=json.loads(con.execute("SELECT data FROM sessions WHERE id=?", (sid,)).fetchone()[0])
+        self.assertNotIn("admin_until",data)
+        self.assertEqual(data.get("admin_group"),"admins")
 
     def test_sync_revokes_removed_admin_group(self):
         self.admin()
@@ -63,10 +81,11 @@ class RefreshTests(unittest.TestCase):
         self.expire()
         state=self.begin()
         self.assertEqual(self.callback(state,"other",["shoppers","admins"]).status_code,400)
-        self.assertEqual(self.client.get(BASE).status_code,403)
+        # Invalid callbacks cannot replace the original verified role.
+        self.assertEqual(self.client.get(BASE).status_code,200)
         state=self.begin()
         self.assertEqual(self.callback("wrong","s-admin",["shoppers","admins"]).status_code,400)
-        self.assertEqual(self.client.get(BASE).status_code,403)
+        self.assertEqual(self.client.get(BASE).status_code,200)
 
     def test_sync_removes_session_if_no_longer_member(self):
         self.admin()

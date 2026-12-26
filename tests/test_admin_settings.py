@@ -378,13 +378,13 @@ class AdminSettingsTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             create_app(self.config | {"OIDC_ADMIN_GROUPS": ("users",)})
 
-    def test_admin_elevation_expires_and_missing_key_fails_closed(self):
+    def test_legacy_admin_timer_is_ignored_and_missing_key_fails_closed(self):
         self.login(["users", "admins"])
         with db.connection(self.database) as con:
             data = json.loads(con.execute("SELECT data FROM sessions WHERE id=?", (self.sid,)).fetchone()["data"])
             data["admin_until"] = 1
             con.execute("UPDATE sessions SET data=? WHERE id=?", (json.dumps(data), self.sid))
-        self.assertEqual(self.read().status_code, 403)
+        self.assertEqual(self.read().status_code, 200)
         self.app = create_app(self.config | {"SHOPSLEUTH_SETTINGS_KEY": ""})
         self.client = self.app.test_client()
         self.login(["users", "admins"])

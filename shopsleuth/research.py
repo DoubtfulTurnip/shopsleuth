@@ -153,7 +153,8 @@ def product_queries(p):
     if p.get("mpn"):
         # Broad model-family provenance research, not a declaration of identity.
         queries.append('"'+p["mpn"]+'" '+ " ".join(name.split()[-2:]))
-    if not queries and p.get("brand") and len(name.split())>=3:
+    if not queries and ((p.get("brand") and len(name.split())>=3) or
+                        (p.get("hint_only") and name and len(name.split())>=2)):
         queries.append('"'+name+'" reviews price')
     return queries[:2]
 
@@ -241,7 +242,7 @@ def _relevant(rows,scope,p,domain,blocked):
         else:
             ids=[p.get("gtin"),p.get("mpn")]
             id_match=any(x and re.search(r"(?<![a-z0-9])"+re.escape(x)+r"(?![a-z0-9])",hay,re.I) for x in ids)
-            title_match=bool(p.get("brand") and len(p["name"].split())>=3 and norm(p["name"]) in norm(title))
+            title_match=bool((p.get("brand") or p.get("hint_only")) and len(p["name"].split())>=(2 if p.get("hint_only") else 3) and norm(p["name"]) in norm(title))
             relevant=id_match or title_match
         if not relevant:
             continue
@@ -442,7 +443,7 @@ def assessment(evidence,p,reviews,offers=None,possible=None,listings=None,region
     product_rating=_rating(reviews,"product")
     if not p:
         product_rating["detail"]="No single identifiable product listing was confirmed."
-    product_rating["listing"]=({k:p[k] for k in ("name","brand","mpn","gtin","price","currency","stock","published_rating") if k in p} if p else None)
+    product_rating["listing"]=({k:p[k] for k in ("name","brand","mpn","gtin","price","currency","stock","published_rating","variants","condition") if k in p} if p else None)
     signals={signal for row in evidence for signal in row.get("signals",[])}
     warnings=[]
     if "active_scan_concern" in signals:

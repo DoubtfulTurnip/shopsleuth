@@ -97,7 +97,7 @@ class ProfileTests(unittest.TestCase):
         evidence = [{"source": "Retailer website", "url": "https://example.com/",
                      "facts": ["fixture-search-credential and fixture-render-credential"]}]
         with patch.object(investigate, "site", return_value=evidence), \
-             patch.object(investigate, "search", return_value=[]), \
+             patch.object(investigate.research, "collect", return_value=([],[],[],[],[])), \
              patch.object(investigate, "synthesis", return_value=None) as synthesis:
             result = investigate.investigate("https://example.com/", (), settings=settings)
         outbound = synthesis.call_args.args[0]
@@ -111,7 +111,7 @@ class ProfileTests(unittest.TestCase):
                      "facts": ["fixture-environment-secret"]}]
         with patch.dict("os.environ", {"BRAVE_SEARCH_API_KEY": "fixture-environment-secret"}, clear=True), \
              patch.object(investigate, "site", return_value=evidence), \
-             patch.object(investigate, "search", return_value=[]), \
+             patch.object(investigate.research, "collect", return_value=([],[],[],[],[])), \
              patch.object(investigate, "synthesis", return_value=None) as synthesis:
             result = investigate.investigate("https://example.com/", (), settings=None)
         self.assertEqual(synthesis.call_args.args[0][0]["facts"], ["[redacted]"])

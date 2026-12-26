@@ -31,8 +31,8 @@ ShopSleuth helps you investigate a public retailer or product link before making
 
 1. **Paste a link.** Enter a public retailer or product URL and let the shopping country be detected automatically, choose a country or select worldwide, optionally adding where you found it and private notes. Sensitivity is classified automatically for statistics.
 2. **Gather evidence.** The background worker can retrieve the retailer's public page and query enabled independent sources.
-3. **Research the product.** When a public page identifies a barcode or model number, search by those identifiers and the shop domain, then check a bounded set of relevant public pages.
-4. **Review the report.** See separate shop and product reputation cards, a price comparison, possible shared-model products and a short practical next step. Expand detailed sources and limitations only when needed.
+3. **Investigate the merchant and product.** Continue checking independent sources even if the shop refuses a direct request. Cross-check published business identity, marketplace seller and returns information; for product checks, use known identifiers to verify relevant alternatives and recall notices.
+4. **Review the report.** Get a concise evidence-led decision, confidence and practical next steps. Shop-only checks focus on the retailer; product reports show relevant identity, reviews, matching alternatives and prices. Open cited sources and limitations only when needed.
 
 ### What you get
 
@@ -40,15 +40,17 @@ ShopSleuth helps you investigate a public retailer or product link before making
 | --- | --- |
 | Evidence reports | Separate shop and product review ratings when independent evidence supports them; clear link-safety findings and explicit limitations. |
 | Product comparison | Exact GTIN or matching brand/model/variant evidence, same-currency new in-stock offers and listed-price differences; separate local, overseas and unknown seller-country options. Possible manufacturer or relabelled-item leads remain separate. |
+| Product clues & price history | Optional public name, brand, model or barcode when a listing cannot be read. Private, owner-only observations of directly verified identical listings over the existing seven-day report retention; no estimates or automatic tracking. |
+| Official checks | Domain and known-threat providers, optional official NZBN verification when an exact attributed identifier and subscription are available, and bounded official NZ/US recall evidence for eligible product listings. |
 | Research reuse | Private, bounded 60-day cache of directly verified public reference links for clearly ordinary products. Every new investigation rechecks current prices and threat signals; use Check again for fresh searches. |
 | Private context | Optional source selection and notes, automatic sensitivity classification for statistics, with tap-friendly controls and an uncluttered mobile-first interface. |
 | Personal profiles | Per-account provider credentials and opt-out controls for community statistics. |
 | Flexible deployment | OIDC sign-in, responsive dark/light themes, a durable job queue and separate web/worker services. |
 | Administration | Configurable provider tiers, dedicated security and reputation controls, connection diagnostics, identity, app limits, health and optional notifications. |
 
-Reports work without AI. The optional AI provider interprets cited findings and inconsistencies in bounded plain language, never assigns a safety or reputation verdict or chooses arbitrary URLs to fetch. Search results are leads only, not verified claims. A reputation score summarizes published ratings from at least two distinct sources with apparent duplicate aggregates excluded; it is not a probability of safety. Conflicting ratings lower confidence. An exact threat match overrides buying advice. HTTPS, DNS, domain age, history sightings and absence of a threat match alone grant no positive reputation score. Published prices and stock are not confirmed at checkout. Price savings exclude shipping and taxes; compare condition, quantity, seller and returns.
+Reports work without AI. All selected AI providers use the same versioned [investigation playbook](docs/investigation-playbook.md): a bounded research planning step selects predefined evidence topics, and a final step interprets cited findings and inconsistencies in plain language. The app validates evidence identifiers and retains a deterministic decision and rating fallback; model knowledge can guide questions, not serve as verified fact. The model never assigns an unsupported safety verdict or chooses arbitrary URLs to fetch. Search results are leads only, not verified claims. A reputation score summarizes published ratings from at least two distinct sources with apparent duplicate aggregates excluded; it is not a probability of safety. Conflicting ratings lower confidence. An exact threat match overrides buying advice. HTTPS, DNS, domain age, history sightings and absence of a threat match alone grant no positive reputation score. Published prices and stock are not confirmed at checkout. Price savings exclude shipping and taxes; compare condition, quantity, seller and returns.
 
-The reference cache excludes personal keys, private notes, private/signed URLs, query-bearing links, uncertain/sensitive categories, raw search snippets, AI outputs and credentialed search data. Turning off community participation also bypasses shared research. It retains no owner identity or submitted raw URL as the cache key. Shopping country is detected automatically by default from the fetched listing's published seller country, local currency and common country domain. Conflicting or unavailable clues fall back to worldwide; users may override the estimate. The resolved market scopes search and the reference cache; no user location is inferred. Seller country and delivery are separate self-reported facts. Currency and domain hints never confirm seller or stock location, manufacturing origin or delivery. A fresh check bypasses any saved references and recent completed report reuse.
+The reference cache excludes personal keys, private notes, private/signed URLs, query-bearing links, uncertain/sensitive categories, raw search snippets, AI outputs and credentialed search data. Turning off community participation also bypasses shared research. It retains no owner identity or submitted raw URL as the cache key. Shopping country is detected automatically by default from the fetched listing's published seller country, local currency and common country domain. A public homepage country domain may indicate a market even when the retailer page cannot be read. Conflicting or unavailable clues fall back to worldwide; users may override the estimate. The resolved market scopes search and the reference cache; no user location is inferred. Seller country and delivery are separate self-reported facts. Currency and domain hints never confirm seller or stock location, manufacturing origin or delivery. A fresh check bypasses any saved references and recent completed report reuse.
 
 ## Quick start
 
@@ -123,7 +125,7 @@ Direct HTTP retrieval is built in. The remaining providers are optional and **of
 | Independent references | SearXNG or Brave Search | Local SearXNG takes precedence when configured; snippets remain unverified. |
 | Threat intelligence | Google Web Risk | Optional lookup; URLs containing query strings are excluded. |
 | Active security scans | CheckPhish; urlscan.io private scans | Disabled by default; each shopper must opt in to submit a verified ordinary public HTTPS product URL. Daily quotas and personal key overrides supported; no public scans or raw scan data stored. |
-| Evidence explanation | OpenRouter, OpenAI, Groq or local Ollama | Choose one; reports work without an AI provider. |
+| AI research and explanation | OpenRouter, OpenAI, Groq or local Ollama | Choose one; bounded shared playbook and evidence citations; reports work without AI. |
 
 OpenRouter model selection uses the [public text-output model catalog](https://openrouter.ai/docs/api_reference/models), fetched without an API key. The complete supported catalog is cached for 15 minutes per web process. The Refresh catalog button requests a new snapshot, subject to a 15-second fetch cooldown. Filtering only changes the browser's local dropdown; it never sends a search to OpenRouter. Model selection still looks up public fixed-token pricing, and deployment-managed values remain locked.
 
@@ -135,7 +137,7 @@ Retailer refusals, rate limits and verification challenges are not a reason to b
 
 ## Administration
 
-Administrators must meet the deployment member-access policy and belong to a distinct administrator group. Admin grants expire after 20 minutes; open Admin settings to refresh verified OIDC claims without logging out. Provider group changes apply on account refresh/sign-in; revoke the app session for immediate emergency removal.
+Administrators must meet the deployment member-access policy and belong to a distinct administrator group. Administrator access follows the normal signed-in session rather than a separate idle timeout. Provider group changes apply on account refresh/sign-in; revoke the app session for immediate emergency removal. Standard members cannot access administrator pages or APIs.
 
 The admin area includes:
 
@@ -173,6 +175,7 @@ Detailed guides:
 ### Data handling
 
 - Optional source and notes are encrypted, owner-scoped and are **not** transmitted to search or AI providers. Keep confidential links, credentials and personal information out of checks, notes and feedback.
+- Optional product clues are explicitly shopper-supplied and unverified. They are encrypted and excluded from public sharing, community statistics, shared research caching and active scans. Public clues can be searched for possible matching references; private notes never leave the app.
 - Global and personal provider credentials are encrypted, write-only and never returned by settings or report APIs. Personal-key investigations bypass the shared evidence cache.
 - Jobs and private context are retained for seven days; credentials and feedback reports persist separately. Protect database backups and preserve the encryption key and session secret separately. A new key cannot decrypt existing encrypted records without migration.
 - Enabled external providers may receive the information needed for their checks. Review their privacy, retention, terms and costs before enabling them.

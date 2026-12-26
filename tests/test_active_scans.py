@@ -57,6 +57,9 @@ class ActiveScanTests(unittest.TestCase):
                 scans.run_scan("checkphish",KEY,URL)
 
     def test_only_consented_direct_confirmed_ordinary_products_scanned(self):
+        recall_patch = patch('shopsleuth.recalls.lookup', return_value=[])
+        recall_patch.start()
+        self.addCleanup(recall_patch.stop)
         lookup=Mock(return_value=scans.evidence("checkphish",True))
         with patch.object(investigate,"fetch",return_value=(URL,html(PRODUCT))), patch.object(investigate,"threat",return_value=[]), patch.object(investigate.research,"collect",return_value=([],[],[],[],[])), patch.object(investigate,"synthesis",return_value=None):
             report=investigate.investigate(URL,(),settings={},active_scans=("checkphish",),scan_lookup=lookup)

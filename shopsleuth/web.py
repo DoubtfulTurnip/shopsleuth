@@ -10,7 +10,7 @@ from authlib.integrations.flask_client import OAuth
 from flask import Flask, Response, abort, jsonify, redirect, render_template, request, session
 from flask.sessions import SessionInterface, SessionMixin
 
-from . import shares, community, feedback, identity as identity_store, identity_http, identity_media, notifications, notifications_http, profile
+from . import shares, community, product_details, feedback, identity as identity_store, identity_http, identity_media, notifications, notifications_http, profile
 from .config import Config
 from .confirmation import required as confirmation_required
 from .policy import LOGIN_DEFAULT, LOGIN_FIELD, release, semantic_version
@@ -19,8 +19,6 @@ from .fetch import UnsafeURL, normalise
 from .regions import REGIONS, DEFAULT_REGION
 from .settings import InvalidSettings, RevisionConflict, SettingsUnavailable, app_policy, read_settings, save_settings, worker_settings, evidence_scope
 
-
-ADMIN_AGE = 20 * 60
 
 
 class StoredSession(dict, SessionMixin):
@@ -97,12 +95,11 @@ def create_app(settings=None):
         return bool(session.get("owner") and session.get("admin_group") in app.config["OIDC_ADMIN_GROUPS"])
 
     def has_admin_access():
-        return known_admin() and session.get("admin_until", 0) > int(time.time())
-
-    def refresh_target():
-        if request.path.startswith(("/admin/identity", "/api/admin/identity")):
-            return "identity"
-        return "admin"
+        # Admin is an authorization role, not a second authentication session.
+        # The signed-in session was established with verified provider claims;
+        # explicit account sync re-evaluates them and the deployment group
+        # allowlist is still enforced on every privileged request.
+        return known_admin()
 
 
     identity_http.register(app, database, has_admin_access)
@@ -145,14 +142,6 @@ def create_app(settings=None):
                 if confirmation_required(request.endpoint, request.get_json(silent=True)):
                     if request.headers.get("X-Confirm-Destructive") != "yes":
                         return jsonify(error="Confirm this action before continuing."), 400
-        # Renew expired administrator claims through the existing provider session,
-        # never grant privileges on the basis of an old group alone. API writes
-        # fail closed and must be retried explicitly after refresh.
-        if known_admin() and not has_admin_access():
-            if request.path.startswith("/api/admin/"):
-                return jsonify(error="Administrator access needs refreshing.", refresh_url="/account/refresh?return=" + refresh_target()), 403
-            if request.method == "GET" and request.path.startswith("/admin/"):
-                return redirect("/account/refresh?return=" + refresh_target())
         return None
 
     @app.after_request
@@ -498,7 +487,7 @@ def create_app(settings=None):
         session.pop("admin_group", None)
         session.pop("admin_until", None)
         if admin_group:
-            session.update(admin_group=admin_group, admin_until=int(time.time()) + ADMIN_AGE)
+            session["admin_group"] = admin_group
         session.needs_save = True
         try:
             identity_store.observe(database, owner, claim, bool(admin_group), app.config["SECRET_KEY"],
@@ -555,7 +544,7 @@ def create_app(settings=None):
             if owner != session["owner"]:
                 raise ValueError("Different account")
         except Exception:
-            # A failed refresh does not restore any expired admin privilege.
+            # A failed explicit refresh cannot change the verified role.
             app.logger.warning("OIDC account refresh rejected")
             return "Account refresh could not be completed. Return to your profile and try again.", 400
         if not allowed:
@@ -621,6 +610,7 @@ def create_app(settings=None):
             url = normalise(raw.strip(), app.config["BLOCKED_SUFFIXES"])
             limits = app_policy(database, app.config["SHOPSLEUTH_SETTINGS_KEY"])
             context = community.prepare(app.config["SECRET_KEY"], session["owner"], url, body)
+            product_hint = product_details.prepare(app.config["SECRET_KEY"], session["owner"], url, body)
             region=body.get("region",DEFAULT_REGION)
             if not isinstance(region,str) or region not in REGIONS:
                 raise ValueError("Choose a listed shopping country.")
@@ -633,13 +623,13 @@ def create_app(settings=None):
             active_scans=body.get("active_scans",[])
             if not isinstance(active_scans,list) or any(not isinstance(n,str) or n not in LABELS for n in active_scans) or len(active_scans)>2:
                 raise ValueError("Choose listed scan providers.")
-            if active_scans and (not community.candidate_allowed(url,body) or not eligible(url) or any(n not in snapshot.get("active_scan_limits",{}) for n in active_scans)):
+            if active_scans and (product_hint or not community.candidate_allowed(url,body) or not eligible(url) or any(n not in snapshot.get("active_scan_limits",{}) for n in active_scans)):
                 raise ValueError("Active scanning requires an eligible public HTTPS product link without private details and a configured provider.")
             scope = evidence_scope(key, revision, snapshot, app.config["BLOCKED_SUFFIXES"], session["owner"])
             job_id = enqueue(database, session["owner"], url, max_active_jobs=limits["max_active_jobs"],
                              jobs_per_hour=limits["jobs_per_hour"], context=context,
                              community_candidate=community.candidate_allowed(url, body), evidence_scope=scope,
-                             share_candidate=community.candidate_allowed(url, body) and not context and not active_scans, refresh=refresh,region=region,active_scans=active_scans)
+                             share_candidate=community.candidate_allowed(url, body) and not context and not active_scans, refresh=refresh,region=region,active_scans=active_scans,product_hint=product_hint)
         except UnsafeURL as error:
             return jsonify(error=str(error)), 400
         except QueueFull:
@@ -658,6 +648,9 @@ def create_app(settings=None):
                 "SELECT job_context.payload FROM job_context JOIN jobs ON jobs.id=job_context.job_id "
                 "WHERE jobs.owner=? AND jobs.id=?", (session["owner"], job_id)
             ).fetchone()
+        if isinstance(result.get("report"), dict) and isinstance(result["report"].get("shopping"), dict):
+            result["report"]["shopping"]["price_history"] = product_details.price_history(
+                database, session["owner"], job_id, result["report"])
         if context:
             data = community.decode(app.config["SECRET_KEY"], context["payload"])
             if data:

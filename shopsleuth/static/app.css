@@ -500,7 +500,7 @@ input, textarea, select { transition: border-color 140ms ease, background-color 
 /* Decorative illustrations stay outside the primary investigation workflow. */
 .landing-editorial { display: none; }
 @media (min-width: 57rem) {
-  .landing-editorial { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 1.15rem; }
+  .landing-editorial { display: block; width: 100%; margin-bottom: 1.15rem; }
 }
 .stats-empty-state { display: flex; align-items: center; gap: 1rem; margin-top: .8rem; min-width: 0; }
 .stats-empty-state img { width: 72px; height: 72px; border: 1px solid var(--line); border-radius: var(--control); flex: 0 0 72px; }
@@ -511,7 +511,7 @@ input, textarea, select { transition: border-color 140ms ease, background-color 
 .integration-settings [aria-invalid="true"], form [aria-invalid="true"] { outline: 2px solid var(--failure-dot); outline-offset: 2px; }
 
 
-/* Consumer report: short action and three readable cards before diagnostics. */
+/* Consumer report: action, applicable ratings and verified information before diagnostics. */
 .shopping-cards { display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem; margin:.8rem 0; }
 .shopping-card { min-width:0; background:var(--panel); border:1px solid var(--line); border-radius:var(--control); padding:1rem; display:grid; align-content:start; gap:.35rem; overflow-wrap:anywhere; }
 .shopping-card h3 { font-size:1rem; color:var(--muted); }
@@ -542,3 +542,167 @@ input, textarea, select { transition: border-color 140ms ease, background-color 
 .account-avatar, .profile-avatar { border-radius: 50%; }
 .login-icon, .account-avatar { margin-inline-end: .35rem; }
 .profile-avatar, .login-icon-preview { margin-block: .5rem; }
+
+/* The inspection desk: translucent surfaces with quiet depth. Colours derive
+   from the selected palette, but critical text and controls retain solid fills. */
+:root {
+  --radius: 1rem;
+  --control: .55rem;
+  --glass-tint: color-mix(in srgb, var(--surface) 76%, transparent);
+  --glass-edge: color-mix(in srgb, var(--line) 76%, var(--ink));
+  --glass-highlight: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+body {
+  background:
+    radial-gradient(ellipse at 12% 0%, color-mix(in srgb, var(--action) 13%, transparent), transparent 44rem),
+    radial-gradient(ellipse at 95% 25%, color-mix(in srgb, var(--panel) 45%, transparent), transparent 46rem),
+    var(--canvas);
+  min-height: 100vh;
+}
+[data-theme="light"] body {
+  background:
+    radial-gradient(ellipse at 12% 0%, color-mix(in srgb, var(--action) 9%, transparent), transparent 44rem),
+    radial-gradient(ellipse at 95% 25%, color-mix(in srgb, var(--panel) 55%, transparent), transparent 46rem),
+    var(--canvas);
+}
+.topbar { background: color-mix(in srgb, var(--header) 92%, transparent); border-bottom-color: var(--line); }
+.topbar .brand img { filter: drop-shadow(0 1px 9px color-mix(in srgb, var(--action) 18%, transparent)); }
+.checker, .report, .admin-sidebar, .appearance-options, .confirm-dialog {
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), 0 12px 36px color-mix(in srgb, var(--shadow) 52%, transparent);
+}
+@supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+  .checker, .report, .admin-sidebar, .appearance-options, .confirm-dialog {
+    background: var(--glass-tint);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+  .topbar { -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+}
+.desk-heading { padding-block: .3rem .45rem; }
+.desk-heading h1 {
+  font-family: "Aptos Display", "Segoe UI", system-ui, sans-serif;
+  font-weight: 760;
+  letter-spacing: -.055em;
+  font-size: clamp(2.5rem, 5.5vw, 4.25rem);
+  line-height: 1.025;
+}
+.desk-kicker { display: inline-flex; align-items: center; gap: .55rem; text-transform: none; letter-spacing: .05em; }
+.desk-kicker > span { display: inline-block; width: .56rem; height: .56rem; border-radius: 50%; background: var(--action); box-shadow: 0 0 0 4px color-mix(in srgb, var(--action) 13%, transparent); }
+.checker { border-top-color: var(--glass-edge); }
+.checker-heading { margin-bottom: 1rem; }
+.quiet-label { font: 600 .76rem/1.4 var(--mono); letter-spacing: .025em; }
+.field button, .signin .button { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--action-hover) 80%, transparent), 0 3px 10px color-mix(in srgb, var(--shadow) 35%, transparent); }
+.desk-guide { border-color: var(--line); }
+.guide-steps li { gap: .9rem; }
+.step-number { border: 1px solid var(--line); border-radius: .5rem; width: 2.1rem; height: 2.1rem; margin: 0; display: grid; place-items: center; background: var(--surface); }
+.guide-steps { margin-top: 1rem; }
+.landing-editorial {
+  position: relative; isolation: isolate; overflow: hidden; color: var(--link);
+  border: 1px solid var(--line); border-radius: calc(var(--radius) + .25rem);
+  background: color-mix(in srgb, var(--surface) 76%, var(--canvas));
+  box-shadow: inset 0 1px 0 var(--glass-highlight), 0 8px 30px color-mix(in srgb, var(--shadow) 34%, transparent);
+}
+.illustration-layer {
+  position: absolute; inset: 0; z-index: -1;
+  background: radial-gradient(ellipse at 64% 48%, color-mix(in srgb, var(--action) 14%, transparent), transparent 65%);
+}
+.investigation-art { width: 100%; height: auto; display: block; }
+.illustration-caption {
+  display: flex; justify-content: center; align-items: center; gap: .6rem;
+  padding: .75rem .35rem; color: var(--muted); border-top: 1px solid var(--line);
+  font: 600 .66rem/1.2 var(--mono); letter-spacing: .075em;
+}
+.illustration-caption i { width: .22rem; height: .22rem; border-radius: 50%; background: var(--field-border); }
+.stats-mark { width: 48px; height: 48px; flex: 0 0 48px; color: var(--link); }
+.stats-empty-state { align-items: center; gap: .8rem; }
+.report-summary { gap: .85rem; }
+.report-meta { justify-content: space-between; }
+.report-meta .confidence { padding: .3rem .55rem; border: 1px solid var(--line); background: var(--field); border-radius: .4rem; }
+.report-explanation { margin-top: 0; border: 1px solid var(--line); border-left: 3px solid var(--field-border); border-radius: var(--control); background: var(--field); }
+.report-explanation h3 { color: var(--link); font-size: 1rem; }
+.shopping-cards { margin: .1rem 0; gap: .75rem; }
+.shopping-card { background: color-mix(in srgb, var(--panel) 80%, var(--surface)); box-shadow: inset 0 1px 0 var(--glass-highlight); border-radius: .8rem; }
+.shopping-card h3 { color: var(--ink); }
+.shopping-score { font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+.shopping-cards[data-mode="merchant"] { grid-template-columns: minmax(0,1fr); }
+.shopping-safety { padding-top: .4rem; border-top: 1px solid var(--line); }
+.shopping-next { padding: .85rem 1rem; border: 1px solid var(--line); border-left: 3px solid var(--field-border); border-radius: var(--control); }
+.shopping-next button { margin-top: .35rem; }
+.research-context { border: 1px solid var(--line); border-radius: .8rem; padding: 1rem; display: grid; gap: .6rem; background: var(--field); }
+.research-context dl { margin: 0; display: grid; gap: .6rem; }
+.research-context dl > div { border-top: 1px solid var(--line); padding-top: .6rem; display: grid; gap: .15rem; }
+.research-context dt { font-weight: 650; }
+.research-context dd { color: var(--muted); margin: 0; }
+.research-citations { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .2rem .5rem; font-size: .82rem; margin-inline-start: .3rem; }
+.research-citations a { padding: .2rem .35rem; border-radius: .3rem; text-decoration: none; border: 1px solid var(--line); min-height: 1.75rem; display: inline-flex; align-items: center; }
+.research-citations a:hover { background: var(--panel); text-decoration: underline; }
+.research-coverage { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .25rem; }
+.research-coverage span { border: 1px solid var(--line); border-radius: .4rem; padding: .3rem .55rem; background: var(--field); color: var(--muted); font-size: .84rem; }
+.shopping-details > summary { background: var(--field); }
+.evidence:target { background: var(--panel); outline: 2px solid var(--focus); border-radius: var(--control); padding-inline: .6rem; }
+@media (min-width: 57rem) {
+  .inspection-desk { gap: 1.5rem 3rem; }
+  .desk-heading { padding-block: .75rem .3rem; }
+  .desk-guide { padding-inline-start: 1.7rem; }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .checker, .report, .admin-sidebar, .appearance-options, .confirm-dialog, .topbar {
+    background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  body { background: var(--canvas); }
+}
+
+.product-clue-fields { display:grid; grid-template-columns:minmax(0,1fr); gap:.4rem .75rem; margin-block-start:.65rem; }
+.product-clue-fields label { display:grid; gap:.3rem; }
+.product-clue-fields input { min-height:2.75rem; }
+.price-history { border-top:1px solid var(--line); padding-top:1rem; }
+.price-observations { list-style:none; padding:0 !important; display:grid; gap:.35rem; }
+.price-observations li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.3rem .8rem; padding:.6rem .8rem; border:1px solid var(--line); border-radius:var(--control); }
+.price-observations strong { font-variant-numeric:tabular-nums; }
+@media(min-width:44rem) { .product-clue-fields { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+.recall-warning { border-color:var(--waiting-dot); border-left:3px solid var(--waiting-dot); }
+.recall-warning[data-verified="true"] { background:var(--failure); border-color:var(--failure-border); border-left-color:var(--failure-dot); }
+
+/* A fine inspection-grid background and two overlapping planes give the
+   sign-in experience depth without creating a noisy image behind text. */
+.inspection-desk { position: relative; isolation: isolate; }
+.inspection-desk::before {
+  content: ""; position:absolute; z-index:-1; pointer-events:none;
+  inset:0 max(-.6rem, calc(-1 * var(--gutter))) auto; height: min(43rem, 90vh);
+  background:
+    repeating-linear-gradient(0deg, transparent 0 31px, color-mix(in srgb, var(--line) 15%, transparent) 31px 32px),
+    repeating-linear-gradient(90deg, transparent 0 31px, color-mix(in srgb, var(--line) 15%, transparent) 31px 32px);
+  mask-image: radial-gradient(ellipse at 60% 24%, #000 0%, transparent 74%);
+}
+.signed-out-desk .signin { padding:clamp(1.05rem,3vw,1.9rem); }
+.signed-out-desk .signin .button {
+  min-height:3.2rem; align-self:center;
+  box-shadow:0 8px 22px color-mix(in srgb,var(--shadow) 50%,transparent), inset 0 1px 0 color-mix(in srgb,var(--action-hover) 80%,transparent);
+}
+@media (min-width:57rem) {
+  .signed-out-desk { grid-template-rows:min-content minmax(0,1fr); align-content:start; }
+  .signed-out-desk .desk-guide { align-self:start; padding-left:1.4rem; }
+  .signed-out-desk .checker { align-self:start; margin-top:.25rem; }
+}
+@media (prefers-reduced-transparency:reduce),(forced-colors:active) {
+  .inspection-desk::before { display:none; }
+}
+
+.shopping-overview {display:grid; gap:.8rem; min-width:0;}
+.shopping-overview .shopping-cards { margin:0; }
+@media (min-width:50rem) {
+  .shopping-overview[data-mode="merchant"]:has(.research-context) { grid-template-columns:minmax(14rem, .9fr) minmax(0, 1.5fr); align-items:start; }
+}
+.art-lens { transition: transform 260ms ease; }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .landing-editorial:hover .art-lens { transform: translate(2px,-2px); }
+}
+
+/* Backdrop filtering creates a stacking context; keep the appearance menu
+   above the illustration/content and the keyboard skip control above both. */
+.topbar { position:relative; z-index:10; }
+.skip-link { z-index:100; }
+.research-citations a { min-height:2.75rem; min-width:2.75rem; justify-content:center; }

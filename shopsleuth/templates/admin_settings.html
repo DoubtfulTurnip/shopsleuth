@@ -53,7 +53,7 @@
     </section>
     {% for section_id, section_title, providers in [
       ('search-tools', 'Search and analysis', [('searxng', 'Local search (SearXNG)'), ('brave', 'Brave Search'), ('openrouter', 'OpenRouter'), ('openai', 'OpenAI (direct)'), ('groq', 'Groq (direct)'), ('ollama', 'Ollama (local)')]),
-      ('security-reputation', 'Security & reputation', [('web_risk', 'Google Web Risk'), ('urlscan', 'urlscan.io (public history)'), ('urlscan_private', 'urlscan.io (private active scan)'), ('checkphish', 'CheckPhish (active scan)'), ('phishtank', 'PhishTank (local phishing feed)'), ('urlhaus', 'URLhaus (local malware feed)'), ('dns_context', 'Public DNS context'), ('rdap_context', 'Domain registration (RDAP)')])
+      ('security-reputation', 'Security & reputation', [('web_risk', 'Google Web Risk'), ('urlscan', 'urlscan.io (public history)'), ('urlscan_private', 'urlscan.io (private active scan)'), ('checkphish', 'CheckPhish (active scan)'), ('phishtank', 'PhishTank (local phishing feed)'), ('urlhaus', 'URLhaus (local malware feed)'), ('dns_context', 'Public DNS context'), ('rdap_context', 'Domain registration (RDAP)'), ('nzbn', 'NZBN official business register')])
     ] %}
     <section class="admin-section" aria-labelledby="{{ section_id }}" data-admin-section="{{ section_id }}">
     <h2 id="{{ section_id }}" tabindex="-1">{{ section_title }}</h2>
@@ -63,9 +63,9 @@
     {% endif %}
     <div class="provider-grid admin-provider-list">
     {% for name, title in providers %}
-    {% if name in ('searxng', 'openrouter', 'web_risk', 'urlscan_private', 'phishtank', 'dns_context') %}
+    {% if name in ('searxng', 'openrouter', 'web_risk', 'urlscan_private', 'phishtank', 'dns_context', 'nzbn') %}
     <h3 class="provider-group-title">
-      {{ {'searxng': 'Search providers', 'openrouter': 'AI providers', 'web_risk': 'Website reputation checks', 'urlscan_private': 'Opt-in active scans', 'phishtank': 'Local threat feeds', 'dns_context': 'Domain information'}[name] }}
+      {{ {'searxng': 'Search providers', 'openrouter': 'AI providers', 'web_risk': 'Website reputation checks', 'urlscan_private': 'Opt-in active scans', 'phishtank': 'Local threat feeds', 'dns_context': 'Domain information', 'nzbn': 'Business register'}[name] }}
     </h3>
     {% endif %}
     <details class="report provider-card" hidden>
@@ -93,6 +93,7 @@
       </label>
       <p>Leave blank to keep the existing credential. It is never displayed.</p>
       {% if name == 'urlscan' %}<p>Looks up recent public sightings for the shop hostname only. Does not submit URLs for scanning or determine whether a shop is safe. Check <a href="https://urlscan.io/docs/search/" target="_blank" rel="noopener noreferrer">the provider’s documentation</a> and plan quota before enabling.</p>
+      {% elif name == 'nzbn' %}<p>Optional official NZ business register. Requires a <a href="https://portal.api.business.govt.nz/api/nzbn" target="_blank" rel="noopener noreferrer">free, approved production subscription key</a>. Looks up only a uniquely identified public NZBN and corroborates the shop's domain against the register where available. Registration does not establish trustworthiness. No personal contact information is retained.</p>
       {% elif name == 'urlscan_private' %}<p>Submits the shopper's exact public listing only when they explicitly choose it. Requires an account with private scan allowance; never submits publicly. Check provider terms and quota.</p>
       {% elif name == 'checkphish' %}<p>Submits the shopper's exact public listing only when they explicitly choose it. The remote provider visits the page and may retain scan data. Review terms and quota before enabling. Testing submits example.com and uses one scan.</p>
       {% elif name == 'web_risk' %}<p>Checks eligible public URLs against Google's known-threat lists. Does not verify a retailer's reputation. Check provider quota and pricing before enabling.</p>
@@ -148,7 +149,7 @@
       <div class="app-limit-actions">
         <button type="button" class="secondary" data-provider-probe="{{ name }}">Test connection</button>
       </div>
-      <p class="field-help" data-provider-probe-status role="status" aria-live="polite">Tests your saved settings. No AI analysis is run and no personal information is sent.{% if name in ('brave', 'web_risk', 'urlscan', 'phishtank', 'urlhaus', 'checkphish', 'urlscan_private') %} A test may count toward your provider allowance.{% endif %}</p>
+      <p class="field-help" data-provider-probe-status role="status" aria-live="polite">Tests your saved settings. No AI analysis is run and no personal information is sent.{% if name in ('brave', 'web_risk', 'urlscan', 'phishtank', 'urlhaus', 'checkphish', 'urlscan_private', 'nzbn') %} A test may count toward your provider allowance.{% endif %}</p>
     </details>
     {% endfor %}
     </div>
@@ -160,7 +161,6 @@
 
         <dt><strong>VirusTotal</strong></dt><dd>Lookup and submission services may share indicators with its community, and public API terms restrict commercial use. Not automatically used.</dd>
         <dt><strong>AbuseIPDB, IPinfo, GreyNoise, Censys, BinaryEdge and related network intelligence</strong></dt><dd>IP or hosting reputation is not a reliable merchant or product rating. Not scored as shop legitimacy.</dd>
-        <dt><strong>NZBN business register</strong></dt><dd>Requires an approved subscription key and exact registered business/domain verification. Not connected yet; domain registration is not business verification.</dd>
       </dl>
     </section>
     {% endif %}
@@ -288,7 +288,7 @@
         <p id="app-settings-status" role="status" aria-live="polite"></p>
       </form>
     </div>
-    <p>Administrator access is rechecked after 20 minutes. Refresh administrator access without signing out.</p>
+    <p>Administrator access follows your verified group membership for the normal sign-in session. Refresh your account to check for group changes.</p>
     </section>
       </div>
     </div>
