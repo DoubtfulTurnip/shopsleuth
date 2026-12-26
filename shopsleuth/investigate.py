@@ -338,7 +338,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         # Continue independent verification even when the target page refused
         # access. Never retry that URL through a different renderer.
         try:
-            refs, reviews, offers, possible, listings = research.collect(url, identified or hint, blocked, settings,
+            refs, reviews, offers, possible, listings = research.collect(url, identified or ({**hint,"hint_only":True} if hint else None), blocked, settings,
                 cache=research_cache if ordinary else None,region=region)
             if hint:
                 # A shopper description is not authenticated product identity.
@@ -354,7 +354,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                 for row in refs:
                     row["facts"]=[fact.replace("Matching product identifiers on the page.",
                         "Alternative page matches the shopper-supplied identifiers; original listing unverified.")
-                        for fact in row["facts"]]
+                        for fact in row["facts"] if not fact.startswith("Published rating ")] if row.get("source")=="Product research" else row["facts"]
             evidence.extend(refs)
             if search_configured and not refs:
                 gaps.append("No relevant independent product or shop references were found.")

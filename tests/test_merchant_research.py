@@ -1,7 +1,8 @@
 """Synthetic regressions for real merchant research behind a refused homepage."""
 import json
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import patch, Mock
+from types import SimpleNamespace
 from bs4 import BeautifulSoup
 from shopsleuth import investigate, merchant, research, sources, research_playbook
 
@@ -106,6 +107,54 @@ class MerchantResearchTests(TestCase):
             with patch.object(sources,"_inference",return_value=value):
                 self.assertIsNone(sources.synthesis(evidence,settings=SETTINGS))
 
+    def test_official_registry_lookup_requires_exact_attributed_number_and_domain(self):
+        registry={"source":"NZBN official register","url":"https://www.nzbn.govt.nz/",
+                  "facts":["Official domain match"],"signals":["registry_domain_match"]}
+        lookup=Mock(return_value=registry)
+        row={"source":"Retailer website","url":HOME,"facts":["Public company registration"],
+             "signals":[],"merchant_nzbns":["9429042362449"]}
+        with patch("shopsleuth.nzbn",new=SimpleNamespace(lookup=lookup),create=True), \
+             patch.object(investigate,"site",return_value=[row]), \
+             patch.object(research,"collect",return_value=([],[],[],[],[])):
+            report=investigate.investigate(HOME,(),settings={"NZBN_API_KEY":"fixture"})
+        lookup.assert_called_once_with("9429042362449","shopfixture.co.nz","fixture")
+        self.assertTrue(report["shopping"]["merchant"]["coverage"]["registry_verified"])
+        self.assertEqual(report["shopping"]["merchant"]["identity"]["status"],"reported")
+        self.assertNotIn(investigate.SCOPE,report["limitations"])
+        lookup.reset_mock()
+        row["merchant_nzbns"].append("9429046331595")
+        with patch("shopsleuth.nzbn",new=SimpleNamespace(lookup=lookup),create=True), \
+             patch.object(investigate,"site",return_value=[row]), \
+             patch.object(research,"collect",return_value=([],[],[],[],[])):
+            report=investigate.investigate(HOME,(),settings={"NZBN_API_KEY":"fixture"})
+        lookup.assert_not_called()
+        self.assertIn("Multiple business registration numbers"," ".join(report["limitations"]))
+
+    def test_recall_check_requires_fresh_ordinary_product_and_never_claims_safe(self):
+        from test_research_report import extract
+        item=extract()
+        lookup=Mock(return_value=[{"source":"Official product recall","url":"https://example.gov/",
+                                  "facts":["Official model match; exact lot unconfirmed"],"signals":["possible_product_recall"]}])
+        def site(*args,**kw):
+            kw["product_capture"](item,True)
+            return [{"source":"Retailer website","url":"https://shopfixture.co.nz/product/item","facts":["Product listing"],"signals":[]}]
+        with patch("shopsleuth.recalls",new=SimpleNamespace(lookup=lookup),create=True), \
+             patch.object(investigate,"site",side_effect=site), \
+             patch.object(research,"collect",return_value=([],[],[],[],[])):
+            report=investigate.investigate("https://shopfixture.co.nz/product/item",(),settings={})
+        lookup.assert_called_once()
+        self.assertTrue(report["shopping"]["coverage"]["recall_check"])
+        self.assertEqual(report["recommendation"],"Caution")
+        self.assertIn("recall notice",report["summary"])
+
+    def test_name_only_hints_yield_only_unverified_references(self):
+        hint={"name":"Acme Desk Lamp","brand":"","mpn":"","gtin":"","variants":{},"hint_only":True}
+        self.assertTrue(research.product_queries(hint))
+        rows=[{"url":"https://alt.example/lamp","title":"Acme Desk Lamp","snippet":""}]
+        result=research._relevant(rows,"product",hint,"shopfixture.co.nz",())
+        self.assertEqual(result[0]["url"],rows[0]["url"])
+        self.assertFalse(result[0]["identifier_match"])
+
     def test_hints_are_not_verified_original_or_cheaper_offers(self):
         hint={"name":"Acme Device", "brand":"Acme","mpn":"AB-123","gtin":"","variants":{}}
         alt={"url":"https://other.example/product","retailer":"other.example","region":"unknown","seller_country":""}
@@ -113,7 +162,7 @@ class MerchantResearchTests(TestCase):
         with patch.object(investigate,"fetch",side_effect=investigate.FetchFailure("HTTP 403")), \
              patch.object(research,"collect",return_value=(evidence,[],[{"saving":"10"}],[],[alt])) as collect:
             report=investigate.investigate(HOME,(),settings={},product_hint=hint)
-        self.assertEqual(collect.call_args.args[1],hint)
+        self.assertEqual(collect.call_args.args[1],{**hint,"hint_only":True})
         self.assertEqual(report["shopping"]["product"]["hint"],hint)
         self.assertIsNone(report["shopping"]["product"]["listing"])
         self.assertFalse(report["shopping"]["price_applicable"])
