@@ -58,7 +58,7 @@
     <section class="admin-section" aria-labelledby="{{ section_id }}" data-admin-section="{{ section_id }}">
     <h2 id="{{ section_id }}" tabindex="-1">{{ section_title }}</h2>
     {% if section_id == 'security-reputation' %}
-    <p>Choose the services you want to use, enter each API key once, and set usage caps to match your account. ShopSleuth blocks scan requests for links that resolve to private or protected network addresses. A clear result does not guarantee a shop is safe.</p>
+    <p>Enter one API key per service and set caps to fit your account. Caps include failed attempts and tests, but cannot limit other apps or guarantee your bill. Links resolving to private or protected addresses are not submitted for scans.</p>
     {% endif %}
     <div class="provider-grid admin-provider-list">
     {% for name, title in providers %}
@@ -87,9 +87,6 @@
       {% endif %}</summary>
       <form method="post" action="{{ url_for('admin_settings') }}" autocomplete="off" class="integration-settings" data-provider="{{ name }}" hidden>
       <p class="provider-status"></p>
-      {% if name == 'urlscan' %}
-      <p>One account key for both checks. Choose what ShopSleuth should use.</p>
-      {% endif %}
       {% if name != 'urlscan' %}<label><input name="enabled" type="checkbox"> Enable this provider</label>{% endif %}
       {% if name == 'searxng' %}
       <p>Uses the fixed deployment endpoint. Local search takes priority over Brave Search when active.</p>
@@ -109,8 +106,8 @@
       <label>{{ "API key" if name == "urlscan" else "Replace credential" }}
         <input name="secret" type="password" minlength="8" {% if name in ('phishtank', 'urlhaus') %}maxlength="256" pattern="[A-Za-z0-9_\-]{8,256}"{% else %}maxlength="512" pattern="[!-~]{8,512}"{% endif %} autocomplete="new-password" spellcheck="false">
       </label>
-      {% if section_id != 'security-reputation' %}<p>Leave blank to keep the existing credential. It is never displayed.</p>{% endif %}
-      {% if name == 'urlscan' %}<p class="field-help">Use the same key for both options. <a href="https://urlscan.io/pricing/" target="_blank" rel="noopener noreferrer">Account plans</a> and <a href="https://docs.urlscan.io/pages/api-rate-limits" target="_blank" rel="noopener noreferrer">usage allowances</a> have different limits for searching and new scans.</p>
+      {% if section_id != 'security-reputation' %}<p>Leave blank to keep the existing credential. It is never displayed.</p>{% else %}<p class="field-help" data-security-key-hint hidden>Leave blank to keep the saved key.</p>{% endif %}
+      {% if name == 'urlscan' %}<p class="field-help">One key for both checks. <a href="https://urlscan.io/pricing/" target="_blank" rel="noopener noreferrer">Plans</a> · <a href="https://docs.urlscan.io/pages/api-rate-limits" target="_blank" rel="noopener noreferrer">Account allowances</a></p>
       {% elif name == 'nzbn' %}<p>Looks up a uniquely identified public NZBN and checks whether the register confirms the shop domain. Sends the NZBN, not the shopper link or notes. Registration alone does not prove trustworthiness. Requires a <a href="https://portal.api.business.govt.nz/api/nzbn" target="_blank" rel="noopener noreferrer">free, approved production subscription key</a>.</p>
       {% elif name == 'checkphish' %}<p>Visits the product page for a new scan only when the shopper asks. CheckPhish receives the URL and may retain the scan. Testing scans example.com and uses one scan from your allowance. Check the <a href="https://bolster.ai/kbarticles/scan-apis-for-checkphish-users" target="_blank" rel="noopener noreferrer">API plan and scan limits</a>.</p>
       {% elif name == 'web_risk' %}<p>Checks the website link against Google's known phishing and malware warnings. It does not request a new scan or verify the retailer’s reputation. See <a href="https://cloud.google.com/web-risk/pricing" target="_blank" rel="noopener noreferrer">Google Web Risk pricing</a> for the free allowance and usage-based charges.</p>
@@ -119,31 +116,33 @@
 
       {% endif %}
       {% if name == 'urlscan' %}
-      <hr>
+      <hr class="security-divider">
       <label><input name="enabled" type="checkbox"> Search previous scans</label>
-      <p class="field-help">Searches urlscan.io's own database of previously published scans. It sends just the website name (such as example.com), not the product link. No new scan is requested.</p>
+      <p class="field-help">Searches urlscan.io's own database of previously published scans, using only the website name. No new scan is requested.</p>
       {% endif %}
       {% if name in ('web_risk','urlscan','nzbn','phishtank','urlhaus') %}
-      <label>{{ 'Monthly' if name == 'web_risk' else 'Daily' }} {{ 'feed downloads' if name in ('phishtank','urlhaus') else 'lookup requests' }} cap
+      <label>{{ "Searches per day" if name == "urlscan" else ("Monthly" if name == "web_risk" else "Daily") + (" feed downloads cap" if name in ("phishtank","urlhaus") else " lookup requests cap") }}
       <input name="request_limit" type="number" min="0" max="{{ {'web_risk':1000000,'urlscan':10000,'nzbn':10000,'phishtank':288,'urlhaus':288}[name] }}" step="1"></label>
       <p class="field-help" data-security-usage role="status">Usage not loaded.</p>
-      <p class="field-help">Zero stops new requests. Tests and all account keys use this cap. {{ 'Checking a saved list does not count as a download.' if name in ('phishtank','urlhaus') else 'Each lookup attempt counts.' }}</p>
+      <p class="field-help">Zero stops requests. {% if name in ("phishtank","urlhaus") %}Checking a saved list does not count as a download.{% endif %}</p>
       {% endif %}
       {% if name in ('web_risk','urlscan','urlscan_private','checkphish','phishtank','urlhaus','nzbn') %}
-      <p class="field-help">Leave room for other apps using this account. ShopSleuth limits its own requests, not your provider bill.</p>
+
       {% elif name in ('dns_context','rdap_context') %}
       <p class="field-help">Public service, no provider account needed. Public-service limits still apply.</p>
       {% endif %}
       {% if name == 'urlscan' %}
-      <hr>
+      <hr class="security-divider">
       <label><input name="scan_enabled" type="checkbox"> Allow new website scans</label>
-      <p class="field-help">When the shopper agrees to a scan, urlscan.io visits the submitted product page. ShopSleuth requests that results be visible only to your account, not published to other users. urlscan.io receives and may retain the link and scan data.</p>
+      <p class="field-help">With shopper permission, urlscan.io visits the product page. Results are requested for your account, not published to other users. The provider can retain them.</p>
       {% endif %}
       {% if name in ('checkphish','urlscan') %}
-      <label>Maximum daily submissions (all accounts) <input name="daily_limit" type="number" min="1" max="25" step="1"></label>
-      <label>Maximum monthly submissions (all accounts) <input name="scan_monthly_limit" type="number" min="0" max="775" step="1"></label>
+      <div class="security-cap-row">
+        <div><label>{{ "Scans per day" if name == "urlscan" else "Maximum daily submissions (all accounts)" }} <input name="daily_limit" type="number" min="1" max="25" step="1"></label></div>
+        <div><label>{{ "Scans per month" if name == "urlscan" else "Maximum monthly submissions (all accounts)" }} <input name="scan_monthly_limit" type="number" min="0" max="775" step="1"></label></div>
+      </div>
       <p class="field-help" {{ 'data-scan-usage' if name == 'urlscan' else 'data-security-usage' }} role="status">Usage not loaded.</p>
-      <p class="field-help">Zero monthly scans stops new submissions. Each attempt counts across all account keys. {{ "Testing checks your account allowance without requesting a new scan." if name == "urlscan" else "An example test uses a scan." }}</p>
+      <p class="field-help">Zero monthly scans stops submissions. {{ "A connection test never starts a scan." if name == "urlscan" else "An example test uses a scan." }}</p>
       {% endif %}
       {% if name == 'openrouter' %}
       <label>Filter models <input data-openrouter-filter type="search" maxlength="128" placeholder="Filter the model catalog" autocomplete="off"></label>

@@ -107,12 +107,11 @@ function renderSecurityUsage(form, provider, selector = "[data-security-usage]")
   if (!usage) { element.textContent = "Usage unavailable."; return; }
   const daily = usage.period.length === 10;
   if (usage.month !== undefined) {
-    element.textContent = usage.count + " / " + provider.daily_limit + " reserved today (UTC " + usage.period +
-      "; resets at 00:00 UTC). " + usage.monthly_count + " / " + provider.scan_monthly_limit +
-      " reserved this UTC month (" + usage.month + "; resets on the first).";
+    element.textContent = usage.count + " / " + provider.daily_limit + " today · " +
+      usage.monthly_count + " / " + provider.scan_monthly_limit + " this month. Resets at midnight / first day (UTC).";
   } else {
-    element.textContent = usage.count + " / " + provider.request_limit + " requests reserved (" + usage.period +
-      " UTC; resets " + (daily ? "at 00:00 UTC" : "on the first of each UTC month") + ").";
+    element.textContent = usage.count + " / " + provider.request_limit + " used " + (daily ? "today" : "this month") +
+      " · resets " + (daily ? "at midnight UTC" : "on the first day (UTC)") + ".";
   }
   if ((usage.month !== undefined && (usage.count >= provider.daily_limit || usage.monthly_count >= provider.scan_monthly_limit)) ||
       (usage.month === undefined && usage.count >= provider.request_limit)) element.textContent += " ShopSleuth allowance used; new requests of this type will not be sent.";
@@ -261,9 +260,11 @@ function show(settings) {
         field === "secret" ? (provider.credential_saved ?? provider.credential_configured) : null);
       if (security && !record.locked[ownerField] && settings.editable) {
         const tag = document.getElementById("ownership-" + form.dataset.provider + "-" + field);
-        if (tag) tag.hidden = field !== "secret";
+        if (tag) tag.hidden = true;
       }
     }
+    const keyHint = form.querySelector("[data-security-key-hint]");
+    if (keyHint) keyHint.hidden = !settings.editable || Boolean(provider.locked.secret) || !(provider.credential_saved ?? provider.credential_configured);
     lockAppButtons(form, settings.editable && Array.from(form.elements).some(item => item.name && !item.disabled));
     const connectionTest = form.querySelector("[data-provider-probe]");
     if (connectionTest) {
