@@ -9,7 +9,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
 
-from . import domain_context, renderers, searx, research, urlscan, threat_feeds, regions
+from . import domain_context, renderers, searx, research, urlscan, threat_feeds, regions, merchant, sources
 from .classification import ordinary_product
 from .redaction import redact_credentials
 from .fetch import FetchFailure, UnsafeURL, fetch
@@ -208,7 +208,14 @@ def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classi
             classify(ordinary_product(soup, url, final))
         except Exception:
             pass
-    return [{"source": source, "url": public_link(final), "facts": facts + notes, "signals":signals}]
+    row={"source": source, "url": public_link(final), "facts": facts + notes, "signals":signals}
+    if research.safe_public_url(url) and research.safe_public_url(final) and research.hostname(url)==research.hostname(final):
+        disclosures,merchant_signals,names,numbers=merchant.inspect(soup,research.hostname(url),True)
+        row["facts"].extend(disclosures)
+        row["signals"].extend(merchant_signals)
+        row["merchant_names"]=names
+        row["merchant_nzbns"]=numbers
+    return [row]
 
 
 def search(url, blocked, *, settings=None, region="NZ"):
@@ -240,7 +247,7 @@ def search(url, blocked, *, settings=None, region="NZ"):
     return results
 
 
-def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None, classify=None, research_cache=None, region=regions.DEFAULT_REGION, feed_lookup=None, active_scans=(), scan_lookup=None):
+def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None, classify=None, research_cache=None, region=regions.DEFAULT_REGION, feed_lookup=None, active_scans=(), scan_lookup=None, product_hint=None):
     evidence = []
     gaps = [SCOPE]
     search_configured = searx.enabled(settings) or bool(provider_setting("BRAVE_SEARCH_API_KEY", settings))
@@ -314,22 +321,69 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     listing_url = url if research.safe_public_url(url) and not matched and any(
         row.get("source","").startswith("Retailer website") and row.get("url") == url
         and "redirected_host" not in row.get("signals",[]) for row in evidence) else ""
+    # A public homepage's country domain is a market hint, even if its
+    # server refused our fetch. Never infer the shopper's or seller's location.
+    homepage = urlsplit(url).path in ("","/")
+    if not listing_url and homepage and research.safe_public_url(url) and not matched and not any(
+        "redirected_host" in row.get("signals",[]) for row in evidence):
+        listing_url=url
     region, region_source = regions.resolve(region, identified, listing_url)
     reviews, offers, possible, listings = [], [], [], []
-    if not matched and any(row.get("source","").startswith("Retailer website") for row in evidence) and research.safe_public_url(url):
+    page_read=any(row.get("source","").startswith("Retailer website") for row in evidence)
+    safe=research.safe_public_url(url)
+    hint = product_hint if safe and not matched and not identified and redact_credentials(product_hint,settings)==product_hint else None
+    plan_attempted=False
+    ai_focus=None
+    if not matched and safe:
+        # Continue independent verification even when the target page refused
+        # access. Never retry that URL through a different renderer.
         try:
-            refs, reviews, offers, possible, listings = research.collect(url, identified, blocked, settings,
+            refs, reviews, offers, possible, listings = research.collect(url, identified or hint, blocked, settings,
                 cache=research_cache if ordinary else None,region=region)
+            if hint:
+                # A shopper description is not authenticated product identity.
+                # The alternative page may match supplied identifiers, but
+                # without an original listing don't call it an exact comparison.
+                possible.extend({"url":row["url"],"retailer":row["retailer"],
+                    "region":row["region"],"seller_country":row["seller_country"],
+                    "reason":"Matches supplied product identifiers; the original listing was not verified."}
+                    for row in listings)
+                listings=[]
+                offers=[]
+                reviews=[row for row in reviews if row["kind"]=="website"]
+                for row in refs:
+                    row["facts"]=[fact.replace("Matching product identifiers on the page.",
+                        "Alternative page matches the shopper-supplied identifiers; original listing unverified.")
+                        for fact in row["facts"]]
             evidence.extend(refs)
             if search_configured and not refs:
                 gaps.append("No relevant independent product or shop references were found.")
         except Exception:
-            gaps.append("Independent product research could not be completed.")
+            gaps.append("Independent product or shop research could not be completed.")
+        if searx.enabled(settings):
+            if sources.ai_configured(settings):
+                plan_attempted=True
+                try:
+                    clues=["Target page read" if page_read else "Target page unavailable",
+                           "Published review evidence found" if reviews else "No verified review evidence",
+                           "Published merchant identity found" if any("merchant_identity" in row.get("signals",[]) for row in evidence)
+                           else "No merchant identity evidence yet"]
+                    ai_focus=sources.research_focus(research.hostname(url),identified,settings=settings,clues=clues)
+                except Exception:
+                    pass
+            # Identity may never be omitted because an AI selected a different
+            # focus. The second query follows the validated plan, if available.
+            focus=["identity"]
+            focus.append(next((f for f in (ai_focus or []) if f!="identity"),"policies"))
+            try:
+                evidence.extend(merchant.collect(url,blocked,settings,focus,allow_own=page_read and bool(listing_url)))
+            except Exception:
+                gaps.append("Merchant identity and policy research could not be completed.")
     elif not matched:
+        # Preserve the existing privacy-safe, unverified-reference fallback
+        # for tokenised/private-looking pages; never open additional leads.
         try:
             refs = search(url, blocked, settings=settings) if region=="NZ" else search(url,blocked,settings=settings,region=region)
-            # Keep references first for existing report consumers. Suppress
-            # encyclopedia noise and own-site generic FAQ in fallback search.
             refs = [r for r in refs if not any(research.hostname(r["url"])==g or research.hostname(r["url"]).endswith("."+g) for g in research.GENERIC)
                     and "retailer listing reference" not in r.get("source","")]
             evidence[0:0] = refs
@@ -337,31 +391,112 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                 gaps.append("Independent search returned no usable references.")
         except Exception:
             gaps.append("Independent search could not be checked.")
+    # Optional official business registration lookup. Only one directly
+    # published, exactly attributed NZBN is eligible; no guessing or name search.
+    nzbns={n for row in evidence for n in row.get("merchant_nzbns",[]) if isinstance(n,str) and re.fullmatch(r"\d{13}",n)}
+    registry_key=provider_setting("NZBN_API_KEY",settings)
+    if not matched and safe and region=="NZ" and registry_key:
+        if len(nzbns)==1:
+            try:
+                from . import nzbn
+                registry=nzbn.lookup(next(iter(nzbns)),research.hostname(url),registry_key)
+                if registry:
+                    evidence.append(registry)
+                    if "registry_domain_match" in registry.get("signals",[]):
+                        gaps=[gap for gap in gaps if gap!=SCOPE]
+                        gaps.append("An official register record matches the domain; trading reliability is still not guaranteed.")
+                else:
+                    gaps.append("The reported NZBN could not be confirmed by the official register.")
+            except Exception:
+                gaps.append("The official business register was unavailable.")
+        elif len(nzbns)>1:
+            gaps.append("Multiple business registration numbers were published; the exact operator needs verification.")
+        else:
+            gaps.append("No exactly attributed public NZBN was found for a register check.")
+    # Product recall searches may use only a freshly captured, ordinary public
+    # listing's identifiers. No shopper hints or sensitive categories are sent.
+    if not matched and safe and ordinary and identified:
+        try:
+            from . import recalls
+            evidence.extend(recalls.lookup(identified,blocked,settings=settings,region=region))
+        except Exception:
+            gaps.append("Product recall information could not be checked.")
     # Provider responses can echo their credentials. Strip them before
     # forwarding any evidence to a separately configured AI provider.
     evidence = redact_credentials(evidence, settings)
     for index, item in enumerate(evidence, 1):
         item.update(id=f"E{index}", checked=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     try:
-        commentary = None if matched else redact_credentials(synthesis(evidence, settings=settings), settings)
+        commentary = None if matched else redact_credentials(
+            synthesis(evidence,settings=settings,budget_fraction=0.75) if plan_attempted
+            else synthesis(evidence,settings=settings),settings)
     except Exception:
         commentary = None
         gaps.append("AI-assisted explanation is unavailable.")
+    ai_status="available" if commentary else ("unavailable" if sources.ai_configured(settings) and not matched else "not_configured")
+    if ai_status=="unavailable" and "AI-assisted explanation is unavailable." not in gaps:
+        gaps.append("AI-assisted explanation was not completed. The configured model, response format or cost limit may have prevented it; evidence ratings remain independent.")
     shopping = redact_credentials(research.assessment(evidence, identified, reviews, offers, possible, listings, region, region_source=region_source), settings)
+    shopping["mode"]="merchant" if homepage and not identified and not hint else "product"
+    shopping["product"]["applicable"]=shopping["mode"]=="product"
+    shopping["price_applicable"]=shopping["mode"]=="product" and bool(identified)
+    if hint:
+        shopping["product"]["hint"]=redact_credentials(hint,settings)
+        shopping["product"]["detail"]="The product details were supplied by the shopper; the original listing could not be verified."
+    merchant_details=merchant.assessment(evidence)
+    merchant_details["coverage"]["independent_sources"]=shopping["website"]["sources"]
+    merchant_details["coverage"]["registry_verified"]=any("registry_domain_match" in row.get("signals",[]) for row in evidence)
+    shopping["coverage"]["registry_identity_verified"]=merchant_details["coverage"]["registry_verified"]
+    recall_signals={signal for row in evidence for signal in row.get("signals",[]) if "recall" in signal}
+    shopping["coverage"]["recall_check"]=bool(recall_signals.intersection({"recall_lookup_completed","verified_product_recall","possible_product_recall"}))
+    if recall_signals.intersection({"verified_product_recall","possible_product_recall"}):
+        shopping["warnings"].append("An official product recall notice may apply. Check its exact batch, model and jurisdiction before buying or using the product.")
+    shopping["merchant"]=merchant_details
+    shopping["coverage"].update(merchant_identity=merchant_details["identity"]["status"]=="reported",
+                                merchant_policies=merchant_details["policies"]["status"]=="reported",
+                                independent_merchant_sources=shopping["website"]["sources"])
+    if merchant_details["identity"]["status"]=="conflicting":
+        shopping["warnings"].append("Published organization names conflict. Verify the actual operator before paying.")
+    if merchant_details["marketplace"]["status"]=="reported":
+        shopping["warnings"].append("Published information indicates a marketplace. Check the individual seller and its return policy.")
+    if recall_signals.intersection({"verified_product_recall","possible_product_recall"}) and not matched:
+        shopping["advice"]="Check the official recall notice and exact model, lot and jurisdiction before buying or using the product."
     if matched:
         summary = "The submitted URL matched a threat intelligence source."
     elif concern:
         summary = "An active scanner reported a possible security concern. Check the shop independently before paying."
+    elif recall_signals.intersection({"verified_product_recall","possible_product_recall"}):
+        summary="An official product recall notice may apply. Verify the exact product details before buying or using it."
     elif evidence:
         summary = "We found some information, but could not establish whether this shop is reliable."
+        if merchant_details["identity"]["status"]=="reported":
+            summary="Published sources give some information about who operates the shop. Its identity and reliability are not independently confirmed."
         if shopping["website"]["score"] is not None:
             summary = "Independent published ratings give some insight into this shop. They do not guarantee safe shopping."
     else:
         summary = "No evidence was collected. This does not establish that the retailer is safe or unsafe."
+    decision_ids=[row["id"] for row in evidence if any(flag in row.get("signals",[]) for flag in
+        ("verified_threat","active_scan_concern","recent_domain","redirected_host","unencrypted_page","merchant_identity_conflict","verified_product_recall","possible_product_recall"))]
+    conflict=merchant_details["identity"]["status"]=="conflicting"
+    if matched:
+        decision={"label":"Avoid this link","confidence":"High","detail":"A configured safety source reported this exact link."}
+    elif concern or conflict or decision_ids or (shopping["website"]["score"] is not None and shopping["website"]["score"]<75):
+        decision={"label":"Check carefully","confidence":"Moderate" if concern or conflict else "Low",
+                  "detail":"There are concerns or conflicting signals. Check the actual seller and buyer protection before paying."}
+    elif merchant_details["identity"]["status"]=="reported" or shopping["website"]["sources"] or shopping["product"]["sources"]:
+        decision={"label":"Some useful evidence","confidence":"Moderate" if shopping["website"]["confidence"]=="Moderate" else "Low",
+                  "detail":"Published information helps you investigate further but does not establish a safe purchase."}
+    else:
+        decision={"label":"More verification needed","confidence":"Low",
+                  "detail":"We did not find enough verified information for a useful trust assessment."}
+    review_ids=[row["id"] for row in evidence if any(f.startswith("Published rating ") for f in row.get("facts",[]))]
+    if merchant_details["coverage"]["registry_verified"]:
+        decision_ids.extend(row["id"] for row in evidence if "registry_domain_match" in row.get("signals",[]))
+    decision["evidence_ids"]=list(dict.fromkeys(decision_ids+merchant_details["identity"]["evidence_ids"]+merchant_details["policies"]["evidence_ids"]+review_ids))
     return {
-        "recommendation": "Avoid" if matched else "Caution" if concern else "Insufficient information",
+        "recommendation": "Avoid" if matched else "Caution" if concern or recall_signals.intersection({"verified_product_recall","possible_product_recall"}) else "Insufficient information",
         "confidence": "High" if matched else shopping["website"]["confidence"],
         "summary": summary,
-        "ai_explanation": commentary, "shopping": shopping,
+        "decision":decision,"ai_explanation": commentary, "ai_status":ai_status,"research_plan_status":"available" if ai_focus else ("unavailable" if plan_attempted else "not_configured"), "shopping": shopping,
         "evidence": evidence, "limitations": gaps, "checked_at": int(time.time()),
     }

@@ -2,7 +2,7 @@
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
-from shopsleuth import investigate
+from shopsleuth import investigate, research
 from shopsleuth.fetch import fetch
 
 
@@ -17,9 +17,9 @@ class RetailerResponseTests(TestCase):
         with patch.dict("os.environ", {"BRAVE_SEARCH_API_KEY": "test" if search_enabled else ""}, clear=True), \
                 patch("shopsleuth.fetch.pinned_ip", return_value="93.184.216.34"), \
                 patch("shopsleuth.fetch.urllib3.HTTPSConnectionPool", return_value=pool), \
-                patch.object(investigate, "search_links", return_value=[
-                    ("https://search.example/reference", "A public reference"),
-                ]) as search:
+                patch.object(research, "query_links", return_value=[
+                    {"url":"https://search.example/reference","title":"merchant.example review","snippet":""},
+                ]) as search, patch.object(research,"fetch",side_effect=ValueError("refused")):
             result = investigate.investigate("https://merchant.example/product", ())
         self.assertEqual(pool.request.call_count, 1)
         return result, search
@@ -36,8 +36,8 @@ class RetailerResponseTests(TestCase):
     def test_configured_search_provides_unverified_references_when_retailer_is_unavailable(self):
         result, search = self.report_with_response(429, search_enabled=True)
         search.assert_called_once()
-        self.assertEqual(result["evidence"][0]["source"], "Search reference")
-        self.assertIn("not been verified", " ".join(result["evidence"][0]["facts"]))
+        self.assertEqual(result["evidence"][0]["source"], "Shop reputation research")
+        self.assertIn("not verified", " ".join(result["evidence"][0]["facts"]))
         self.assertEqual((result["recommendation"], result["confidence"]), ("Insufficient information", "Low"))
 
     def test_challenge_response_does_not_turn_challenge_title_into_evidence(self):
