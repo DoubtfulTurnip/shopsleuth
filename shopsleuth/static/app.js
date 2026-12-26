@@ -44,6 +44,34 @@ function safeEvidenceLink(parent, text, url) {
   return append(parent, "span", text);
 }
 
+function disclosure(parent, title) {
+  const details = append(parent, "details", "", "report-disclosure");
+  append(details, "summary", title);
+  return append(details, "div", "", "disclosure-content");
+}
+
+function bestAlternative(parent, shopping) {
+  const original = shopping.product?.listing;
+  if (!original || !original.currency || !Number.isFinite(Number(original.price))) return;
+  const candidates = (Array.isArray(shopping.listings) ? shopping.listings : shopping.offers || [])
+    .filter(row => row.currency === original.currency && Number.isFinite(Number(row.price)) &&
+      Number(row.price) > 0 && Number(row.price) < Number(original.price) &&
+      Number(row.listed_saving || row.saving) > 0 && row.stock !== "OutOfStock");
+  if (!candidates.length) return;
+  // Local matching listings are preferred, not compared across currencies.
+  const local = shopping.region !== "WORLD" ? candidates.filter(row => row.region === "local") : [];
+  const best = [...(local.length ? local : candidates)].sort((a,b) => Number(a.price)-Number(b.price))[0];
+  const section = append(parent, "section", "", "best-alternative");
+  append(section, "h3", local.length ? "Lowest matching local price we found" : "Lower-priced matching listing");
+  const row = append(section, "div", "", "best-alternative-price");
+  append(row, "strong", best.currency + " " + best.price);
+  append(row, "span", "Listed saving " + best.currency + " " + (best.listed_saving || best.saving));
+  const link = safeEvidenceLink(section, "View listing at " + best.retailer, best.url);
+  link.classList.add("button", "secondary");
+  if (best.seller_country) append(section, "small", "Seller lists " + best.seller_country + ".");
+  append(section, "small", "Matching product details and listed price only. Check seller, stock, shipping and checkout total. No guarantee the seller is safe.");
+}
+
 function regionalListings(parent, shopping, priceApplicable = true) {
   const section = append(parent, "section", "", "shopping-list");
   append(section, "h3", priceApplicable ? "Alternative listings by country" : "Possible product references by country");
@@ -219,6 +247,7 @@ function shoppingOverview(parent, shopping, evidence) {
         "A similar product or model appears in a recall notice. Confirm the exact item and variant with the official source.");
       evidenceCitations(caution, recallSignals.map(item => item.id), evidence);
       append(caution, "small", "No recall found is not a guarantee of safety.");
+      parent.insertBefore(caution, overview);
     }
   }
   const next = append(parent, "section", "", "shopping-next");
@@ -227,6 +256,12 @@ function shoppingOverview(parent, shopping, evidence) {
   if (shopping.warnings?.length) {
     const warnings = append(next, "ul", "", "shopping-warnings");
     for (const warning of shopping.warnings) append(warnings, "li", warning);
+  }
+  parent.insertBefore(next, overview);
+  if (priceApplicable) {
+    const holder = document.createElement("div");
+    bestAlternative(holder, shopping);
+    if (holder.firstChild) parent.insertBefore(holder.firstChild, overview);
   }
   const coverage = shopping.coverage;
   const checks = [];
@@ -241,20 +276,15 @@ function shoppingOverview(parent, shopping, evidence) {
   if (coverage.reputation_sources) checks.push(coverage.reputation_sources + " shop rating source(s)");
   if (productApplicable && coverage.product_review_sources) checks.push(coverage.product_review_sources + " product rating source(s)");
   if (checks.length) {
-    append(next, "strong", "Checks completed");
-    const checked = append(next, "div", "", "research-coverage");
+    const coverageDetails = disclosure(parent, "Checks completed");
+    const checked = append(coverageDetails, "div", "", "research-coverage");
     for (const check of checks) append(checked, "span", check);
   } else append(next, "small", "Too little information was available.");
-  append(next, "small", "More relevant, independent evidence can improve confidence. A review score is not a probability of safety.");
-  if (form) {
-    const again = append(next, "button", "Check again with fresh sources", "secondary");
-    again.type = "button";
-    again.addEventListener("click", () => { if (!form.querySelector("button").disabled) { refreshNext = true; form.requestSubmit(); } });
-  }
+  append(overview, "small", "Review scores are published ratings, not a probability of safety. More independent evidence can improve confidence.");
   if (productApplicable && Array.isArray(shopping.listings) &&
-      (priceApplicable || shopping.listings.length || shopping.possible_matches.length)) regionalListings(parent, shopping, priceApplicable);
+      (priceApplicable || shopping.listings.length || shopping.possible_matches.length)) regionalListings(disclosure(parent, "Compare all alternative listings"), shopping, priceApplicable);
   else if (priceApplicable && shopping.offers.length) {
-    const list = append(parent, "section", "", "shopping-list");
+    const list = append(disclosure(parent, "Compare all matching listings"), "section", "", "shopping-list");
     append(list, "h3", "Cheaper matching listings");
     for (const offer of shopping.offers) {
       const row = append(list, "article", "", "shopping-row");
@@ -264,7 +294,7 @@ function shoppingOverview(parent, shopping, evidence) {
     }
   }
   if (listing?.published_rating || shopping.reviews.length) {
-    const list = append(parent, "section", "", "shopping-list");
+    const list = append(disclosure(parent, "Read published review sources"), "section", "", "shopping-list");
     append(list, "h3", "Published ratings");
     if (listing?.published_rating) append(list, "p", "Original shop lists " + listing.published_rating.rating.toFixed(1) + "/5 from " + listing.published_rating.count + " ratings or reviews. Not independently audited.");
     for (const review of shopping.reviews) {
@@ -276,7 +306,7 @@ function shoppingOverview(parent, shopping, evidence) {
     }
   }
   if (productApplicable && !Array.isArray(shopping.listings) && shopping.possible_matches.length) {
-    const list = append(parent, "section", "", "shopping-list");
+    const list = append(disclosure(parent, "Possible similar or shared-model products"), "section", "", "shopping-list");
     append(list, "h3", "Possible similar or shared-model products");
     append(list, "p", "These may help identify a manufacturer or relabelled item, but are not proof of an identical product, dropshipping or a scam.");
     for (const match of shopping.possible_matches) {
@@ -284,6 +314,11 @@ function shoppingOverview(parent, shopping, evidence) {
       safeEvidenceLink(row, match.retailer, match.url);
       append(row, "small", match.reason);
     }
+  }
+  if (form) {
+    const again = append(parent, "button", "Check again with fresh sources", "secondary refresh-investigation");
+    again.type = "button";
+    again.addEventListener("click", () => { if (!form.querySelector("button").disabled) { revealSearch(false); refreshNext = true; form.requestSubmit(); } });
   }
 }
 
@@ -302,18 +337,19 @@ function showReport(result, context) {
     const reason = append(summary, "p", result.decision.detail);
     evidenceCitations(reason, result.decision.evidence_ids, result.evidence);
   }
+  if (result.shopping) shoppingOverview(summary, result.shopping, result.evidence);
   if (result.ai_explanation) {
     const explanation = append(summary, "div", "", "report-explanation");
     append(explanation, "h3", "AI-assisted assessment");
     append(explanation, "p", result.ai_explanation.summary);
     append(explanation, "small", "AI interprets available findings and may be wrong. Review the supporting evidence.");
     evidenceCitations(explanation, result.ai_explanation.evidence_ids, result.evidence);
+    if (summary.querySelector(".shopping-overview")) summary.insertBefore(explanation, summary.querySelector(".shopping-overview"));
   } else if (result.ai_status === "unavailable" || result.ai_status === "not_configured") {
     append(summary, "p", result.ai_status === "not_configured" ?
       "AI analysis is not configured. The report uses the evidence we could gather." :
       "AI analysis was unavailable. The report uses the evidence we could gather.", "field-help");
   }
-  if (result.shopping) shoppingOverview(summary, result.shopping, result.evidence);
   if (context?.product_clues) {
     const clues = append(summary, "section", "", "private-context");
     append(clues, "h3", "Your saved product clues");
@@ -331,7 +367,7 @@ function showReport(result, context) {
     if (context.notes) append(privateContext, "p", context.notes, "private-notes");
   }
   let evidenceParent = report;
-  if (result.shopping) {
+  {
     evidenceParent = append(report, "details", "", "shopping-details");
     append(evidenceParent, "summary", "See all sources and checks");
   }
@@ -405,7 +441,7 @@ const questionFields = {
   source: ["Where did you discover it?", "", "", 0],
   notes: ["Anything you'd like to remember?", "Private notes", "e.g. Check their return policy", 600]
 };
-const productHelp = "Use details anyone can see. We may search for them if the page can't be read. Your report stays private, without guest sharing or community statistics.";
+const productHelp = "Public product details only. We may search for them if the page can't be read. Answered checks are private: no guest links or community stats.";
 const storageKey = "shopsleuth.activeCheck";
 let activeJob = null;
 let currentQuestion = null;
@@ -472,9 +508,9 @@ function showQuestion(state, moveFocus = false) {
   const [title, label, placeholder, length] = questionFields[currentQuestion];
   questionTitle.textContent = title;
   questionHelp.textContent = currentQuestion === "source"
-    ? "Your answer stays private and is never sent to search services. This check won't be shared or counted in community statistics."
+    ? "This answer never goes to search services. Answered checks are private: no guest links or community stats."
     : currentQuestion === "notes"
-      ? "Notes stay private and are never sent to search services. Don't enter sensitive information. This check won't be shared or counted in community statistics."
+      ? "Add a private reminder, not sensitive details. Notes never go to search services. Answered checks are private: no guest links or community stats."
       : productHelp;
   questionInput.replaceChildren();
   if (currentQuestion === "source") {
@@ -568,6 +604,7 @@ document.querySelector("#question-copy")?.addEventListener("click", async () => 
 document.querySelector("#question-dismiss")?.addEventListener("click", () => {
   questionDraft.value = "";
   questionPanel.hidden = true;
+  if (report && !report.hidden) report.querySelector("#headline")?.focus({preventScroll:true});
 });
 
 const scanControls = form ? [...form.querySelectorAll('input[name="active_scans"]')] : [];
@@ -575,10 +612,50 @@ function rememberJob(id) {
   // Store only the opaque, owner-scoped job reference, never URL or answers.
   try { if (id) sessionStorage.setItem(storageKey, id); else sessionStorage.removeItem(storageKey); } catch (_) {}
 }
+const desk = document.querySelector(".inspection-desk");
+const anotherCheck = document.querySelector("#another-check");
+const accountMenu = document.querySelector("#account-menu");
+accountMenu?.addEventListener("keydown", event => {
+  if (event.key === "Escape" && accountMenu.open) {
+    event.preventDefault();
+    accountMenu.open = false;
+    accountMenu.querySelector("summary").focus();
+  }
+});
+document.addEventListener("click", event => {
+  if (accountMenu?.open && !accountMenu.contains(event.target)) accountMenu.open = false;
+});
+function revealSearch(focus = true) {
+  if (!form) return;
+  desk.dataset.stage = "entry";
+  form.hidden = false;
+  anotherCheck.hidden = true;
+  if (focus) {
+    const input = form.querySelector("#url");
+    input.focus({preventScroll:true});
+    input.select();
+    input.scrollIntoView({block:"nearest",behavior:"instant"});
+  }
+}
+anotherCheck?.addEventListener("click", () => revealSearch());
+function showFinished() {
+  if (!form) return;
+  desk.dataset.stage = "report";
+  form.hidden = true;
+  anotherCheck.hidden = false;
+  // Do not steal focus from an unsaved optional answer or in-flight save.
+  if (!(questionPanel && !questionPanel.hidden)) {
+    const headline = report.querySelector("#headline");
+    headline?.focus({preventScroll:true});
+    headline?.scrollIntoView({block:"nearest",behavior:"instant"});
+  }
+}
+
 function setFormBusy(busy) {
   if (!form) return;
   form.querySelector('button[type="submit"]').disabled = busy;
-  form.hidden = busy;
+  form.hidden = busy || desk.dataset.stage === "report";
+  if (busy) { desk.dataset.stage = "checking"; anotherCheck.hidden = true; }
   form.querySelector("#url").readOnly = busy;
   form.elements.region.disabled = busy;
   for (const control of scanControls) {
@@ -586,7 +663,10 @@ function setFormBusy(busy) {
     if (!busy) control.checked = false;
   }
   if (busy) form.setAttribute("aria-busy", "true");
-  else form.removeAttribute("aria-busy");
+  else {
+    form.removeAttribute("aria-busy");
+    if (desk.dataset.stage === "checking") revealSearch(false);
+  }
 }
 function resetQuestions() {
   requestGeneration++;
@@ -618,6 +698,7 @@ async function pollJob(id, hostname = "") {
           "Your report is ready. This unsaved answer was not used.", true, uncertain);
       }
       rememberJob(null);
+      showFinished();
       return;
     }
     if (result.status === "failed") {

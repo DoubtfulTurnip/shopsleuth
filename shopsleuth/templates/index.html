@@ -18,18 +18,25 @@
   <header class="topbar">
     <div class="shell topbar-inner">
       {% include 'site_brand.html' %}
-      <div class="topbar-tools">
-        {% if signed_in %}{% include 'feedback_link.html' %}{% endif %}
+      <div class="topbar-tools shopper-tools">
+        {% if signed_in %}
+        <a class="button nav-action history-shortcut" href="{{ url_for('history_page') }}">History</a>
+        <details class="account-menu" id="account-menu">
+          <summary class="secondary account-trigger" aria-label="Account and feedback">
+            {% if avatar_available %}<img class="account-avatar" src="{{ url_for('account_avatar') }}" alt="" width="24" height="24">{% else %}
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg>{% endif %}
+            <span class="account-label">Account</span>
+          </summary>
+          <nav class="account-options" aria-label="Account and administration">
+            <a class="button nav-action" href="{{ url_for('profile_page') }}">Profile</a>
+            {% include 'feedback_link.html' %}
+            {% if is_admin %}<a class="button nav-action" href="{{ url_for('admin_page') }}">Admin settings</a>{% endif %}
+            <button id="logout" class="secondary nav-action" type="button">Sign out</button>
+          </nav>
+        </details>
+        {% endif %}
         {% include 'theme_toggle.html' %}
       </div>
-      {% if signed_in %}
-      <nav class="workspace-nav" aria-label="Account and administration">
-        {% if is_admin %}<a class="button nav-action" href="{{ url_for('admin_page') }}">Admin settings</a>{% endif %}
-        <a class="button nav-action" href="{{ url_for('profile_page') }}">{% if avatar_available %}<img class="account-avatar" src="{{ url_for('account_avatar') }}" alt="" width="24" height="24">{% endif %}Profile</a>
-        <a class="button nav-action" href="{{ url_for('history_page') }}">History</a>
-        <button id="logout" class="secondary nav-action" type="button">Sign out</button>
-      </nav>
-      {% endif %}
     </div>
   </header>
   <main class="shell inspection-desk{% if not signed_in %} signed-out-desk{% endif %}" id="main">
@@ -76,6 +83,7 @@
           {% endif %}
           <p class="field-help optional-during-check">You can add optional product clues or private notes while we check the link.</p>
         </form>
+        <button id="another-check" class="secondary" type="button" hidden>Check another link</button>
         <div id="progress-panel" class="progress-panel" data-state="idle" hidden>
           <span class="state-mark" aria-hidden="true"></span>
           <div id="status" role="status" aria-live="polite" aria-atomic="true"></div>

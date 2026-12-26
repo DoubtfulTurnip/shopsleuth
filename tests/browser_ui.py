@@ -182,12 +182,17 @@ def exercise(browser, base, width, height, output, database):
     action = page.get_by_role("button", name="Check this link")
     expect(field).to_be_visible()
     expect(action).to_be_visible()
+    account = page.locator("#account-menu")
+    account.locator("summary").click()
     feedback = page.get_by_role("link", name="Feedback", exact=True)
     expect(feedback).to_be_visible()
     assert feedback.bounding_box()["height"] >= 44
     assert feedback.bounding_box()["width"] >= 44
     expect(feedback).to_have_attribute("href", "/feedback")
-    assert feedback.bounding_box()["y"] + feedback.bounding_box()["height"] <= field.bounding_box()["y"]
+    assert page.get_by_role("link",name="History",exact=True).is_visible()
+    page.keyboard.press("Escape")
+    expect(account.locator("summary")).to_be_focused()
+    expect(feedback).to_be_hidden()
     if output:
         page.screenshot(path=str(output / f"home-{width}.png"), full_page=True, animations="disabled")
     field_rect, action_rect = field.bounding_box(), action.bounding_box()
@@ -222,17 +227,25 @@ def exercise(browser, base, width, height, output, database):
     expect(page.get_by_role("status")).to_contain_text("Report ready")
     expect(page.get_by_role("link", name="View report")).to_have_attribute("href", "#headline")
     expect(page.get_by_role("heading",name="Check before you buy")).to_be_visible()
+    if output:
+        page.screenshot(path=str(output / f"report-ready-{width}.png"), full_page=True, animations="disabled")
     expect(page.get_by_role("heading",name="Shop reputation")).to_be_visible()
     expect(page.get_by_text("80/100",exact=True)).to_be_visible()
     expect(page.get_by_text("Not rated",exact=True)).to_be_visible()
     expect(page.get_by_role("heading",name="Price comparison")).to_be_visible()
+    expect(page.get_by_role("heading", name="Lowest matching local price we found")).to_be_visible()
+    expect(page.get_by_role("link", name="View listing at alternative.example")).to_be_visible()
+    assert page.locator(".shopping-next").bounding_box()["y"] < page.locator(".best-alternative").bounding_box()["y"] < page.locator(".shopping-cards").bounding_box()["y"]
+    expect(page.get_by_text("Compare all alternative listings", exact=True)).to_be_visible()
+    expect(page.locator(".report-disclosure").filter(has_text="Compare all alternative listings")).not_to_have_attribute("open","")
+    page.get_by_text("Compare all alternative listings",exact=True).click()
     expect(page.get_by_text("Matching product · NZD 49.99")).to_be_visible()
     expect(page.get_by_text("Listed item price lower by NZD 20.00 (not including shipping)")).to_be_visible()
     expect(page.get_by_text("Matching product · USD 29.99")).to_be_visible()
     expect(page.get_by_role("heading",name="In New Zealand")).to_be_visible()
     expect(page.get_by_role("heading",name="Other countries")).to_be_visible()
     expect(page.get_by_role("heading",name="Seller country not confirmed")).to_be_visible()
-    expect(page.get_by_role("link",name="alternative.example")).to_have_attribute("href","https://alternative.example/desk-lamp")
+    expect(page.get_by_role("link",name="alternative.example",exact=True)).to_have_attribute("href","https://alternative.example/desk-lamp")
     expect(page.get_by_text("Possible similar or shared-model product",exact=True)).to_be_visible()
     expect(page.get_by_role("button",name="Check again with fresh sources")).to_be_visible()
     if output and width == 1440:
@@ -244,6 +257,11 @@ def exercise(browser, base, width, height, output, database):
     assert page.locator("#report").bounding_box()["y"] < page.locator(".community-stats").bounding_box()["y"]
     page.get_by_role("link", name="View report").click()
     expect(page.locator("#headline")).to_be_focused()
+    expect(action).to_be_hidden()
+    expect(page.get_by_role("button",name="Check another link")).to_be_visible()
+    page.get_by_role("button",name="Check another link").click()
+    expect(field).to_have_value(URL)
+    expect(region).to_have_value("NZ")
     expect(action).to_be_enabled()
     assert posted == [{"url": URL, "region":"NZ", "intake":True}]
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
@@ -296,6 +314,7 @@ def exercise(browser, base, width, height, output, database):
     expect(page.get_by_role("heading", name="Product details you supplied")).to_be_visible()
     expect(page.get_by_text("These details are a research lead", exact=False)).to_be_visible()
     expect(page.get_by_role("heading", name="Price comparison")).to_have_count(0)
+    page.get_by_text("Compare all alternative listings",exact=True).click()
     expect(page.get_by_role("heading", name="Possible product references by country")).to_be_visible()
     expect(page.get_by_text("Listed item price lower by NZD 20.00 (not including shipping)")).to_have_count(0)
     region.select_option("AUTO")
@@ -308,7 +327,9 @@ def exercise(browser, base, width, height, output, database):
     auto_report = {**REPORT, "shopping": {**REPORT["shopping"], "region_source":"currency_domain"}}
     page.route("**/api/jobs/local-auto", lambda route: route.fulfill(json={"status": "done", "report": auto_report}))
     action.click()
+    page.get_by_text("Compare all alternative listings",exact=True).click()
     expect(page.get_by_text("Shopping country estimated from the listed currency and website: New Zealand.")).to_be_visible()
+    page.get_by_role("button",name="Check another link").click()
     region.select_option("WORLD")
     page.unroute("**/api/jobs", post_auto)
     def post_worldwide(route):
@@ -399,6 +420,7 @@ def exercise(browser, base, width, height, output, database):
     page.unroute("**/api/jobs",intake_job)
     page.unroute("**/api/jobs/"+question_job,intake_poll)
     page.unroute("**/api/jobs/"+question_job+"/intake",intake_submit)
+    page.locator("#account-menu summary").click()
     page.get_by_role("link", name="Profile").click()
     expect(page.get_by_role("heading", name="Your profile")).to_be_visible()
     preference = page.get_by_role("checkbox", name="Include my activity in community statistics")
@@ -819,8 +841,10 @@ def member_preview(browser, base, output):
     context.add_cookies([{"name": "__Host-shopsleuth", "value": MEMBER_SID, "url": base, "secure": True}])
     page = context.new_page()
     page.goto(base)
+    page.locator("#account-menu summary").click()
     expect(page.get_by_role("link", name="Feedback", exact=True)).to_be_visible()
     expect(page.get_by_role("link", name="Admin settings", exact=True)).to_have_count(0)
+    page.locator("#account-menu summary").click()
     assert page.request.get(base + "/api/admin/settings").status == 403
     # All sample names, prices, ratings and links are fictional. The public
     # documentation screenshot is generated from this fixture only.
@@ -854,8 +878,9 @@ def member_preview(browser, base, output):
     for width in (320, 768, 1024):
         page.set_viewport_size({"width": width, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth"), width
-        expect(page.get_by_role("link", name="Feedback", exact=True)).to_be_visible()
-        assert page.get_by_role("button", name="Check this link").bounding_box()["height"] >= 44
+        expect(page.get_by_role("link", name="History", exact=True)).to_be_visible()
+        assert page.get_by_role("button", name="Check another link").bounding_box()["height"] >= 44
+    page.locator("#account-menu summary").click()
     page.get_by_role("link", name="Feedback", exact=True).click()
     expect(page.get_by_role("heading", name="Send feedback")).to_be_visible()
     expect(page.get_by_role("link", name="Admin reports")).to_have_count(0)
