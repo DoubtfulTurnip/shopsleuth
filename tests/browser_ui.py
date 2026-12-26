@@ -66,7 +66,8 @@ def exercise(browser, base, width, height, output, database):
     expect(page.get_by_role("link", name="Feedback", exact=True)).to_have_count(0)
     if width >= 912:
         expect(page.locator(".landing-editorial")).to_be_visible()
-        assert page.locator(".landing-editorial").evaluate("img => img.complete && img.naturalWidth > 0")
+        assert page.locator(".investigation-art").evaluate("svg => svg.getBoundingClientRect().width > 0")
+        expect(page.locator(".illustration-caption")).to_contain_text("RETAILER")
     else:
         expect(page.locator(".landing-editorial")).to_be_hidden()
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
@@ -121,6 +122,11 @@ def exercise(browser, base, width, height, output, database):
             if output:
                 page.screenshot(path=str(output / f"palette-{accent}-{mode}-{width}.png"), full_page=True, animations="disabled")
             contrast()
+            # Popover must remain clickable above the glass illustration and filters.
+            assert page.locator("#appearance-picker select").first.evaluate("""el => {
+              const r = el.getBoundingClientRect();
+              return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }""")
             assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     assert all(len(values) == 5 for values in accent_values.values())
     assert all(len(values) == 5 for values in canvas_values.values())
@@ -214,6 +220,55 @@ def exercise(browser, base, width, height, output, database):
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     if output:
         page.screenshot(path=str(output / f"report-{width}.png"), full_page=True)
+    # A homepage investigation must not show empty product or price cards.
+    # These fields are additive and reports from earlier versions stay readable.
+    merchant_report = {
+        **REPORT,
+        "summary": "Business information was found, but independent confirmation is limited.",
+        "shopping": {**REPORT["shopping"], "mode": "merchant", "price_applicable": False,
+                     "product": {**REPORT["shopping"]["product"], "applicable": False, "listing": None},
+                     "merchant": {
+                         "identity": {"status": "reported", "names": ["Example Retail Ltd"], "evidence_ids": ["E1"]},
+                         "marketplace": {"status": "reported", "evidence_ids": ["E1"]},
+                         "policies": {"status": "reported", "evidence_ids": ["E1"]},
+                         "coverage": {"read_sources": 1, "independent_sources": 0, "registry_verified": False}
+                     }},
+        "ai_explanation": {"summary": "Check the individual marketplace seller.", "evidence_ids": ["E1", "E99"]},
+        "ai_status": "available",
+        "decision": {"label": "Some useful evidence", "confidence": "Moderate", "evidence_ids": ["E1"], "detail": "Verify the seller before paying."}
+    }
+    page.evaluate("(report) => showReport(report, null)", merchant_report)
+    expect(page.get_by_text("Shop investigation", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Some useful evidence")).to_be_visible()
+    expect(page.get_by_role("heading", name="Shop reputation")).to_be_visible()
+    expect(page.get_by_role("heading", name="Product reputation")).to_have_count(0)
+    expect(page.get_by_role("heading", name="Price comparison")).to_have_count(0)
+    expect(page.get_by_role("heading", name="Alternative listings by country")).to_have_count(0)
+    expect(page.get_by_text("Published business name: Example Retail Ltd.")).to_be_visible()
+    expect(page.get_by_text("Third-party selling is reported.", exact=False)).to_be_visible()
+    expect(page.get_by_role("heading", name="AI-assisted assessment")).to_be_visible()
+    expect(page.get_by_role("link", name="View source E99")).to_have_count(0)
+    page.get_by_role("link", name="View source E1").first.click()
+    expect(page.locator("#evidence-E1")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    if output:
+        page.screenshot(path=str(output / f"merchant-{width}.png"), full_page=True)
+    product_report = {**REPORT, "shopping": {**REPORT["shopping"], "mode": "product",
+        "price_applicable": True, "price_history": [
+            {"price": "77.95", "currency": "NZD", "observed_at": 1797811200, "retailer": "shop.example.com", "kind": "listed price"}]},
+        "evidence": [{**REPORT["evidence"][0], "signals": ["possible_product_recall"]}]}
+    page.evaluate("(report) => showReport(report, null)", product_report)
+    expect(page.get_by_role("heading", name="Your observed prices")).to_be_visible()
+    expect(page.get_by_text("NZD 77.95", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Possible product recall")).to_be_visible()
+    fallback_report = {**product_report, "shopping": {**product_report["shopping"], "price_applicable": False,
+        "product": {**product_report["shopping"]["product"], "listing": None, "hint": {"name": "Desk lamp", "brand": "Example", "mpn": "L1"}}}}
+    page.evaluate("(report) => showReport(report, null)", fallback_report)
+    expect(page.get_by_role("heading", name="Product details you supplied")).to_be_visible()
+    expect(page.get_by_text("These details are a research lead", exact=False)).to_be_visible()
+    expect(page.get_by_role("heading", name="Price comparison")).to_have_count(0)
+    expect(page.get_by_role("heading", name="Possible product references by country")).to_be_visible()
+    expect(page.get_by_text("Listed item price lower by NZD 20.00 (not including shipping)")).to_have_count(0)
     region.select_option("AUTO")
     page.unroute("**/api/jobs", post_job)
     page.unroute("**/api/jobs/local-preview")
@@ -253,6 +308,11 @@ def exercise(browser, base, width, height, output, database):
     instagram.locator("..").click()
     notes = page.get_by_label("Your notes (optional)")
     notes.fill("Synthetic notes")
+    product_name = page.get_by_label("Product name", exact=True)
+    product_model = page.get_by_label("Model or SKU")
+    product_name.fill("Example desk lamp")
+    product_model.fill("LAMP-X")
+    expect(page.locator("#clue-scan-note")).to_be_visible()
     optional.click()
     optional.click()
     expect(instagram).to_be_checked()
@@ -271,9 +331,12 @@ def exercise(browser, base, width, height, output, database):
     page.route("**/api/jobs", optional_submission)
     action.click()
     expect(page.get_by_role("status")).to_contain_text("Your session expired")
-    assert selected == [{"url": URL, "region": "WORLD", "source": "instagram", "notes": "Synthetic notes"}]
+    assert selected == [{"url": URL, "region": "WORLD", "source": "instagram", "notes": "Synthetic notes",
+                         "product_name": "Example desk lamp", "product_model": "LAMP-X"}]
     unspecified_source.locator("..").click()
     notes.fill("")
+    product_name.fill("")
+    product_model.fill("")
     action.click()
     expect(page.get_by_role("status")).to_contain_text("Your session expired")
     assert selected[-1] == {"url": URL, "region": "WORLD"}
@@ -690,23 +753,27 @@ def member_preview(browser, base, output):
     expect(page.get_by_role("link", name="Feedback", exact=True)).to_be_visible()
     expect(page.get_by_role("link", name="Admin settings", exact=True)).to_have_count(0)
     assert page.request.get(base + "/api/admin/settings").status == 403
+    # All sample names, prices, ratings and links are fictional. The public
+    # documentation screenshot is generated from this fixture only.
     report = {
-        "recommendation": "Insufficient information", "confidence": "Low",
-        "summary": "The retailer supplied product details, but independent verification is incomplete.",
-        "ai_explanation": None,
+        **REPORT,
+        "summary": "Example report: published reviews and a matching lower-priced listing were found; check the seller and delivery.",
+        "decision": {"label":"Some useful evidence", "confidence":"Moderate","evidence_ids":["E1","E2"],
+                     "detail":"Check seller terms and compare the full delivered cost."},
+        "ai_explanation":{"summary":"The lower listed price is promising; verify the same variant and total delivery cost.",
+                          "evidence_ids":["E1","E2"]},
+        "shopping": {**REPORT["shopping"], "mode":"product", "price_applicable": True,
+                     "merchant":{"identity":{"status":"reported","names":["Example Retail Ltd"],"evidence_ids":["E1"]},
+                                 "marketplace":{"status":"unknown","evidence_ids":[]},
+                                 "policies":{"status":"unknown","evidence_ids":[]},
+                                 "coverage":{"read_sources":3,"independent_sources":2,"registry_verified":False}}},
         "evidence": [
-            {"source": "Retailer website", "url": URL, "facts": [
-                "Retailer-supplied product information: Desk lamp · NZD 49.00 · in stock",
-                "Listed prices and availability were not verified at checkout."
-            ], "id": "E1", "checked": "2026-12-21T00:00:00Z"},
-            {"source": "Search reference", "url": "https://example.com/reviews/desk-lamp",
-             "facts": ["Search result only. The underlying claim has not been verified."],
-             "id": "E2", "checked": "2026-12-21T00:00:00Z"},
+            {"source":"Retailer website","url":URL,"facts":["Example desk lamp is listed at NZD 69.99.","Business name: Example Retail Ltd. Price not verified at checkout."],
+             "id":"E1","checked":"2026-12-21T00:00:00Z"},
+            {"source":"Verified product listing","url":"https://alternative.example/desk-lamp",
+             "facts":["Matching product model and variant. Listed price NZD 49.99; shipping not verified."],"id":"E2","checked":"2026-12-21T00:00:00Z"},
         ],
-        "limitations": [
-            "Independent business registration and verified alternative listings are not yet connected.",
-            "Threat intelligence was not checked for this URL."
-        ]
+        "limitations":["Registry verification not completed.","Checkout totals are not confirmed."]
     }
     page.locator("#url").fill(URL)
     page.route("**/api/jobs", lambda route: route.fulfill(status=202, json={"id": "synthetic-preview"}))
@@ -714,7 +781,7 @@ def member_preview(browser, base, output):
     page.get_by_role("button", name="Check this link").click()
     expect(page.get_by_text("Report ready")).to_be_visible()
     if output:
-        page.screenshot(path=str(output / "readme-preview.png"), full_page=True, animations="disabled")
+        page.locator("#report").screenshot(path=str(output / "readme-preview.png"), animations="disabled")
     for width in (320, 768, 1024):
         page.set_viewport_size({"width": width, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth"), width

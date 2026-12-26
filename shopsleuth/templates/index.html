@@ -32,16 +32,16 @@
       {% endif %}
     </div>
   </header>
-  <main class="shell inspection-desk" id="main">
+  <main class="shell inspection-desk{% if not signed_in %} signed-out-desk{% endif %}" id="main">
     <header class="desk-heading">
-      <p class="section-label">Link checker</p>
+      <p class="section-label desk-kicker"><span aria-hidden="true"></span> Retailer &amp; product research</p>
       <h1 id="page-title">Check the shop<br class="desktop-break"> before you buy.</h1>
-      <p>Paste a shop or product link. See what we found, where it came from, and what we could not check.</p>
+      <p>Get to know the retailer, check a product, and compare verified alternatives before spending your money.</p>
     </header>
     {% if signed_in %}
     <section class="checker" aria-labelledby="checker-title">
       <div class="checker-heading">
-        <h2 id="checker-title">Check a shop</h2>
+        <h2 id="checker-title">Check a shop or product</h2>
         <span class="quiet-label">Public links only</span>
       </div>
         <form id="investigate">
@@ -61,7 +61,7 @@
               <option value="{{ code }}"{% if code == default_region %} selected{% endif %}>{{ label }}</option>
               {% endfor %}
             </select>
-            <p class="field-help" id="region-help">We estimate the shopping country from the product listing. Choose a different country to override it, or select worldwide. We never use your location.</p>
+            <p class="field-help" id="region-help">We estimate the shop's target market from public listing or website clues. Choose a different country or worldwide to override it. We never use your location.</p>
           </div>
           {% if active_scan_options %}
           <details class="check-context">
@@ -75,8 +75,19 @@
             </details>
           {% endif %}
           <details class="check-context">
-            <summary><span class="context-summary-title">Optional details</span><span class="context-summary-hint">Source and notes</span></summary>
+            <summary><span class="context-summary-title">Optional details</span><span class="context-summary-hint">Product clues, source and notes</span></summary>
             <div class="context-fields">
+              <fieldset id="product-clues" aria-describedby="product-clue-help">
+                <legend>Public product details (optional)</legend>
+                <p id="product-clue-help" class="field-help">Help us research the product if the page cannot be read. Use only publicly listed details, not personal information. Checks with these clues remain private and cannot use active external security scans.</p>
+                <div class="product-clue-fields">
+                  <label for="product-name">Product name<input type="text" id="product-name" name="product_name" maxlength="120" placeholder="e.g. Cordless desk lamp"></label>
+                  <label for="product-brand">Brand<input type="text" id="product-brand" name="product_brand" maxlength="60"></label>
+                  <label for="product-model">Model or SKU<input type="text" id="product-model" name="product_model" minlength="2" maxlength="48"></label>
+                  <label for="product-barcode">Barcode (GTIN)<input type="text" id="product-barcode" name="product_barcode" inputmode="numeric" maxlength="14" pattern="[0-9]{8}|[0-9]{12}|[0-9]{13}|[0-9]{14}" title="Enter 8, 12, 13 or 14 digits"></label>
+                </div>
+                <p id="clue-scan-note" class="field-help" aria-live="polite" hidden>Active external scans are unavailable when product details are entered.</p>
+              </fieldset>
               <fieldset id="source" aria-describedby="source-help">
                 <legend>Where did you see it?</legend>
                 <p class="field-help" id="source-help">Choose one if you remember.</p>
@@ -112,16 +123,52 @@
     <section id="report" class="report investigation-report" aria-labelledby="headline" hidden></section>
     <aside class="desk-guide" aria-labelledby="guide-title">
       {% if not signed_in %}
-      <img class="landing-editorial" src="{{ url_for('static', filename='images/landing-editorial-small.webp') }}"
-           srcset="{{ url_for('static', filename='images/landing-editorial-small.webp') }} 720w, {{ url_for('static', filename='images/landing-editorial.webp') }} 1440w"
-           sizes="(min-width: 912px) 420px, 1px" alt="" width="720" height="480" decoding="async">
+      <div class="landing-editorial" aria-hidden="true">
+        <div class="illustration-layer"></div>
+        <svg class="investigation-art" viewBox="0 0 460 306" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="glass-fill" x1="60" y1="25" x2="405" y2="260" gradientUnits="userSpaceOnUse"><stop stop-color="currentColor" stop-opacity=".16"/><stop offset="1" stop-color="currentColor" stop-opacity=".02"/></linearGradient>
+            <linearGradient id="lens-highlight" x1="230" y1="65" x2="366" y2="226" gradientUnits="userSpaceOnUse"><stop stop-color="currentColor" stop-opacity=".1"/><stop offset="1" stop-color="currentColor" stop-opacity=".01"/></linearGradient>
+          </defs>
+          <g stroke="currentColor" stroke-opacity=".2" stroke-width="1.2">
+            <path d="M45 57h371M45 249h371M77 24v258M383 24v258" stroke-dasharray="3 7"/>
+            <path d="M39 57h12m-6-6v12m365 186h12m-6-6v12"/>
+            <circle cx="230" cy="153" r="128" stroke-dasharray="1 9"/>
+          </g>
+          <g stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <g transform="translate(52 57)">
+              <rect width="198" height="192" rx="12" fill="url(#glass-fill)" stroke-opacity=".65"/>
+              <path d="M0 30h198" stroke-opacity=".55"/><circle cx="13" cy="15" r="2.5" fill="currentColor"/><circle cx="23" cy="15" r="2.5" opacity=".5"/><circle cx="33" cy="15" r="2.5" opacity=".5"/>
+              <path d="M83 14h75" stroke-opacity=".35"/>
+              <path d="M24 73h150l-11-25H35z" fill="currentColor" fill-opacity=".11"/>
+              <path d="M36 73v43h126V73M86 116V89h29v27M31 116h136M53 48l-6 25m32-25-3 25m26-25v25m26-25 3 25m24-25 6 25"/>
+              <path d="M25 141h148M25 159h82M25 175h58" stroke-opacity=".34"/>
+              <path d="m151 156 5 6 12-13" stroke-width="2.4"/>
+            </g>
+            <g transform="translate(232 81)">
+              <rect width="176" height="176" rx="12" fill="url(#glass-fill)" stroke-opacity=".7"/>
+              <path d="M0 30h176" stroke-opacity=".5"/><path d="M16 15h63" stroke-opacity=".45"/>
+              <path d="m51 76 37-22 37 22-37 22zM51 76v42l37 22 37-22V76M88 98v42M69 65l37 22" stroke-opacity=".82"/>
+              <path d="M24 156h45m15 0h68" stroke-opacity=".42"/>
+            </g>
+            <g class="art-lens">
+              <circle cx="233" cy="149" r="70" fill="url(#lens-highlight)" stroke-width="4" stroke-opacity=".85"/>
+              <circle cx="233" cy="149" r="60" stroke-opacity=".38"/>
+              <path d="m283 199 43 43" stroke-width="12" stroke-opacity=".74"/><path d="m283 199 43 43" stroke-width="5" stroke-opacity=".2"/>
+              <path d="M218 111a42 42 0 0 0-25 22" stroke-width="3" stroke-opacity=".8"/>
+            </g>
+            <path d="M51 268h118m120-224h120" stroke-opacity=".33"/>
+          </g>
+        </svg>
+        <div class="illustration-caption"><span>RETAILER</span><i></i><span>PRODUCT</span><i></i><span>RESEARCH</span></div>
+      </div>
       {% endif %}
       <p class="section-label">What happens next</p>
       <h2 id="guide-title">Know what you can check.</h2>
       <ol class="guide-steps">
         <li><span class="step-number" aria-hidden="true">01</span><div><strong>Paste a public link</strong><p>Use a retailer or product page, not a checkout or account link.</p></div></li>
-        <li><span class="step-number" aria-hidden="true">02</span><div><strong>Gather information</strong><p>ShopSleuth looks for details from the shop and other available sources.</p></div></li>
-        <li><span class="step-number" aria-hidden="true">03</span><div><strong>Review the findings</strong><p>Read the findings and what we could not check. No check can guarantee a shop is safe.</p></div></li>
+        <li><span class="step-number" aria-hidden="true">02</span><div><strong>Gather information</strong><p>ShopSleuth checks available sources for retailer identity, reputation and product details.</p></div></li>
+        <li><span class="step-number" aria-hidden="true">03</span><div><strong>Review the findings</strong><p>Compare the findings, follow the evidence and see what remains uncertain. No check can guarantee a shop is safe.</p></div></li>
       </ol>
     </aside>
     {% if signed_in %}
@@ -136,7 +183,7 @@
       </dl>
       {% else %}
       <div class="stats-empty-state">
-        <img src="{{ url_for('static', filename='images/evidence-empty.webp') }}" alt="" width="96" height="96" loading="lazy" decoding="async">
+        <svg class="stats-mark" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="5.5" y="5.5" width="37" height="37" rx="11" stroke="currentColor" stroke-opacity=".5"/><path d="M14 33h20M17 28v-7m7 7V14m7 14V18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M11 13h1m24 22h1" stroke="currentColor" opacity=".6" stroke-linecap="round"/></svg>
         <p class="stats-empty">There are not enough qualifying checks to show totals without risking anyone’s privacy.</p>
       </div>
       {% endif %}
