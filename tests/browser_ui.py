@@ -80,7 +80,12 @@ def exercise(browser, base, width, height, output, database):
             const pairs = [['--ink','--canvas'],['--muted','--canvas'],['--ink','--surface'],
               ['--muted','--surface'],['--muted','--panel'],['--muted','--field'],['--link','--panel'],
               ['--action-ink','--action'],['--action-ink','--action-hover'],['--failure-dot','--failure'],
-              ['--field-border','--field',3],['--focus','--canvas',3],['--focus','--surface',3]];
+              ['--field-border','--field',3],['--focus','--canvas',3],['--focus','--surface',3],
+              ['--action','--surface']];
+            for (const role of ['--companion','--detail']) {
+              for (const surface of ['--canvas','--surface','--panel','--field','--state','--failure'])
+                pairs.push([role,surface]);
+            }
             return pairs.map(([a,b,min]) => [a,b,(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05),min || 4.5]);
         }""")
         assert all(ratio >= minimum for _, _, ratio, minimum in ratios), ratios
@@ -112,6 +117,7 @@ def exercise(browser, base, width, height, output, database):
     page.emulate_media(reduced_motion="no-preference")
     accent_values = {"dark": set(), "light": set()}
     canvas_values = {"dark": set(), "light": set()}
+    status_values = {"dark": set(), "light": set()}
     for mode in ("dark", "light"):
         set_mode(mode)
         assert scheme() == mode
@@ -119,6 +125,26 @@ def exercise(browser, base, width, height, output, database):
             set_accent(accent)
             accent_values[mode].add(accent_value())
             canvas_values[mode].add(page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim()"))
+            status_values[mode].add(tuple(page.evaluate("""() => {
+              const root = getComputedStyle(document.documentElement);
+              return ['--positive-dot','--waiting-dot','--failure-dot'].map(name => root.getPropertyValue(name).trim());
+            }""")))
+            # The preview must actually display the three distinct semantic
+            # roles, not just three shades of one primary accent.
+            assert page.evaluate("""() => {
+              const root = getComputedStyle(document.documentElement);
+              const roles = ['--action','--companion','--detail'].map(name => root.getPropertyValue(name).trim());
+              const link = root.getPropertyValue('--link').trim();
+              const rgb = hex => 'rgb(' + hex.slice(1).match(/../g).map(n => parseInt(n,16)).join(', ') + ')';
+              return new Set(roles).size === 3 && link === roles[1] &&
+                getComputedStyle(document.querySelector('.brand-mark-surface')).fill === rgb(roles[0]) &&
+                [...document.querySelectorAll('.palette-preview span')].every((swatch,i) =>
+                  getComputedStyle(swatch).backgroundColor === rgb(roles[i]));
+            }""")
+            if width >= 912:
+                colours = page.locator(".investigation-art").evaluate("""svg => ['.art-retailer','.art-product','.art-lens']
+                    .map(selector => getComputedStyle(svg.querySelector(selector)).stroke)""")
+                assert len(set(colours)) == 3, colours
             if output:
                 page.screenshot(path=str(output / f"palette-{accent}-{mode}-{width}.png"), full_page=True, animations="disabled")
             contrast()
@@ -130,6 +156,7 @@ def exercise(browser, base, width, height, output, database):
             assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     assert all(len(values) == 5 for values in accent_values.values())
     assert all(len(values) == 5 for values in canvas_values.values())
+    assert all(len(values) == 1 for values in status_values.values()), "Status colours must not vary with decorative palettes"
     page.reload()
     expect(open_appearance().get_by_label("Colour palette")).to_have_value("plum")
     expect(open_appearance().get_by_label("Colour mode")).to_have_value("light")
