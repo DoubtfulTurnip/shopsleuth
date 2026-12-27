@@ -58,6 +58,20 @@ class InvestigationV018Tests(TestCase):
             self.assertEqual(read.call_args.args[3],["identity","policies"])
             self.assertEqual(result["research_plan_status"],"unavailable")
 
+    def test_planner_rate_limit_does_not_retry_or_stop_deterministic_research(self):
+        with patch.object(investigate,"site",side_effect=investigate.FetchFailure("HTTP 429")), \
+             patch.object(research,"collect",return_value=([],[],[],[],[])), \
+             patch.object(sources,"ai_configured",return_value=True), \
+             patch.object(sources,"research_actions",side_effect=sources.ProviderHTTPError(429)), \
+             patch.object(research,"discover_unconfirmed",return_value=([],None,[],[])) as discover, \
+             patch.object(merchant,"collect",return_value=[]) as read, patch.object(investigate,"synthesis") as synthesis:
+            result=investigate.investigate(URL,(),settings=SETTINGS)
+        discover.assert_called_once()
+        read.assert_called_once()
+        synthesis.assert_not_called()
+        self.assertEqual(result["ai_status"],"unavailable")
+        self.assertEqual(result["ai_reason"],"rate_limit")
+
     def test_threat_match_skips_all_new_research(self):
         alert={**SCAN,"signals":["verified_threat"]}
         cfg={**SETTINGS,"WEB_RISK_API_KEY":"fixture"}

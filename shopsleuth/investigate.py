@@ -260,6 +260,18 @@ def search(url, blocked, *, settings=None, region="NZ"):
     return results
 
 
+def _ai_failure(exc):
+    """Classify provider exceptions without persisting upstream details."""
+    from requests import exceptions as request_errors
+    status=exc.status if isinstance(exc,sources.ProviderHTTPError) else None
+    if status in (401,403): return "auth"
+    if status==429: return "rate_limit"
+    if status==402: return "account_limit"
+    if isinstance(exc,request_errors.Timeout): return "timeout"
+    if isinstance(exc,request_errors.ConnectionError): return "network"
+    return "provider_unavailable"
+
+
 def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None, classify=None, research_cache=None, region=regions.DEFAULT_REGION, feed_lookup=None, active_scans=(), scan_lookup=None, product_hint=None, seal_intake=None, reserve_security=None, progress=None, ai_usage=None, allow_unconfirmed_discovery=True):
     report_phase=progress or (lambda phase: None)
     report_phase("retailer")
@@ -371,6 +383,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     safe=research.safe_public_url(url)
     hint = product_hint if safe and not matched and not identified and redact_credentials(product_hint,settings)==product_hint else None
     plan_attempted=False
+    plan_diagnostics=[]
     ai_focus=None
     actions_done=[]
     candidate=None
@@ -420,7 +433,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                 if not has_product_reviews: actions.append("reviews")
                 if not listings: actions.append("alternatives")
             # Planning is unnecessary if only one possible action exists.
-            if sources.ai_configured(settings) and len(actions)>1:
+            if sources.ai_configured(settings) and len(actions)>1 and any(a not in ("identity","policies") for a in actions):
                 plan_attempted=True
                 try:
                     clues=["Target page read" if page_read else "Target page unavailable",
@@ -430,11 +443,11 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                            "Product identified" if identified else "Original product not confirmed",
                            "Independent product reviews found" if has_product_reviews else "No verified product reviews",
                            "Alternative listings found" if listings else "No verified alternative listings"]
-                    opts={"settings":settings,"clues":clues,"allowed_actions":actions}
+                    opts={"settings":settings,"clues":clues,"allowed_actions":actions,"diagnostics":plan_diagnostics}
                     if ai_usage is not None: opts["usage"]=ai_usage
                     ai_focus=sources.research_actions(research.hostname(url),identified,**opts)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    plan_diagnostics.append(_ai_failure(exc))
             # Validate even a local planner result before dispatch; never call
             # a URL or query suggested by a model.
             if not isinstance(ai_focus,list) or len(ai_focus)>2 or any(not isinstance(a,str) or a not in actions for a in ai_focus):
@@ -565,24 +578,21 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         if ai_usage is not None: ai_options["usage"]=ai_usage
     if plan_attempted:
         ai_options["budget_fraction"]=0.75
+    terminal_plan_errors={"auth","rate_limit","account_limit","timeout","network","provider_unavailable","routing_unavailable","refused","configuration"}
+    plan_failure=next((reason for reason in plan_diagnostics if reason in terminal_plan_errors),None)
+    # Do not immediately call a provider again after authentication, quota,
+    # transport or refusal prevented planning. Deterministic research still
+    # completes. Malformed output and preflight budget refusals are not
+    # transport failures, so the existing bounded summary path may proceed.
     try:
-        commentary = None if matched else redact_credentials(synthesis(evidence,**ai_options),settings)
+        if plan_failure:
+            commentary=None
+            ai_diagnostics.append(plan_failure)
+        else:
+            commentary = None if matched else redact_credentials(synthesis(evidence,**ai_options),settings)
     except Exception as exc:
         commentary = None
-        status = exc.status if isinstance(exc, sources.ProviderHTTPError) else None
-        from requests import exceptions as request_errors
-        if status in (401,403):
-            ai_diagnostics.append("auth")
-        elif status == 429:
-            ai_diagnostics.append("rate_limit")
-        elif status == 402:
-            ai_diagnostics.append("account_limit")
-        elif isinstance(exc, request_errors.Timeout):
-            ai_diagnostics.append("timeout")
-        elif isinstance(exc, request_errors.ConnectionError):
-            ai_diagnostics.append("network")
-        else:
-            ai_diagnostics.append("provider_unavailable")
+        ai_diagnostics.append(_ai_failure(exc))
         gaps.append("AI-assisted explanation is unavailable.")
     ai_status="available" if commentary else ("skipped" if matched else "unavailable" if sources.ai_configured(settings) else "not_configured")
     ai_reason=ai_diagnostics[0] if ai_status=="unavailable" and ai_diagnostics else None
@@ -702,7 +712,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         "recommendation": "Avoid" if matched else "Caution" if concern or registration_concern or recall_signals.intersection({"verified_product_recall","possible_product_recall"}) else "Insufficient information",
         "confidence": "High" if matched else shopping["website"]["confidence"],
         "summary": summary,
-        "decision":decision,"ai_explanation": commentary, "ai_status":ai_status,"ai_reason":ai_reason,"research_plan_status":"available" if ai_focus else ("unavailable" if plan_attempted else "not_configured"),
+        "decision":decision,"ai_explanation": commentary, "ai_status":ai_status,"ai_reason":ai_reason,"research_plan_status":"available" if ai_focus else "unavailable" if plan_attempted else "skipped" if matched else "not_needed" if sources.ai_configured(settings) else "not_configured",
         "research_actions_executed":sorted(set(a for a in actions_done if a in ("identity","policies","complaints","product_identity","reviews","alternatives"))), "shopping": shopping,
         "evidence": evidence, "limitations": gaps, "checked_at": int(time.time()),
     }
