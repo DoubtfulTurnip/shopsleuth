@@ -41,7 +41,7 @@ ShopSleuth helps you investigate a public retailer or product link before making
 | Evidence reports | Separate shop and product review ratings when independent evidence supports them; clear link-safety findings and explicit limitations. |
 | Product comparison | Exact GTIN or matching brand/model/variant evidence, same-currency new in-stock offers and listed-price differences; separate local, overseas and unknown seller-country options. Possible manufacturer or relabelled-item leads remain separate. |
 | Product clues & price history | Optional public name, brand, model or barcode when a listing cannot be read. Private, owner-only observations of directly verified identical listings over the existing seven-day report retention; no estimates or automatic tracking. |
-| Official checks | Domain and known-threat providers, optional business-registration checks using the global LEI index and official New Zealand, UK, Australian and French business registers; records do not prove website ownership, and bounded official NZ/US recall evidence for eligible product listings. |
+| Official checks | Worldwide domain registration (where RDAP is available), known-threat providers, and optional business-registration checks using the global LEI index and official New Zealand, UK, Australian and French registers. Registration does not prove website ownership or reliability. Official NZ/US recall evidence for eligible product listings. |
 | Research reuse | Private, bounded 60-day cache of directly verified public reference links for clearly ordinary products. Every new investigation rechecks current prices and threat signals; use Check again for fresh searches. |
 | Private context | Optional source selection and notes, automatic sensitivity classification for statistics, with tap-friendly controls and an uncluttered mobile-first interface. |
 | Personal profiles | Per-account provider credentials and opt-out controls for community statistics. |
@@ -235,7 +235,7 @@ docker compose -f compose.yml -f compose.local.yml up -d --no-build
 
 Use mock integrations and synthetic accounts in tests. Validate authentication, job ownership, configuration precedence, provider limits and network trust boundaries when changing behaviour. See [contribution guidelines](AGENTS.md).
 
-Independent NZ business registration, robust product identity matching, verified alternative listings and measured live provider performance remain areas for improvement.
+Broader official business-register coverage, stronger website-to-business attribution, robust product identity matching, verified alternative listings and measured live provider performance remain areas for improvement.
 
 ## Licence
 
