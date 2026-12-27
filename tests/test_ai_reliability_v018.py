@@ -154,3 +154,13 @@ class AIResearchV018Tests(TestCase):
         self.assertIn("120-180 characters",bodies[0]["messages"][0]["content"])
         self.assertIn("no more than 150 characters",bodies[1]["messages"][0]["content"])
         self.assertNotIn(long_answer["summary"],str(bodies[1]))
+
+    def test_independent_candidate_prices_reach_ai_before_generic_history(self):
+        evidence=[{"id":f"E{i}","source":"Public DNS context","facts":["Generic context."]} for i in range(1,10)]
+        evidence.append({"id":"E10","source":"Independent product candidate","facts":["Listed item price: NZD 36.90; original not confirmed."]})
+        with patch.object(sources,"provider_json",side_effect=[META,response({"summary":"A candidate costs NZD 36.90; the original is unconfirmed.","evidence_ids":["E10"]})]) as remote:
+            answer=sources.synthesis(evidence,settings=SETTINGS)
+        self.assertIsNotNone(answer)
+        model_input=remote.call_args.kwargs["body"]["messages"][-1]["content"]
+        self.assertIn("NZD 36.90",model_input)
+        self.assertIn("original not confirmed",model_input)

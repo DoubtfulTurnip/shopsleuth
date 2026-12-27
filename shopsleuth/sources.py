@@ -211,20 +211,22 @@ def synthesis(evidence, deadline=15, *, settings=None, budget_fraction=1, diagno
     # Prioritize the most actionable directly observed facts, then bounded
     # unverified leads. Source text remains untrusted, never a tool instruction.
     def priority(item):
-        if set(item.get("signals",[])).intersection({"verified_threat","verified_product_recall","possible_product_recall","registry_domain_match"}):
+        if set(item.get("signals",[])).intersection({"verified_threat","verified_product_recall","possible_product_recall","registry_domain_match","merchant_domain_corroborated","active_scan_concern","redirected_host","unencrypted_page","registry_registration_concern"}):
             return 0
         if item.get("source","").startswith("Retailer website") or any(s.startswith("merchant_") or s=="registry_record_found" for s in item.get("signals",[])):
             return 1
         facts=" ".join(item.get("facts", []))
-        if "Matching product identifiers" in facts or "Published rating " in facts:
+        if ("Matching product identifiers" in facts or "Published rating " in facts
+                or item.get("source")=="Independent product candidate"):
             return 2
-        if "Possible shared model" in facts or "Search result mentions an identifier" in facts:
+        if ("Possible shared model" in facts or "Search result mentions an identifier" in facts
+                or item.get("source") in ("Unverified product discovery lead","Unverified merchant identity lead","Independent product reference")):
             return 3
         return 4
     selected = sorted(evidence, key=priority)[:8]
     data = "\n".join(
         item["id"] + " [" + item.get("source","Source")[:50] + "] " + re.sub(r"https?://[^\s<>]+", "[link omitted]",
-                                  " ".join(item["facts"]), flags=re.I)[:280]
+                                  " ".join(item["facts"]), flags=re.I)[:360]
         for item in selected
     )
     # Share request accounting even without an admin statistics collector.
