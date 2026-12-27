@@ -274,6 +274,9 @@ function reviewCard(cards, rating, title) {
   append(card, "h3", title);
   const count = Number.isInteger(rating.sources) && rating.sources > 0 ? rating.sources : 0;
   const scored = Number.isFinite(rating.score) && rating.score >= 0 && rating.score <= 100 && count >= 2;
+  const published = rating.listing?.published_rating;
+  const retailerRating = Number.isFinite(published?.rating) && published.rating >= 0 && published.rating <= 5 &&
+    Number.isInteger(published.count) && published.count > 0;
   if (scored) {
     // Familiar five-point review scale, not a risk/legitimacy percentage.
     // The backend supplies a rounded /100 value.
@@ -284,10 +287,18 @@ function reviewCard(cards, rating, title) {
     meter.min = 0; meter.max = 5; meter.value = rating.score / 20;
     meter.setAttribute("aria-label", title + " published review average out of five");
     append(card, "p", count + " published rating sources. Reviews are not a safety rating.", "review-source-count");
+  } else if (retailerRating && count === 0) {
+    append(card, "strong", published.rating.toFixed(1) + "/5", "shopping-score");
+    append(card, "p", "Retailer-reported rating", "shopping-label");
+    append(card, "p", published.count + " ratings on the shop page. Not independently verified.", "review-source-count");
   } else {
     append(card, "strong", count === 1 ? "One rating source" : "Not enough reviews", "review-unrated");
     append(card, "p", rating.label === "Dangerous link" ? "See the link safety check above." :
       rating.detail || "There are not enough independent published ratings for a review average.");
+  }
+  if (retailerRating && (scored || count > 0)) {
+    append(card, "small", "Shop page separately lists " + published.rating.toFixed(1) + "/5 from " +
+      published.count + " ratings. Not independently verified.");
   }
   return card;
 }

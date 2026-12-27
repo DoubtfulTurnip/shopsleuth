@@ -69,3 +69,9 @@ class TrustDimensionsTests(TestCase):
         shopping={"trust":{"identity":{"status":"corroborated"},"link_safety":{"status":"no_known_threat"}},"website":{"score":99}}
         self.assertIn("recall",trust.next_step(shopping,{"verified_product_recall"}))
         self.assertIn("Do not enter",trust.next_step(shopping,{"unencrypted_page"}))
+
+    def test_legal_terms_lead_does_not_confirm_identity(self):
+        r=trust.assessment([{"id":"E2","source":"Unverified merchant legal terms lead","signals":[]}],{}, {})
+        self.assertEqual(r["identity"]["status"],"unknown")
+        self.assertEqual(r["identity"]["evidence_ids"],["E2"])
+        self.assertIn("not confirmed",r["identity"]["label"])

@@ -45,6 +45,10 @@ def assessment(evidence, merchant, customer_experience):
         business={"status":"unknown","label":"Current business not confirmed",
                   "detail":"Historical operating information was found; we could not confirm the current operator."}
         identity_ids.extend(merchant["history"].get("evidence_ids",[]))
+    elif any(row.get("source")=="Unverified merchant legal terms lead" and row.get("id") for row in evidence):
+        business={"status":"unknown","label":"Legal terms found, not confirmed",
+                  "detail":"We found a possible legal terms page, but could not confirm the operator. Open the terms in Sources and checks before paying."}
+        identity_ids.extend(row["id"] for row in evidence if row.get("source")=="Unverified merchant legal terms lead" and row.get("id"))
     elif registration.get("status")=="found":
         business={"status":"reported","label":"Business record found",
                   "detail":"A business is listed in a register, but the register did not confirm it operates this shop."}
