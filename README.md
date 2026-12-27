@@ -7,14 +7,11 @@
 <p align="center"><strong>Check before you buy.</strong></p>
 <p align="center">An NZ-first, self-hosted shopping research assistant for checking shop reputation, product reviews, prices and warning signs before buying.</p>
 
-<p align="center">
-  <a href="https://github.com/DoubtfulTurnip/shopsleuth/actions/workflows/ci.yml"><img src="https://github.com/DoubtfulTurnip/shopsleuth/actions/workflows/ci.yml/badge.svg" alt="CI workflow status"></a>
-  · <a href="https://github.com/DoubtfulTurnip/shopsleuth/releases/latest">Releases</a>
-  · <a href="https://github.com/users/DoubtfulTurnip/packages/container/package/shopsleuth-public">Container image</a>
-  · <a href="LICENSE">MIT Licence</a>
-</p>
+[![Latest release](https://img.shields.io/github/v/release/DoubtfulTurnip/shopsleuth)](https://github.com/DoubtfulTurnip/shopsleuth/releases/latest) [![Workflow status](https://github.com/DoubtfulTurnip/shopsleuth/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DoubtfulTurnip/shopsleuth/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Overview](#overview) · [Quick start](#quick-start) · [Integrations](#integrations) · [Administration](#administration) · [Privacy](#privacy-and-security) · [Development](#development)
+[Container image](https://github.com/users/DoubtfulTurnip/packages/container/package/shopsleuth-public) | [Release notes](https://github.com/DoubtfulTurnip/shopsleuth/releases/latest)
+
+**Contents:** [Overview](#overview) | [Quick start](#quick-start) | [Integrations](#integrations) | [Administration](#administration) | [Privacy and security](#privacy-and-security) | [Storage, updates and recovery](#storage-updates-and-recovery) | [Development](#development) | [Licence](#licence)
 
 ![ShopSleuth at-a-glance evidence report with a fictional desk lamp example](docs/images/shopsleuth-example.png)
 
