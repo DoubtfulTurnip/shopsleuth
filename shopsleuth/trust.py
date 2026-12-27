@@ -73,3 +73,38 @@ def assessment(evidence, merchant, customer_experience):
               "detail":"No applicable safety check completed. We cannot draw a conclusion.","evidence_ids":[]}
     # Preserve legacy score shape exactly, with explicit semantics.
     return {"identity":business,"link_safety":risk,"customer_experience":dict(customer_experience)}
+
+
+def next_step(shopping, signals):
+    """One practical next step based on verified evidence, not model judgement."""
+    trust=shopping.get("trust", {})
+    risk=trust.get("link_safety", {}).get("status")
+    identity=trust.get("identity", {}).get("status")
+    product=shopping.get("product", {})
+    website=shopping.get("website", {})
+    rating=website.get("score")
+    if risk=="known_threat" or "verified_threat" in signals:
+        return "Do not open this link or pay. If you already paid, contact your payment provider."
+    if risk=="possible_concern" or "active_scan_concern" in signals or "unencrypted_page" in signals:
+        return "Do not enter payment or login details. Verify the shop through an independent source first."
+    if {"verified_product_recall", "possible_product_recall"} & signals:
+        return "Check the official recall notice against the exact product model or batch before buying or using it."
+    if identity=="conflicting" or {"registry_registration_concern", "redirected_host", "recent_domain", "merchant_identity_conflict"} & signals:
+        return "Verify the business name, intended website and actual seller independently before paying."
+    if rating is not None and rating<75:
+        return "Read recent complaints about delivery and refunds. Check the seller's refund policy and use a payment method with buyer protection."
+    if product.get("applicable") and not product.get("listing") and (shopping.get("listings") or shopping.get("possible_matches")):
+        return "Open the possible matches below and compare the exact model, pack size and total delivered price. Do not assume they are identical."
+    if identity!="corroborated":
+        return "Before paying, verify who runs the shop and check its contact details and returns policy. Use a seller you can verify if unsure."
+    if product.get("listing", {}) and product["listing"].get("stock")=="OutOfStock":
+        return "The item is listed out of stock. Confirm availability before ordering or compare another seller."
+    if product.get("score") is not None and product["score"]<50:
+        return "Read recent reviews for this exact product and consider a different model if the reported problems matter to you."
+    if shopping.get("offers"):
+        return "Compare the matching item prices, delivery costs and refund terms before choosing a seller."
+    if shopping.get("merchant", {}).get("marketplace", {}).get("status")=="reported":
+        return "Check who is selling the item and their return terms; marketplace sellers may differ from the website operator."
+    if risk=="unavailable":
+        return "Verify the shop address and use a payment method with buyer protection; the link safety check did not complete."
+    return "Check the final price, delivery and refund terms. The business identity is supported, but no check guarantees a safe purchase."

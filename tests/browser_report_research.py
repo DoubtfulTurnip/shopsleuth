@@ -48,7 +48,7 @@ def candidate_report():
         {"url":"https://alternative.example/black-pack", "retailer":"alternative.example",
          "name":"Blink Mini 2K black two-pack", "region":"local", "seller_country":"",
          "listing_market":"New Zealand", "listing_market_source":"currency_domain",
-         "currency":"NZD", "price":"49.99", "listed_saving":None,"stock":"InStock",
+         "currency":"NZD", "price":"49.9", "listed_saving":None,"stock":"InStock",
          "delivery_listed":False, "note":"Original item not confirmed.", "variants":{"color":"Black"}},
         {"url":"https://world.example/black-pack", "retailer":"world.example",
          "name":"Blink Mini 2K black two-pack", "region":"worldwide", "seller_country":"United States",
@@ -119,7 +119,7 @@ def run(browser, base, output):
                 expect(page.get_by_role("heading", name="Possible product matches")).to_be_visible()
                 expect(page.locator(".candidate-products").get_by_text("Blink Mini 2K black 2 pack",exact=True)).to_be_visible()
                 expect(page.locator(".candidate-products").get_by_text("Original item not confirmed",exact=False).first).to_be_visible()
-                expect(page.locator(".candidate-products").get_by_text("NZD 49.99",exact=False).first).to_be_visible()
+                expect(page.locator(".candidate-products").get_by_text("NZD 49.90",exact=False).first).to_be_visible()
                 expect(page.locator(".candidate-products").get_by_text("USD 29.99",exact=False).first).to_be_visible()
                 expect(page.locator(".candidate-preview").get_by_text("Estimated listing market: New Zealand; seller country not confirmed")).to_be_visible()
                 expect(page.get_by_role("heading", name="Price comparison")).to_have_count(0)

@@ -42,3 +42,30 @@ class TrustDimensionsTests(TestCase):
         self.assertIn("operator.example",r["identity"]["detail"])
         self.assertIn("not independently confirm",r["identity"]["detail"])
         self.assertEqual(r["identity"]["evidence_ids"],["E4"])
+
+    def test_advice_danger_overrides_alternatives_and_reviews(self):
+        shopping={"trust":{"link_safety":{"status":"known_threat"}}, "listings":[{"price":"10"}], "website":{"score":99}}
+        self.assertIn("Do not open",trust.next_step(shopping,{"verified_product_recall"}))
+
+    def test_advice_unverified_product_points_to_matching_listing(self):
+        shopping={"trust":{"identity":{"status":"unknown"},"link_safety":{"status":"no_known_threat"}},
+                  "product":{"applicable":True,"listing":None},"listings":[{"price":"36.90"}]}
+        advice=trust.next_step(shopping,set())
+        self.assertIn("possible matches",advice)
+        self.assertIn("exact model",advice)
+        self.assertNotIn("cheaper",advice)
+
+    def test_advice_mixed_reviews_points_to_specific_buying_protection(self):
+        shopping={"trust":{"identity":{"status":"corroborated"},"link_safety":{"status":"no_known_threat"}},
+                  "website":{"score":51},"product":{"listing":{"name":"Example"}}}
+        self.assertIn("recent complaints",trust.next_step(shopping,set()))
+        self.assertIn("refund",trust.next_step(shopping,set()))
+
+    def test_advice_unknown_operator_never_concludes_legitimacy(self):
+        shopping={"trust":{"identity":{"status":"unknown"},"link_safety":{"status":"no_known_threat"}},"website":{"sources":1},"mode":"merchant"}
+        self.assertIn("verify who runs",trust.next_step(shopping,set()))
+
+    def test_advice_recall_and_transport_have_priority(self):
+        shopping={"trust":{"identity":{"status":"corroborated"},"link_safety":{"status":"no_known_threat"}},"website":{"score":99}}
+        self.assertIn("recall",trust.next_step(shopping,{"verified_product_recall"}))
+        self.assertIn("Do not enter",trust.next_step(shopping,{"unencrypted_page"}))
