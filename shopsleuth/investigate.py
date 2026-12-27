@@ -432,6 +432,8 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
            for n in (row["_registry_claims"].get("ids",{}).get("nzbn",[])
                      if "_registry_claims" in row else row.get("merchant_nzbns",[]))
            if isinstance(n,str) and re.fullmatch(r"\d{13}",n)}
+    registration_gaps=[]
+    registration_rows=[]
     registry_key=provider_setting("NZBN_API_KEY",settings)
     if not matched and safe and registry_key:
         if len(nzbns)==1:
@@ -440,19 +442,20 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                 registry=nzbn.lookup(next(iter(nzbns)),research.hostname(url),registry_key, **({"reserve_security": reserve_security} if reserve_security is not None else {}))
                 if registry:
                     evidence.append(registry)
+                    registration_rows.append(registry)
                     if "registry_domain_match" in registry.get("signals",[]):
                         gaps=[gap for gap in gaps if gap!=SCOPE]
                         gaps.append("An official register record matches the domain; trading reliability is still not guaranteed.")
                 else:
-                    gaps.append("The reported NZBN could not be confirmed by the official register.")
+                    registration_gaps.append("The reported NZBN could not be confirmed by the official register.")
             except SecurityAllowance:
-                gaps.append("Official business register: ShopSleuth allowance used; no request was sent.")
+                registration_gaps.append("Official business register: ShopSleuth allowance used; no request was sent.")
             except Exception:
-                gaps.append("The official business register was unavailable.")
+                registration_gaps.append("The official business register was unavailable.")
         elif len(nzbns)>1:
-            gaps.append("Multiple business registration numbers were published; the exact operator needs verification.")
+            registration_gaps.append("Multiple business registration numbers were published; the exact operator needs verification.")
         else:
-            gaps.append("No exactly attributed public NZBN was found for a register check.")
+            registration_gaps.append("No exactly attributed public NZBN was found for a register check.")
     # Registry identity is independent of the shopper's selected shopping market.
     # Only exact public own-site claims collected during direct reads are used.
     from . import business_registry
@@ -462,7 +465,9 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
             gaps.append("Business register checks are not enabled.")
         registry_rows, registry_gaps=business_registry.collect(evidence,settings,reserve_security)
         evidence.extend(registry_rows)
-        gaps.extend(registry_gaps)
+        registration_rows.extend(registry_rows)
+        registration_gaps.extend(registry_gaps)
+        gaps.extend(registration_gaps)
         if any("registry_record_found" in row.get("signals",[]) for row in registry_rows):
             gaps=[gap for gap in gaps if gap!=SCOPE]
             gaps.append("Business register records were found, but they do not establish ownership of this shop website.")
@@ -544,10 +549,11 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     merchant_details["registration"]={"evidence_ids":[row["id"] for row in evidence if "registry_record_found" in row.get("signals",[]) or "registry_domain_match" in row.get("signals",[])],
         "status":"not_enabled" if not registry_enabled else "not_checked" if matched or not safe else
         "found" if any(set(row.get("signals",[])).intersection({"registry_record_found","registry_domain_match"}) for row in evidence) else
-        "unavailable" if any("register" in gap.lower() and "unavailable" in gap.lower() for gap in gaps) else
-        "limited" if any("register" in gap.lower() and "allowance" in gap.lower() for gap in gaps) else
-        "conflicting" if any("conflicting published business details" in gap.lower() for gap in gaps) else
-        "no_match" if any("matching record" in gap.lower() or "could not be confirmed" in gap.lower() for gap in gaps) else "no_eligible_details"}
+        "unavailable" if any("unavailable" in gap.lower() for gap in registration_gaps) else
+        "limited" if any("allowance" in gap.lower() for gap in registration_gaps) else
+        "conflicting" if any("conflicting published business details" in gap.lower() or "multiple business registration numbers" in gap.lower() for gap in registration_gaps) else
+        "unconfirmed" if registration_rows else
+        "no_match" if any("matching record" in gap.lower() or "could not be confirmed" in gap.lower() for gap in registration_gaps) else "no_eligible_details"}
     shopping["coverage"]["registry_identity_verified"]=merchant_details["coverage"]["registry_verified"]
     registration_concern=any("registry_registration_concern" in row.get("signals",[]) for row in evidence)
     if registration_concern:

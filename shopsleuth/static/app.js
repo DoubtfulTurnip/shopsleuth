@@ -180,6 +180,7 @@ function merchantContext(parent, merchant, evidence) {
     registration.length ? "Business registration record found. We could not confirm the website belongs to that business." :
     merchant.registration?.status === "not_enabled" ? "Business register checks are not enabled." :
     merchant.registration?.status === "unavailable" ? "An enabled business register could not be reached." :
+    merchant.registration?.status === "unconfirmed" ? "A register returned information, but the business or its website could not be confirmed." :
     merchant.registration?.status === "no_match" ? "No matching register record found. This does not mean the business is fraudulent." :
     merchant.registration?.status === "limited" ? "The configured register allowance has been reached." :
     merchant.registration?.status === "conflicting" ? "Published business details conflict, so we did not search the register." :
