@@ -166,8 +166,10 @@ def rdap(domain):
     if data.get("objectClassName") != "domain" or str(data.get("ldhName", "")).lower() != domain:
         return []
     events = data.get("events")
+    # Some registries confirm a domain exists but deliberately omit its
+    # creation date (for example .au). Do not invent a date or age.
     if not isinstance(events, list):
-        return []
+        events = []
     dates = set()
     for event in events[:32]:
         if not isinstance(event, dict) or event.get("eventAction") != "registration":
@@ -182,7 +184,9 @@ def rdap(domain):
         except ValueError:
             continue
     if len(dates) != 1:
-        return []
+        return [{"source": NAMES["rdap_context"], "url": endpoint, "signals": [],
+                 "facts": ["The domain registry returned a matching registration record for " + domain + ".",
+                           "The registry did not provide a single usable registration date. Domain age and current ownership are not confirmed."]}]
     registered=dates.pop()
     signals=["recent_domain"] if (datetime.now(timezone.utc).date()-date.fromisoformat(registered)).days<90 else []
     return [{"source": NAMES["rdap_context"], "url": endpoint, "signals":signals,

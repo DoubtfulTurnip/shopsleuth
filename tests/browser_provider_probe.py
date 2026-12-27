@@ -58,6 +58,28 @@ def exercise(browser, base, width):
         urlscan.get_by_label("Allow new website scans").check()
         urlscan.get_by_role("button",name="Save changes").click()
         expect(urlscan.locator(".provider-state")).to_have_text("On")
+    # The currently active card and a disabled card use semantic colours
+    # independent of dark/light theme or palette. Inject an isolated fixture
+    # chip for the warning colour; actual warning text mapping is checked below.
+    active = urlscan.locator(".provider-state")
+    off = page.locator(".provider-state[data-status='off']").first
+    expect(active).to_have_attribute("data-status", "active")
+    expect(off).to_have_text("Off")
+    page.evaluate("""() => {
+        const warning=document.createElement("span");
+        warning.className="provider-state";
+        warning.dataset.status="warning";
+        warning.id="fixture-warning-colour";
+        warning.textContent="Not ready";
+        document.querySelector(".admin-content").append(warning);
+    }""")
+    for theme in ("dark", "light"):
+        for palette in ("blue", "amber", "plum", "evergreen"):
+            page.evaluate("([theme,palette])=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.palette=palette}", [theme,palette])
+            expect(active).to_have_css("background-color", "rgb(212, 248, 227)")
+            expect(off).to_have_css("background-color", "rgb(255, 224, 228)")
+            expect(page.locator("#fixture-warning-colour")).to_have_css("background-color", "rgb(255, 240, 189)")
+    page.evaluate("document.querySelector('#fixture-warning-colour').remove()")
     expect(urlscan.get_by_label("API key", exact=True)).to_have_value("")
     expect(urlscan.get_by_label("API key", exact=True)).to_have_attribute("placeholder","********")
     expect(urlscan.get_by_label("Search previous scans")).to_be_checked()
@@ -195,6 +217,18 @@ def exercise(browser, base, width):
             turn_off.click()
             page.get_by_role("dialog").get_by_role("button",name="Disable provider").click()
             expect(card.locator(".provider-state")).to_have_text("Off")
+    def warning_settings(route):
+        response = route.fetch()
+        data = response.json()
+        data["providers"]["urlscan"]["credential_conflict"] = True
+        route.fulfill(status=response.status, content_type="application/json", body=json.dumps(data))
+    page.route("**/api/admin/settings", warning_settings)
+    page.goto(base+"/admin/settings#security-reputation")
+    page.reload()
+    warning = page.locator("details:has(form[data-provider='urlscan']) .provider-state")
+    expect(warning).to_have_text("Check key")
+    expect(warning).to_have_attribute("data-status", "warning")
+    expect(warning).to_have_css("background-color", "rgb(255, 240, 189)")
     assert not errors, errors
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     context.close()

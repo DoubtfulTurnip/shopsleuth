@@ -56,6 +56,16 @@ class DomainContextTests(unittest.TestCase):
             self.assertEqual(domain_context.lookup("rdap_context", "https://" + host, ()), [])
         provider.assert_not_called()
 
+    @patch("shopsleuth.domain_context.registry_json")
+    def test_registration_without_public_creation_date(self, provider):
+        provider.return_value = {"objectClassName": "domain", "ldhName": "fixture.com.au",
+            "events": [{"eventAction": "last changed", "eventDate": "2020-01-01T00:00:00Z"}]}
+        row = domain_context.rdap("fixture.com.au")[0]
+        self.assertIn("matching registration record", row["facts"][0])
+        self.assertIn("did not provide", row["facts"][1])
+        self.assertEqual(row["signals"], [])
+        self.assertNotIn("2020", str(row))
+
     def test_psl_wildcard_exception_and_unknown(self):
         rules = frozenset({"jp", "*.kawasaki.jp", "!city.kawasaki.jp"})
         self.assertEqual(domain_context.suffix_length("fixture.city.kawasaki.jp", rules), 2)
