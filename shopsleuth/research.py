@@ -18,7 +18,7 @@ from .sources import search_links, provider_setting
 # requires the separate fail-closed classifier on the fresh direct page.
 PRIVATE = re.compile(r"(?:^|[^a-z])(?:account|auth|callback|checkout|credential|customer|email|invite|login|order|password|private|profile|reset|secret|session|share|token|tracking|verify|invoice|receipt|payment|user|member|person|download)(?:$|[^a-z])",re.I)
 SAFE_PATH = re.compile(r"^/[A-Za-z0-9._~/+-]{0,350}$")
-TEXT = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .&_/+()'-]{0,119}")
+TEXT = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .&_/+()\[\]'-]{0,119}")
 IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{1,47}")
 GENERIC = {"wikipedia.org","britannica.com","wiktionary.org"}
 MAX_LINKS = 5
@@ -195,10 +195,16 @@ def match(a,b):
     model = bool(a["mpn"] and b["mpn"] and norm(a["mpn"])==norm(b["mpn"]))
     gtin = bool(a["gtin"] and b["gtin"] and a["gtin"].zfill(14)==b["gtin"].zfill(14))
     variant_conflict=any(norm(a["variants"].get(k,""))!=norm(b["variants"].get(k,"")) for k in set(a["variants"])&set(b["variants"]))
+    # GTIN or shared model cannot override explicit conflicting or missing
+    # colour and pack descriptions in product names / structured variants.
+    from .product_discovery import variant_signature
+    variant_conflict=variant_conflict or any((one or two) and (one!=two or len(one)!=1)
+        for one,two in zip(variant_signature(a["name"],a["variants"]),variant_signature(b["name"],b["variants"])))
     variants_complete=a["variants"]==b["variants"]
     brand_conflict=bool(a["brand"] and b["brand"] and norm(a["brand"])!=norm(b["brand"]))
     code_conflict=bool(a["gtin"] and b["gtin"] and not gtin)
-    if not variant_conflict and not brand_conflict and not code_conflict and (
+    model_conflict=bool(a["mpn"] and b["mpn"] and not model)
+    if not variant_conflict and not brand_conflict and not code_conflict and not model_conflict and (
         gtin or (model and variants_complete and a["brand"] and b["brand"] and norm(a["brand"])==norm(b["brand"]) and norm(a["name"])==norm(b["name"]))
     ):
         return "exact"
@@ -304,7 +310,14 @@ def _merchant_rating(soup,domain):
 def _verify(row,p,domain,blocked,scope):
     url=row["url"]
     try:
-        final,data=fetch(url,blocked,read_seconds=3)
+        # Independent source redirects may never re-enter the target publisher.
+        # Apply this guard before and during fetch, not merely afterwards.
+        deny=tuple(dict.fromkeys((*blocked,domain,publisher(domain))))
+        if not safe_public_url(url):
+            return None
+        url=normalise(url,deny)
+        final,data=fetch(url,deny,read_seconds=3)
+        final=normalise(final,deny)
         if not safe_public_url(final) or hostname(final)!=hostname(url):
             return None
         soup=BeautifulSoup(data,"html.parser")
@@ -536,3 +549,13 @@ def assessment(evidence,p,reviews,offers=None,possible=None,listings=None,region
                         "registration_check":any(row.get("source")=="Domain registration (RDAP)" for row in evidence),
                         "public_history":any(row.get("source")in ("urlscan.io public sightings","urlscan.io previous scan records") for row in evidence)},
             "advice":advice+" On marketplaces, the actual seller may differ from the site. Social-media advertising and low prices alone do not prove a scam."}
+
+
+def discover_unconfirmed(url,blocked,settings,*,region="WORLD",index_title=None,focus=(),existing=()):
+    from .product_discovery import discover_unconfirmed as discover
+    return discover(url,blocked,settings,region=region,index_title=index_title,focus=focus,existing=existing)
+
+
+def followup_identified(url,p,blocked,settings,*,region="WORLD",focus=(),existing=()):
+    from .product_discovery import followup_identified as followup
+    return followup(url,p,blocked,settings,region=region,focus=focus,existing=existing)
