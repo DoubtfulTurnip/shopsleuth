@@ -50,6 +50,9 @@ def exercise(browser, base, width, name):
     expect(card.locator(".provider-state")).to_contain_text("Active")
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     page.goto(base + "/profile")
+    page.locator(".advanced-profile > summary").click()
+    page.locator(".profile-provider > summary").filter(has_text="OpenAI (direct)").click()
+    page.locator(".profile-provider > summary").filter(has_text="Groq (direct)").click()
     expect(page.get_by_role("heading", name="OpenAI (direct)")).to_be_visible()
     expect(page.get_by_role("heading", name="Groq (direct)")).to_be_visible()
     assert not errors, errors
