@@ -643,6 +643,9 @@ def exercise(browser, base, width, height, output, database):
     page.get_by_role("link", name="Troubleshooting").click()
     expect(page.locator("#fetch-health")).to_be_visible()
     expect(page.locator("#fetch-metrics")).to_contain_text("AI explanations")
+    page.get_by_text("AI usage (last seven UTC days)", exact=True).click()
+    expect(page.locator("#fetch-metrics")).to_contain_text("a partial total; unavailable receipts are not assumed free")
+    expect(page.locator("#fetch-metrics")).to_contain_text("95 reasoning")
     expect(page.locator("#fetch-metrics")).to_contain_text("Request limit reached")
     page.locator("#fetch-metrics").get_by_text("Request limit reached · 1", exact=True).click()
     expect(page.locator("#fetch-metrics")).to_contain_text("Check provider usage and try later")
@@ -1070,8 +1073,9 @@ if __name__ == "__main__":
             db.execute("INSERT INTO sessions VALUES (?, ?, ?)", (SID, payload, int(time.time()) + 300))
             db.execute("INSERT INTO sessions VALUES (?, ?, ?)",
                        (MEMBER_SID, json.dumps({"owner": "fixture-member", "csrf": CSRF}), int(time.time()) + 300))
-        from shopsleuth.db import record_fetch
+        from shopsleuth.db import record_fetch, record_ai_usage
         record_fetch(database, "direct", "rate_limit")
+        record_ai_usage(database, {"attempts":[{"phase":"summary","finish":"stop","prompt_tokens":50,"completion_tokens":100,"reasoning_tokens":95,"visible_tokens":5,"cost_usd":.000123},{"phase":"repair","finish":"error"}]})
         worker_checkin(database, "b" * 40)
         observe(database, "fixture-shopper", {"name": "Test Shopper"}, False, "s" * 40)
         server = make_server("127.0.0.1", 0, app, ssl_context="adhoc")
