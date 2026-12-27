@@ -1,6 +1,6 @@
 (() => {
   const csrf = document.querySelector('meta[name="csrf-token"]').content;
-  const quota = new Set(["brave", "web_risk", "urlscan", "phishtank", "urlhaus", "checkphish", "urlscan_private", "nzbn"]);
+  const quota = new Set(["brave", "web_risk", "urlscan", "phishtank", "urlhaus", "checkphish", "urlscan_private", "nzbn", "gleif", "companies_house", "abn", "siren"]);
   for (const button of document.querySelectorAll("[data-provider-probe]")) {
     button.addEventListener("click", async () => {
       if (button.disabled) return;
@@ -17,7 +17,7 @@
       button.disabled = true;
       try {
         if (quota.has(name) && !await window.confirmAction("Test this connection?",
-            name === "checkphish" ? "This submits example.com to CheckPhish using the saved key. It uses one scan from your quota and may incur a charge." : name === "nzbn" ? "This uses the saved shared key for a fixed documented public register lookup. It may count toward your quota; no shopper data is sent." : "This sends a test request using the saved shared key. It may count toward your quota or incur a charge.", "Run test")) return;
+            name === "checkphish" ? "This submits example.com to CheckPhish using the saved key. It uses one scan from your quota and may incur a charge." : ["nzbn","gleif","companies_house","abn","siren"].includes(name) ? "This uses a fixed public register example and counts toward your daily quota. No shopper data is sent." : "This sends a test request using the saved shared key. It may count toward your quota or incur a charge.", "Run test")) return;
         status.textContent = "Checking connection...";
         const response = await fetch("/api/admin/provider-test", {method: "POST",
           headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},

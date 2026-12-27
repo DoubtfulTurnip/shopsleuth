@@ -12,13 +12,13 @@ function showFieldSource(control, { source, variable = "", detail = "", hint = n
   control.setAttribute("aria-describedby", [...description].join(" "));
   const state = variable ? "env" : unavailable ? "unavailable" : (source || "unset");
   const compact = control.form.classList.contains("renderer-form");
-  const labels = { env: "Environment · locked", admin: "Admin saved", default: "Built-in default",
+  const labels = { env: "Environment · locked",
     unset: "Not set", unavailable: "Unavailable" };
   const badge = document.createElement("span");
   badge.className = "source-badge";
   badge.dataset.source = state;
   badge.textContent = labels[state] || labels.unset;
-  tag.replaceChildren(...(!compact || state === "env" || state === "unavailable" ? [badge] : []));
+  tag.replaceChildren(...(state === "env" || state === "unavailable" ? [badge] : []));
   const explanation = document.createElement("span");
   explanation.className = "source-explanation";
   if (variable) {
@@ -32,5 +32,5 @@ function showFieldSource(control, { source, variable = "", detail = "", hint = n
   else if (credential !== null && !compact) explanation.append(" " + (credential ? "Credential configured; value hidden." : "No credential configured.") + (!variable && credential && !unavailable ? " Leave blank to retain the existing value." : ""));
   if (detail) explanation.append(" " + detail);
   if (explanation.textContent) tag.append(explanation);
-  tag.hidden = compact && !tag.textContent.trim();
+  tag.hidden = !tag.textContent.trim();
 }

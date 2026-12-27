@@ -3,8 +3,8 @@ from . import domain_context, searx, settings
 from .db import connection
 from .sources import ProviderHTTPError, provider_json
 
-PROVIDERS = ("searxng", "brave", "web_risk", "urlscan", "phishtank", "urlhaus", "checkphish", "urlscan_private", "nzbn", "dns_context", "rdap_context", "openrouter", "openai", "groq", "ollama")
-QUOTA = ("brave", "web_risk", "urlscan", "phishtank", "urlhaus", "checkphish", "urlscan_private", "nzbn")
+PROVIDERS = ("searxng", "brave", "web_risk", "urlscan", "phishtank", "urlhaus", "checkphish", "urlscan_private", "nzbn", "gleif", "companies_house", "abn", "siren", "dns_context", "rdap_context", "openrouter", "openai", "groq", "ollama")
+QUOTA = ("brave", "web_risk", "urlscan", "phishtank", "urlhaus", "checkphish", "urlscan_private", "nzbn", "gleif", "companies_house", "abn", "siren")
 FIXTURE_DOMAIN = "example.com"
 FIXTURE_URL = "https://example.com/"
 FIXTURE_QUERY = "IANA example domains"
@@ -79,6 +79,12 @@ def probe(path, storage_key, name):
         if not domain_context.rdap(FIXTURE_DOMAIN):
             raise ValueError("No usable records")
         return "Domain registration lookup is connected. A test lookup worked."
+    if name in ("gleif","siren"):
+        from . import business_registry
+        if not settings.reserve_security(path,storage_key,name):
+            raise ProbeUnavailable("ShopSleuth allowance used; no request was sent. Review the daily cap.",429)
+        business_registry.probe(name)
+        return business_registry.LABELS[name]+" is connected. A fixed public register lookup worked. No shopper data was sent."
     key = settings.secret_for(name, config)
     if not key and config.get("_urlscan_conflict"):
         raise ProbeConfiguration("Two different urlscan.io keys are configured. Save one key for both checks, or reconcile the environment variables.")
@@ -135,6 +141,19 @@ def probe(path, storage_key, name):
             raise ProbeConfiguration("ShopSleuth scan allowance used or another scan started recently; no request was sent. Review the caps or try later.")
         result=run_scan(name,key,FIXTURE_URL)
         return "CheckPhish accepted an example scan. " + ("A result was returned." if result["signals"] else "Result still pending or inconclusive.")
+    if name in ("companies_house","abn"):
+        from . import business_registry
+        try:
+            business_registry.probe(name,key)
+        except ProviderHTTPError as exc:
+            if exc.status in (400,401,403):
+                raise ProbeConfiguration("The register rejected the saved credential. Check your API key or registration GUID.") from None
+            if exc.status==429:
+                raise ProbeUnavailable("The register request limit was reached. Try again later.",429) from None
+            raise
+        except ValueError:
+            raise ProbeConfiguration("The register did not accept the saved credential or returned no usable test record. Check the API key or GUID.") from None
+        return business_registry.LABELS[name]+" is connected. A fixed public register lookup worked. No shopper data was sent."
     if name == "nzbn":
         from .nzbn import probe_connection
         try:

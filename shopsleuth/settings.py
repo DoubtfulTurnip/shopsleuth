@@ -17,6 +17,8 @@ KEYS = {
     "web_risk": "WEB_RISK_API_KEY",
     "urlscan": "URLSCAN_API_KEY",
     "nzbn": "NZBN_API_KEY",
+    "companies_house": "COMPANIES_HOUSE_API_KEY",
+    "abn": "ABN_LOOKUP_GUID",
     "checkphish": "CHECKPHISH_API_KEY",
     "urlscan_private": "URLSCAN_PRIVATE_API_KEY",
     "phishtank": "PHISHTANK_APP_KEY",
@@ -31,9 +33,10 @@ KEYS = {
 URLSCAN_NAMES = ('urlscan', 'urlscan_private')
 URLSCAN_ENV = ('URLSCAN_API_KEY', 'URLSCAN_PRIVATE_API_KEY')
 FEED_PROVIDERS = ("phishtank", "urlhaus")
-SHARED_ONLY = (*FEED_PROVIDERS, "nzbn")
+SHARED_ONLY = (*FEED_PROVIDERS, "nzbn", "companies_house", "abn")
 FEED_KEY_PATTERN = r"[A-Za-z0-9_-]{8,256}"
-KEYLESS_CONTEXT = ("dns_context", "rdap_context")
+ABN_GUID_PATTERN = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+KEYLESS_CONTEXT = ("dns_context", "rdap_context", "gleif", "siren")
 PROVIDER_NAMES = ("searxng", "ollama", *KEYS, *KEYLESS_CONTEXT)
 AI_PROVIDERS = {"ollama", "openrouter", "openai", "groq"}
 OPENROUTER_FIELDS = {
@@ -61,7 +64,9 @@ MONTHLY_DEFAULT = 20
 ACTIVE_SCAN_DEFAULTS = {"checkphish": 5, "urlscan_private": 3}
 # Application safeguards, not vendor plan limits. No automatic paid tier selection.
 SECURITY_CAPS = {"web_risk": ("month", 1000, 1000000), "urlscan": ("day",100,10000),
-                 "nzbn": ("day",100,10000), "phishtank": ("day",24,288), "urlhaus": ("day",24,288)}
+                 "nzbn": ("day",100,10000), "gleif": ("day",100,10000),
+                 "companies_house": ("day",100,10000), "abn": ("day",100,10000),
+                 "siren": ("day",100,10000), "phishtank": ("day",24,288), "urlhaus": ("day",24,288)}
 SCAN_MONTHLY_MAX = 775
 
 
@@ -285,7 +290,7 @@ def secret_for(name, config, overrides=None):
     if overrides and name in overrides and name not in SHARED_ONLY:
         return overrides[name]
     def parse(raw):
-        pattern = FEED_KEY_PATTERN if name in FEED_PROVIDERS else r"[!-~]{8,512}"
+        pattern = FEED_KEY_PATTERN if name in FEED_PROVIDERS else ABN_GUID_PATTERN if name=="abn" else r"[!-~]{8,512}"
         return raw if isinstance(raw,str) and re.fullmatch(pattern,raw) else ""
     return resolve(name, "secret", config, "", parse)[0]
 
@@ -475,6 +480,8 @@ def update_provider(name, prior, changes):
             candidate["enabled"] = False
     if "secret" in changes:
         value = changes["secret"]
+        if name=="abn" and (not isinstance(value,str) or not re.fullmatch(ABN_GUID_PATTERN,value)):
+            raise InvalidSettings("Enter the registration GUID from ABN Lookup.",field="secret")
         if not isinstance(value, str) or not re.fullmatch(FEED_KEY_PATTERN if name in FEED_PROVIDERS else r"[!-~]{8,512}", value):
             raise InvalidSettings("Enter a valid provider credential without whitespace (8–512 characters).", field="secret")
         candidate["secret"] = value

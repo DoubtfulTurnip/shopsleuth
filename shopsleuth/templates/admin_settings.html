@@ -53,7 +53,7 @@
     </section>
     {% for section_id, section_title, providers in [
       ('search-tools', 'Search & AI', [('searxng', 'Local search (SearXNG)'), ('brave', 'Brave Search'), ('openrouter', 'OpenRouter'), ('openai', 'OpenAI (direct)'), ('groq', 'Groq (direct)'), ('ollama', 'Ollama (local)')]),
-      ('security-reputation', 'Security & reputation', [('web_risk', 'Google Web Risk'), ('urlscan', 'urlscan.io'), ('checkphish', 'CheckPhish (new scan)'), ('phishtank', 'PhishTank (phishing link list)'), ('urlhaus', 'URLhaus (malware link list)'), ('dns_context', 'Google Public DNS (domain details)'), ('rdap_context', 'Domain registration (RDAP)'), ('nzbn', 'NZBN official business register')])
+      ('security-reputation', 'Security & reputation', [('web_risk', 'Google Web Risk'), ('urlscan', 'urlscan.io'), ('checkphish', 'CheckPhish (new scan)'), ('phishtank', 'PhishTank (phishing link list)'), ('urlhaus', 'URLhaus (malware link list)'), ('dns_context', 'Google Public DNS (domain details)'), ('rdap_context', 'Domain registration (RDAP)'), ('gleif', 'Global business identifiers (GLEIF)'), ('nzbn', 'New Zealand (NZBN)'), ('companies_house', 'United Kingdom (Companies House)'), ('abn', 'Australia (ABN Lookup)'), ('siren', 'France (Business register)')])
     ] %}
     <section class="admin-section" aria-labelledby="{{ section_id }}" data-admin-section="{{ section_id }}">
     <h2 id="{{ section_id }}" tabindex="-1">{{ section_title }}</h2>
@@ -62,13 +62,13 @@
     {% endif %}
     <div class="provider-grid admin-provider-list">
     {% for name, title in providers %}
-    {% if name in ('searxng', 'openrouter', 'web_risk', 'checkphish', 'phishtank', 'dns_context', 'nzbn') %}
+    {% if name in ('searxng', 'openrouter', 'web_risk', 'checkphish', 'phishtank', 'dns_context', 'gleif') %}
     <h3 class="provider-group-title">
-      {{ {'searxng': 'Search providers', 'openrouter': 'AI providers', 'web_risk': 'Website safety services', 'checkphish': 'Other scanning services', 'phishtank': 'Downloaded threat lists', 'dns_context': 'Website information', 'nzbn': 'Business registration'}[name] }}
+      {{ {'searxng': 'Search providers', 'openrouter': 'AI providers', 'web_risk': 'Website safety services', 'checkphish': 'Other scanning services', 'phishtank': 'Downloaded threat lists', 'dns_context': 'Website information', 'gleif': 'Business registration'}[name] }}
     </h3>
     {% if name == 'phishtank' %}<p class="field-help">ShopSleuth downloads lists of known unsafe links and checks them on its own server. Shopper links are not sent to the list providers.</p>
     {% elif name == 'dns_context' %}<p class="field-help">Send only the website domain, not the full product link.</p>
-    {% elif name == 'nzbn' %}<p class="field-help">Look up the merchant in the New Zealand Business Number register when its public NZBN is known.</p>
+    {% elif name == 'gleif' %}<p class="field-help">Check the business's published registration details against available official registers worldwide. Not all businesses or countries are covered.</p>
     {% endif %}
     {% endif %}
     <details class="report provider-card" hidden>
@@ -82,7 +82,11 @@
         'urlhaus': 'Free community use / commercial plans',
         'dns_context': 'Free lookup / no account',
         'rdap_context': 'Free lookup / no account',
-        'nzbn': 'Free service / approved subscription'
+        'nzbn': 'Free service / approved subscription',
+        'gleif': 'Free lookup / no account',
+        'companies_house': 'Free service / API key',
+        'abn': 'Free service / registration GUID',
+        'siren': 'Free lookup / no account'
       }[name] }}</span>
       {% endif %}</summary>
       <form method="post" action="{{ url_for('admin_settings') }}" autocomplete="off" class="integration-settings" data-provider="{{ name }}" hidden>
@@ -93,7 +97,11 @@
       {% elif name == 'dns_context' %}
       <p>Check the website's domain settings using <a href="https://developers.google.com/speed/public-dns/faq" target="_blank" rel="noopener noreferrer">Google Public DNS</a>. Sends the website address only, not the full product link or notes.</p>
       {% elif name == 'rdap_context' %}
-      <p>Look up when a .com, .net or .org domain was registered using the public <a href="https://www.icann.org/en/contracted-parties/registry-operators/registration-data-access-protocol/information-for-rdap-users-31-08-2018-en" target="_blank" rel="noopener noreferrer">registration lookup protocol</a>. Sends only the public domain; no registrant contact details are kept. Domain age does not prove a shop is reliable.</p>
+      <p>Look up when a website domain was registered worldwide using the official <a href="https://www.icann.org/en/contracted-parties/registry-operators/registration-data-access-protocol/information-for-rdap-users-31-08-2018-en" target="_blank" rel="noopener noreferrer">registration lookup protocol</a>. Sends only the registered domain; no registrant contact details are kept. Available where the country or domain registry offers RDAP. Domain age does not prove a shop is reliable.</p>
+      {% elif name == 'gleif' %}
+      <p>Searches the <a href="https://www.gleif.org/en/lei-data/gleif-api/" target="_blank" rel="noopener noreferrer">global Legal Entity Identifier register</a> using a business's published LEI or exact corporate legal name. Many ordinary retailers have no LEI. No shopper link or notes are sent.</p>
+      {% elif name == 'siren' %}
+      <p>Looks up a published French SIREN company number using the <a href="https://recherche-entreprises.api.gouv.fr/docs/" target="_blank" rel="noopener noreferrer">official French business search API</a>. No account is required.</p>
       {% elif name == 'ollama' %}
       <label>Installed model <input name="model" type="text" maxlength="128" placeholder="model:tag"></label>
       <button type="button" class="secondary" data-direct-models>Refresh model list</button>
@@ -103,12 +111,14 @@
       <p data-direct-model-status role="status" aria-live="polite">Lists installed models only. No download or inference. Manual model ID entry is a fallback if the local catalog is unavailable.</p>
       <p>Requires an approved local Ollama endpoint. Enabling Ollama switches off other AI providers without deleting their saved configuration.</p>
       {% else %}
-      <label>{{ "API key" if name == "urlscan" else "Replace credential" }}
-        <input name="secret" type="password" minlength="8" {% if name in ('phishtank', 'urlhaus') %}maxlength="256" pattern="[A-Za-z0-9_\-]{8,256}"{% else %}maxlength="512" pattern="[!-~]{8,512}"{% endif %} autocomplete="new-password" spellcheck="false">
+      <label>{{ "API key" if name == "urlscan" else "Registration GUID" if name == "abn" else "Replace credential" }}
+        <input name="secret" type="password" minlength="8" {% if name == 'abn' %}maxlength="36" pattern="[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"{% elif name in ('phishtank', 'urlhaus') %}maxlength="256" pattern="[A-Za-z0-9_\-]{8,256}"{% else %}maxlength="512" pattern="[!-~]{8,512}"{% endif %} autocomplete="new-password" spellcheck="false">
       </label>
       {% if section_id != 'security-reputation' %}<p>Leave blank to keep the existing credential. It is never displayed.</p>{% else %}<p class="field-help" data-security-key-hint hidden>Leave blank to keep the saved key.</p>{% endif %}
       {% if name == 'urlscan' %}<p class="field-help">One key for both checks. <a href="https://urlscan.io/pricing/" target="_blank" rel="noopener noreferrer">Plans</a> · <a href="https://docs.urlscan.io/pages/api-rate-limits" target="_blank" rel="noopener noreferrer">Account allowances</a></p>
       {% elif name == 'nzbn' %}<p>Looks up a uniquely identified public NZBN and checks whether the register confirms the shop domain. Sends the NZBN, not the shopper link or notes. Registration alone does not prove trustworthiness. Requires a <a href="https://portal.api.business.govt.nz/api/nzbn" target="_blank" rel="noopener noreferrer">free, approved production subscription key</a>.</p>
+      {% elif name == 'companies_house' %}<p>Looks up a published UK company number. <a href="https://developer.company-information.service.gov.uk/get-started" target="_blank" rel="noopener noreferrer">Get a free Companies House API key</a>.</p>
+      {% elif name == 'abn' %}<p>Looks up a published Australian Business Number. <a href="https://abr.business.gov.au/Tools/WebServices" target="_blank" rel="noopener noreferrer">Register for free ABN Lookup web services</a> to obtain a GUID.</p>
       {% elif name == 'checkphish' %}<p>Visits the product page for a new scan only when the shopper asks. CheckPhish receives the URL and may retain the scan. Testing scans example.com and uses one scan from your allowance. Check the <a href="https://bolster.ai/kbarticles/scan-apis-for-checkphish-users" target="_blank" rel="noopener noreferrer">API plan and scan limits</a>.</p>
       {% elif name == 'web_risk' %}<p>Checks the website link against Google's known phishing and malware warnings. It does not request a new scan or verify the retailer’s reputation. See <a href="https://cloud.google.com/web-risk/pricing" target="_blank" rel="noopener noreferrer">Google Web Risk pricing</a> for the free allowance and usage-based charges.</p>
       {% elif name == 'phishtank' %}<p>Downloads a list of verified phishing links at most once an hour. ShopSleuth checks shopper links against its stored list without sending links to PhishTank. Uses the administrator’s application key, not a member’s personal key. <a href="https://phishtank.org/developer_info.php" target="_blank" rel="noopener noreferrer">Get an application key</a> and review <a href="https://phishtank.org/terms.php" target="_blank" rel="noopener noreferrer">terms</a>.</p>
@@ -120,13 +130,13 @@
       <label><input name="enabled" type="checkbox"> Search previous scans</label>
       <p class="field-help">Searches urlscan.io's own database of previously published scans, using only the website name. No new scan is requested.</p>
       {% endif %}
-      {% if name in ('web_risk','urlscan','nzbn','phishtank','urlhaus') %}
+      {% if name in ('web_risk','urlscan','nzbn','gleif','companies_house','abn','siren','phishtank','urlhaus') %}
       <label>{{ "Searches per day" if name == "urlscan" else ("Monthly" if name == "web_risk" else "Daily") + (" feed downloads cap" if name in ("phishtank","urlhaus") else " lookup requests cap") }}
-      <input name="request_limit" type="number" min="0" max="{{ {'web_risk':1000000,'urlscan':10000,'nzbn':10000,'phishtank':288,'urlhaus':288}[name] }}" step="1"></label>
+      <input name="request_limit" type="number" min="0" max="{{ {'web_risk':1000000,'urlscan':10000,'nzbn':10000,'gleif':10000,'companies_house':10000,'abn':10000,'siren':10000,'phishtank':288,'urlhaus':288}[name] }}" step="1"></label>
       <p class="field-help" data-security-usage role="status">Usage not loaded.</p>
       <p class="field-help">Zero stops requests. {% if name in ("phishtank","urlhaus") %}Checking a saved list does not count as a download.{% endif %}</p>
       {% endif %}
-      {% if name in ('web_risk','urlscan','urlscan_private','checkphish','phishtank','urlhaus','nzbn') %}
+      {% if name in ('web_risk','urlscan','urlscan_private','checkphish','phishtank','urlhaus','nzbn','gleif','companies_house','abn','siren') %}
 
       {% elif name in ('dns_context','rdap_context') %}
       <p class="field-help">Public service, no provider account needed. Public-service limits still apply.</p>
@@ -193,7 +203,7 @@
       <details class="security-danger"><summary>Turn off or remove</summary>
         <div class="app-limit-actions">
           <button type="button" class="danger" data-disable>{{ 'Turn off both checks' if name == 'urlscan' else 'Disable provider' }}</button>
-          {% if name not in ('dns_context', 'rdap_context') %}<button type="button" class="danger" data-remove>{{ 'Remove key and turn off both checks' if name == 'urlscan' else 'Remove credential and disable provider' }}</button>{% endif %}
+          {% if name not in ('dns_context', 'rdap_context', 'gleif', 'siren') %}<button type="button" class="danger" data-remove>{{ 'Remove key and turn off both checks' if name == 'urlscan' else 'Remove credential and disable provider' }}</button>{% endif %}
         </div>
       </details>
       {% endif %}
@@ -207,17 +217,6 @@
     </details>
     {% endfor %}
     </div>
-    {% if section_id == 'security-reputation' %}
-    <details class="report security-unavailable">
-      <summary id="other-security-sources">Other services considered (not connected)</summary>
-      <p>ShopSleuth does not use these services.</p>
-      <dl>
-
-        <dt><strong>VirusTotal</strong></dt><dd>Lookup and submission services may share indicators with its community, and public API terms restrict commercial use. Not automatically used.</dd>
-        <dt><strong>AbuseIPDB, IPinfo, GreyNoise, Censys, BinaryEdge and related network intelligence</strong></dt><dd>IP or hosting reputation is not a reliable merchant or product rating. Not scored as shop legitimacy.</dd>
-      </dl>
-    </details>
-    {% endif %}
     </section>
     {% endfor %}
     <section class="admin-section" aria-labelledby="retailer-tools" data-admin-section="retailer-tools">

@@ -278,14 +278,21 @@ def exercise(browser, base, width, height, output, database):
                          "identity": {"status": "reported", "names": ["Example Retail Ltd"], "evidence_ids": ["E1"]},
                          "marketplace": {"status": "reported", "evidence_ids": ["E1"]},
                          "policies": {"status": "reported", "evidence_ids": ["E1"]},
-                         "coverage": {"read_sources": 1, "independent_sources": 0, "registry_verified": False}
+                         "coverage": {"read_sources": 1, "independent_sources": 0, "registry_verified": False},
+                         "registration": {"evidence_ids": ["E2"]}
                      }},
+        "evidence": [*REPORT["evidence"], {"id":"E2","source":"UK Companies House",
+            "url":"https://find-and-update.company-information.service.gov.uk/",
+            "facts":["A business register record was found. This does not prove website ownership."],
+            "signals":["registry_record_found"]}],
         "ai_explanation": {"summary": "Check the individual marketplace seller.", "evidence_ids": ["E1", "E99"]},
         "ai_status": "available",
         "decision": {"label": "Some useful evidence", "confidence": "Moderate", "evidence_ids": ["E1"], "detail": "Verify the seller before paying."}
     }
     page.evaluate("(report) => showReport(report, null)", merchant_report)
     expect(page.get_by_text("Shop investigation", exact=True)).to_be_visible()
+    expect(page.get_by_text("Business registration record found. We could not confirm the website belongs to that business.")).to_be_visible()
+    expect(page.get_by_role("link",name="View source E2")).to_be_visible()
     expect(page.get_by_role("heading", name="Some useful evidence")).to_be_visible()
     expect(page.get_by_role("heading", name="Shop reputation")).to_be_visible()
     expect(page.get_by_role("heading", name="Product reputation")).to_have_count(0)
@@ -465,11 +472,11 @@ def exercise(browser, base, width, height, output, database):
     expect(page.locator('.admin-section-nav [aria-current="page"]')).to_have_text("Notifications")
     panel = page.locator('form[data-channel="smtp"]')
     expect(panel.get_by_label("SMTP host and port")).to_be_enabled()
-    expect(panel.locator('[data-source="endpoint"] .source-badge')).to_be_visible()
+    expect(panel.locator('[data-source="endpoint"] .source-badge')).to_have_count(0)
     panel.get_by_label("SMTP host and port").fill("mail.example.test:" + ("587" if width < 700 else "465"))
     panel.get_by_role("button", name="Save settings").click()
     expect(page.locator("#notification-status")).to_have_text("Settings saved.")
-    expect(panel.locator('[data-source="endpoint"] .source-badge')).to_have_text("Admin saved")
+    expect(panel.locator('[data-source="endpoint"] .source-badge')).to_have_count(0)
     expect(panel.get_by_role("button", name="Send test notification")).to_be_disabled()
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     page.goto(base + "/admin/settings")
@@ -788,11 +795,11 @@ def exercise(browser, base, width, height, output, database):
     queue_limit.fill("20")
     page.get_by_role("button", name="Save app limits").click()
     expect(page.locator("#app-settings-status")).to_contain_text("App limits saved")
-    expect(page.locator("#max-active-origin .source-badge")).to_have_text("Admin saved")
+    expect(page.locator("#max-active-origin .source-badge")).to_have_count(0)
     page.get_by_role("button", name="Use deployment defaults").click()
     dialog.get_by_role("button", name="Restore defaults").click()
     expect(queue_limit).to_have_value("25")
-    expect(page.locator("#max-active-origin .source-badge")).to_have_text("Built-in default")
+    expect(page.locator("#max-active-origin .source-badge")).to_have_count(0)
     page.get_by_role("button", name="Refresh health").click()
     expect(health).to_contain_text("Recently checked in")
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")

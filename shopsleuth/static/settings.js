@@ -20,7 +20,7 @@ const healthStatus = document.querySelector("#health-status");
 const refreshHealth = document.querySelector("#refresh-health");
 
 const localProviders = new Set(["searxng", "ollama", "firecrawl", "browserless"]);
-const securityProviders = new Set(["web_risk", "urlscan", "urlscan_private", "checkphish", "phishtank", "urlhaus", "dns_context", "rdap_context", "nzbn"]);
+const securityProviders = new Set(["web_risk", "urlscan", "urlscan_private", "checkphish", "phishtank", "urlhaus", "dns_context", "rdap_context", "nzbn", "gleif", "companies_house", "abn", "siren"]);
 
 function lockField(control, variable, editable, hint = null, detail = "", source = "unset", credential = null) {
   if (!control) return;
@@ -173,6 +173,8 @@ function show(settings) {
     if (scanProvider && settings.editable) chip.textContent = provider.credential_conflict ? "Check key" : provider.active || scanProvider.active ? "On" : provider.enabled || scanProvider.enabled ? "Needs setup" : "Off";
     if (form.classList.contains("renderer-form") && settings.editable) chip.textContent = provider.active ? "Enabled" : provider.enabled ? "Needs setup" : "Off";
     chip.dataset.active = String(provider.active || Boolean(scanProvider?.active));
+    chip.dataset.status = ["Active", "On", "Enabled"].includes(chip.textContent) ? "active"
+      : chip.textContent === "Off" ? "off" : "warning";
     const status = form.querySelector(".provider-status");
     const details = [!settings.editable ? "Storage unavailable" : provider.active ? "Active"
       : provider.enabled ? "Enabled but not available" : "Off"];
@@ -718,7 +720,7 @@ function drawTiers() {
     const badge = document.createElement("span");
     badge.className = "source-badge";
     badge.dataset.source = tierSources[name];
-    badge.textContent = {env: "Environment · locked", admin: "Admin saved", default: "Built-in default", unavailable: "Unavailable"}[tierSources[name]];
+    badge.textContent = "Environment · locked";
     if (tierSources[name] === "env") {
       li.append(badge);
       const explanation = document.createElement("p");

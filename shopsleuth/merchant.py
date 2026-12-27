@@ -4,7 +4,7 @@ from itertools import zip_longest
 import re
 from urllib.parse import urlsplit, urljoin
 from bs4 import BeautifulSoup
-from . import research, renderers, searx
+from . import business_registry, research, renderers, searx
 from .fetch import fetch, normalise
 
 IDENTITY = re.compile(r"\b(?:operated by|owned by|operator of|owns and operates|owns and runs|portfolio of|subsidiary of|trading as|part of|retail (?:businesses|brands|websites))\b",re.I)
@@ -173,6 +173,7 @@ def _read(url,own,domain,blocked,*,follow=False):
         if renderers.is_challenge(soup):
             return None
         facts,signals,names,numbers=inspect(soup,domain,own)
+        registry_claims=business_registry.claims(soup,final) if own and research.hostname(final)==domain else {}
         if facts and "merchant_history" in signals:
             date=soup.find("meta",property="article:published_time")
             stamp=date.get("content","") if date else ""
@@ -194,13 +195,13 @@ def _read(url,own,domain,blocked,*,follow=False):
                     return _read(next_url,False,domain,blocked)
     except Exception:
         return None
-    if not facts and numbers:
+    if not facts and (numbers or registry_claims.get("ids") or registry_claims.get("names")):
         facts=["A business registration number is published on the page; it has not yet been independently confirmed."]
     if not facts:
         return None
     return {"source":"Merchant website disclosure" if own else "External merchant disclosure",
             "url":final,"facts":facts+["Published claims, not independent confirmation of ownership or reliability."],
-            "signals":signals,"merchant_names":names,"merchant_nzbns":numbers}
+            "signals":signals,"merchant_names":names,"merchant_nzbns":numbers,"_registry_claims":registry_claims}
 
 def collect(url,blocked,settings,focus,allow_own):
     # Only the configured SearXNG transport. Never increase paid Brave calls.

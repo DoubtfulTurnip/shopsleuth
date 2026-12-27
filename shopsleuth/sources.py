@@ -26,7 +26,7 @@ class ProviderHTTPError(ValueError):
         super().__init__("Provider query failed.")
 
 
-def provider_json(url, *, params=None, headers=None, body=None, deadline=7, maximum=1024 * 1024, pending_status=None):
+def provider_json(url, *, params=None, headers=None, body=None, deadline=7, maximum=1024 * 1024, pending_status=None, jsonp_callback=None):
     method = "POST" if body is not None else "GET"
     expires = time.monotonic() + deadline + 3
     with requests.Session() as session:
@@ -54,6 +54,15 @@ def provider_json(url, *, params=None, headers=None, body=None, deadline=7, maxi
                     raise ValueError("Provider response exceeded its retrieval limits.")
             if time.monotonic() >= expires:
                 raise ValueError("Provider response exceeded its retrieval limits.")
+    # ABN Lookup's documented JSONP endpoint. Parse one exact wrapper as
+    # JSON; never execute the provider's JavaScript or accept a different wrapper.
+    if jsonp_callback is not None:
+        if jsonp_callback != 'callback':
+            raise ValueError('Unknown callback')
+        raw = bytes(content).strip().removesuffix(b';').strip()
+        if not raw.startswith(b'callback(') or not raw.endswith(b')'):
+            raise ValueError('Provider returned invalid JSONP.')
+        content = raw[len(b'callback('):-1]
     data = json.loads(content)
     if not isinstance(data, dict):
         raise ValueError("Provider response had an unexpected shape.")
@@ -199,7 +208,7 @@ def synthesis(evidence, deadline=15, *, settings=None, budget_fraction=1, diagno
     def priority(item):
         if set(item.get("signals",[])).intersection({"verified_threat","verified_product_recall","possible_product_recall","registry_domain_match"}):
             return 0
-        if item.get("source","").startswith("Retailer website") or any(s.startswith("merchant_") for s in item.get("signals",[])):
+        if item.get("source","").startswith("Retailer website") or any(s.startswith("merchant_") or s=="registry_record_found" for s in item.get("signals",[])):
             return 1
         facts=" ".join(item.get("facts", []))
         if "Matching product identifiers" in facts or "Published rating " in facts:

@@ -42,14 +42,8 @@ def exercise(browser, base, width):
     expect(page.get_by_role("heading",name="Other scanning services")).to_be_visible()
     expect(page.get_by_role("heading",name="Downloaded threat lists")).to_be_visible()
     expect(page.get_by_text("CheckPhish (new scan)",exact=True)).to_be_visible()
-    other=page.locator("#other-security-sources")
-    expect(other).to_be_visible()
-    expect(page.get_by_text("VirusTotal",exact=True)).to_be_hidden()
-    other.focus()
-    page.keyboard.press("Enter")
-    expect(page.get_by_text("VirusTotal",exact=True)).to_be_visible()
-    page.keyboard.press("Enter")
-    expect(page.get_by_text("VirusTotal",exact=True)).to_be_hidden()
+    expect(page.locator("#other-security-sources")).to_have_count(0)
+    expect(page.get_by_text("VirusTotal",exact=True)).to_have_count(0)
     urlscan=page.locator("details:has(form[data-provider='urlscan'])")
     urlscan.locator(":scope > summary").click()
     expect(urlscan.get_by_label("API key", exact=True)).to_be_visible()
@@ -64,6 +58,28 @@ def exercise(browser, base, width):
         urlscan.get_by_label("Allow new website scans").check()
         urlscan.get_by_role("button",name="Save changes").click()
         expect(urlscan.locator(".provider-state")).to_have_text("On")
+    # The currently active card and a disabled card use semantic colours
+    # independent of dark/light theme or palette. Inject an isolated fixture
+    # chip for the warning colour; actual warning text mapping is checked below.
+    active = urlscan.locator(".provider-state")
+    off = page.locator(".provider-state[data-status='off']").first
+    expect(active).to_have_attribute("data-status", "active")
+    expect(off).to_have_text("Off")
+    page.evaluate("""() => {
+        const warning=document.createElement("span");
+        warning.className="provider-state";
+        warning.dataset.status="warning";
+        warning.id="fixture-warning-colour";
+        warning.textContent="Not ready";
+        document.querySelector(".admin-content").append(warning);
+    }""")
+    for theme in ("dark", "light"):
+        for palette in ("blue", "amber", "plum", "evergreen"):
+            page.evaluate("([theme,palette])=>{document.documentElement.dataset.theme=theme;document.documentElement.dataset.palette=palette}", [theme,palette])
+            expect(active).to_have_css("background-color", "rgb(212, 248, 227)")
+            expect(off).to_have_css("background-color", "rgb(255, 224, 228)")
+            expect(page.locator("#fixture-warning-colour")).to_have_css("background-color", "rgb(255, 240, 189)")
+    page.evaluate("document.querySelector('#fixture-warning-colour').remove()")
     expect(urlscan.get_by_label("API key", exact=True)).to_have_value("")
     expect(urlscan.get_by_label("API key", exact=True)).to_have_attribute("placeholder","********")
     expect(urlscan.get_by_label("Search previous scans")).to_be_checked()
@@ -131,8 +147,24 @@ def exercise(browser, base, width):
     page.get_by_role("button",name="Remove and disable").click()
     expect(scan.locator(".provider-state")).to_have_text("Off")
     scan.locator(":scope > summary").click()
+    expect(page.get_by_role("heading",name="Business registration")).to_be_visible()
+    for name in ("gleif","siren","companies_house","abn"):
+        card=page.locator(f"details:has(form[data-provider='{name}'])")
+        card.locator(":scope > summary").click()
+        expect(card.locator("input[type=password]")).to_have_count(0 if name in ("gleif","siren") else 1)
+        expect(card.get_by_label("Daily lookup requests cap")).to_be_visible()
+        expect(card.get_by_role("button",name="Test connection")).to_be_visible()
+        expect(card.locator("[data-security-usage]")).not_to_have_text("Usage not loaded.")
+        if name=="gleif":
+            card.get_by_label("Enable this provider").check()
+            card.get_by_label("Daily lookup requests cap").fill("7")
+            card.get_by_role("button",name="Save changes").click()
+            expect(card.locator(".provider-state")).to_have_text("On")
+            expect(card.get_by_label("Daily lookup requests cap")).to_have_value("7")
+        assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+        card.locator(":scope > summary").click()
     for name in (n for n in PROVIDERS if n != "urlscan_private"):
-        security = name in ("web_risk","urlscan","phishtank","urlhaus","checkphish","urlscan_private","dns_context","rdap_context","nzbn")
+        security = name in ("web_risk","urlscan","phishtank","urlhaus","checkphish","urlscan_private","dns_context","rdap_context","nzbn","gleif","companies_house","abn","siren")
         reveal_admin_menu(page)
         page.get_by_role("link",name="Security & reputation" if security else "Search & AI").click()
         card = page.locator(f"details:has(form[data-provider='{name}'])")
@@ -185,6 +217,18 @@ def exercise(browser, base, width):
             turn_off.click()
             page.get_by_role("dialog").get_by_role("button",name="Disable provider").click()
             expect(card.locator(".provider-state")).to_have_text("Off")
+    def warning_settings(route):
+        response = route.fetch()
+        data = response.json()
+        data["providers"]["urlscan"]["credential_conflict"] = True
+        route.fulfill(status=response.status, content_type="application/json", body=json.dumps(data))
+    page.route("**/api/admin/settings", warning_settings)
+    page.goto(base+"/admin/settings#security-reputation")
+    page.reload()
+    warning = page.locator("details:has(form[data-provider='urlscan']) .provider-state")
+    expect(warning).to_have_text("Check key")
+    expect(warning).to_have_attribute("data-status", "warning")
+    expect(warning).to_have_css("background-color", "rgb(255, 240, 189)")
     assert not errors, errors
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     context.close()
