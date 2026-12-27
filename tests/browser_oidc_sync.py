@@ -43,7 +43,7 @@ def exercise(browser, base, database, width):
     page.get_by_role("link",name="Refresh account from sign-in provider").click()
     expect(page.get_by_role("status").filter(has_text="Account and group membership refreshed.")).to_be_visible()
     page.goto(base+"/admin/identity")
-    expect(page.get_by_role("heading",name="Login button icon")).to_be_visible()
+    expect(page.get_by_role("heading",name="Login button",exact=True)).to_be_visible()
     expect(page.locator("#login-icon-form")).to_be_visible()
     page.locator("#login-icon-file").set_input_files({"name":"synthetic.png","mimeType":"image/png","buffer":base64.b64decode(PNG)})
     page.get_by_role("button",name="Save icon",exact=True).click()

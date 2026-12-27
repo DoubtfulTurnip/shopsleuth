@@ -255,7 +255,7 @@ def exercise(browser, base, width, height, output, database):
     page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("The retailer rate limited this request (HTTP 429).", exact=False).first).to_be_visible()
     expect(page.get_by_text("The shop is limiting requests. This does not tell us whether it is safe.")).to_be_visible()
-    assert page.locator("#report").bounding_box()["y"] < page.locator(".community-stats").bounding_box()["y"]
+    expect(page.locator(".community-stats")).to_be_hidden()
     page.get_by_role("link", name="View report").click()
     expect(page.locator("#headline")).to_be_focused()
     expect(action).to_be_hidden()
@@ -293,7 +293,7 @@ def exercise(browser, base, width, height, output, database):
     page.evaluate("(report) => showReport(report, null)", merchant_report)
     expect(page.get_by_text("Shop investigation", exact=True)).to_be_visible()
     expect(page.get_by_text("Business registration record found. We could not confirm the website belongs to that business.")).to_be_hidden()
-    page.get_by_text("Shop details and checks",exact=True).click()
+    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("Business registration record found. We could not confirm the website belongs to that business.")).to_be_visible()
     expect(page.get_by_role("link",name="View source E2")).to_be_visible()
     expect(page.get_by_role("heading", name="Some useful evidence")).to_be_visible()
@@ -303,9 +303,7 @@ def exercise(browser, base, width, height, output, database):
     expect(page.get_by_role("heading", name="Alternative listings by country")).to_have_count(0)
     expect(page.get_by_text("Published business name: Example Retail Ltd.")).to_be_visible()
     expect(page.get_by_text("Third-party selling is reported.", exact=False)).to_be_visible()
-    expect(page.get_by_text("AI-assisted assessment",exact=True)).to_be_visible()
-    expect(page.get_by_text("Check the individual marketplace seller.",exact=True)).to_be_hidden()
-    page.get_by_text("AI-assisted assessment",exact=True).click()
+    expect(page.get_by_role("heading",name="AI-assisted assessment")).to_be_visible()
     expect(page.get_by_text("Check the individual marketplace seller.",exact=True)).to_be_visible()
     expect(page.get_by_role("link", name="View source E99")).to_have_count(0)
     page.get_by_role("link", name="View source E1").first.click()
@@ -319,7 +317,7 @@ def exercise(browser, base, width, height, output, database):
         "evidence": [{**REPORT["evidence"][0], "signals": ["possible_product_recall"]}]}
     page.evaluate("(report) => showReport(report, null)", product_report)
     expect(page.get_by_role("heading", name="Your observed prices")).to_be_hidden()
-    page.get_by_text("Shop details and checks",exact=True).click()
+    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_role("heading", name="Your observed prices")).to_be_visible()
     expect(page.get_by_text("NZD 77.95", exact=True)).to_be_visible()
     expect(page.get_by_role("heading", name="Possible product recall")).to_be_visible()
@@ -327,7 +325,7 @@ def exercise(browser, base, width, height, output, database):
         "product": {**product_report["shopping"]["product"], "listing": None, "hint": {"name": "Desk lamp", "brand": "Example", "mpn": "L1"}}}}
     page.evaluate("(report) => showReport(report, null)", fallback_report)
     expect(page.get_by_role("heading", name="Product details you supplied")).to_be_hidden()
-    page.get_by_text("Shop details and checks",exact=True).click()
+    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_role("heading", name="Product details you supplied")).to_be_visible()
     expect(page.get_by_text("These details are a research lead", exact=False)).to_be_visible()
     expect(page.get_by_role("heading", name="Price comparison")).to_have_count(0)
@@ -351,7 +349,15 @@ def exercise(browser, base, width, height, output, database):
     expect(page.get_by_text("Business register checks are not enabled.")).to_be_hidden()
     if output:
         page.locator("#report").screenshot(path=str(output / f"limited-evidence-{width}.png"), animations="disabled")
-    page.get_by_text("Shop details and checks",exact=True).click()
+    page.set_viewport_size({"width":320,"height":844})
+    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    expect(page.get_by_role("heading",name="More verification needed")).to_be_visible()
+    expect(page.get_by_role("heading",name="What should I do?")).to_be_visible()
+    expect(page.get_by_text("See all sources and checks",exact=True)).to_be_visible()
+    if output:
+        page.locator("#report").screenshot(path=str(output / "limited-evidence-320.png"), animations="disabled")
+    page.set_viewport_size({"width":width,"height":height})
+    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("Business register checks are not enabled.")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     region.select_option("AUTO")
@@ -447,6 +453,8 @@ def exercise(browser, base, width, height, output, database):
     panel.get_by_role("button",name="Save answer").click()
     expect(panel.get_by_label("Your unsaved answer (not used)")).to_have_value("Unsaved synthetic note")
     expect(page.locator("#status")).to_contain_text("Report ready")
+    expect(page.get_by_text("Seen on: Instagram")).to_be_hidden()
+    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("Seen on: Instagram")).to_be_visible()
     assert selected[0] == {"action":"answer","field":"source","value":"instagram"}
     assert selected[1] == {"action":"skip","field":"product_name","value":""}

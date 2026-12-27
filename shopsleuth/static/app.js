@@ -72,7 +72,7 @@ function bestAlternative(parent, shopping) {
   const link = safeEvidenceLink(section, "View listing at " + best.retailer, best.url);
   link.classList.add("button", "secondary");
   if (best.seller_country) append(section, "small", "Seller lists " + best.seller_country + ".");
-  append(section, "small", "Matching product details and listed price only. Check seller, stock, shipping and checkout total. No guarantee the seller is safe.");
+  append(section, "small", "Listed price only. Verify seller, delivery and checkout total.");
   return true;
 }
 
@@ -188,13 +188,13 @@ function merchantContext(parent, merchant, evidence) {
   evidenceCitations(registryNote, registration, evidence);
 }
 
-function shoppingOverview(parent, shopping, evidence) {
+function shoppingOverview(parent, detailsParent, shopping, evidence) {
   const productApplicable = shopping.mode !== "merchant" && shopping.product?.applicable !== false;
   const priceApplicable = productApplicable && shopping.price_applicable !== false;
   const overview = append(parent, "div", "", "shopping-overview");
   overview.dataset.mode = productApplicable ? "product" : "merchant";
   const cards = append(overview, "div", "", "shopping-cards");
-  cards.dataset.mode = overview.dataset.mode;
+  cards.dataset.mode = productApplicable && !priceApplicable ? "product-limited" : overview.dataset.mode;
   const ratings = [["website", "Shop reputation"]];
   if (productApplicable && shopping.product) ratings.push(["product", "Product reputation"]);
   for (const [key, title] of ratings) {
@@ -227,7 +227,8 @@ function shoppingOverview(parent, shopping, evidence) {
       append(price, "p", shopping.offers.length ? "Lower-priced listings found. Compare listings below." : "No cheaper identical product was verified.");
     }
   }
-  const investigationDetails = disclosure(parent, "Shop details and checks");
+  const investigationDetails = append(detailsParent, "section", "", "report-explanation");
+  append(investigationDetails, "h3", "Shop details and checks");
   merchantContext(investigationDetails, shopping.merchant, evidence);
   if (productApplicable && shopping.product?.lead && !listing) {
     const lead = shopping.product.lead;
@@ -320,7 +321,7 @@ function shoppingOverview(parent, shopping, evidence) {
     }
   }
   if (listing?.published_rating || shopping.reviews.length) {
-    const list = append(disclosure(parent, "Read published review sources"), "section", "", "shopping-list");
+    const list = append(detailsParent, "section", "", "shopping-list");
     append(list, "h3", "Published ratings");
     if (listing?.published_rating) append(list, "p", "Original shop lists " + listing.published_rating.rating.toFixed(1) + "/5 from " + listing.published_rating.count + " ratings or reviews. Not independently audited.");
     for (const review of shopping.reviews) {
@@ -368,9 +369,12 @@ function showReport(result, context) {
   if (result.ai_status === "unavailable") {
     append(summary, "p", "AI analysis was unavailable. The report uses the evidence we could gather.", "field-help");
   }
-  if (result.shopping) shoppingOverview(summary, result.shopping, result.evidence);
+  const evidenceParent = append(report, "details", "", "shopping-details");
+  append(evidenceParent, "summary", "See all sources and checks");
+  if (result.shopping) shoppingOverview(summary, evidenceParent, result.shopping, result.evidence);
   if (result.ai_explanation) {
-    const explanation = append(disclosure(summary, "AI-assisted assessment"), "div", "", "report-explanation");
+    const explanation = append(evidenceParent, "section", "", "report-explanation");
+    append(explanation, "h3", "AI-assisted assessment");
     append(explanation, "p", result.ai_explanation.summary);
     append(explanation, "small", "AI interprets available findings and may be wrong. Review the supporting evidence.");
     evidenceCitations(explanation, result.ai_explanation.evidence_ids, result.evidence);
@@ -379,7 +383,7 @@ function showReport(result, context) {
     append(summary, "p", "AI analysis is not configured. The report uses the evidence we could gather.", "field-help");
   }
   if (context?.product_clues) {
-    const clues = append(summary, "section", "", "private-context");
+    const clues = append(evidenceParent, "section", "", "private-context");
     append(clues, "h3", "Your saved product clues");
     const messages = {
       used: "Your product details helped guide research. They do not verify the original listing.",
@@ -389,15 +393,10 @@ function showReport(result, context) {
     append(clues, "p", messages[context.product_clues] || "Your product details were saved privately.");
   }
   if (context && (context.source && context.source !== "Not specified" || context.notes)) {
-    const privateContext = append(summary, "section", "", "private-context");
+    const privateContext = append(evidenceParent, "section", "", "private-context");
     append(privateContext, "h3", "Your private notes and source");
     if (context.source && context.source !== "Not specified") append(privateContext, "p", "Seen on: " + context.source);
     if (context.notes) append(privateContext, "p", context.notes, "private-notes");
-  }
-  let evidenceParent = report;
-  {
-    evidenceParent = append(report, "details", "", "shopping-details");
-    append(evidenceParent, "summary", "See all sources and checks");
   }
   const grid = append(evidenceParent, "div", "", "report-grid");
   const evidence = append(grid, "section", "", "report-evidence");
