@@ -98,6 +98,8 @@ def exercise(browser, base, width):
         urlscan.screenshot(path=os.environ["SHOP_SECURITY_PREVIEW"], animations="disabled")
     # A single profile field covers both URLScan operations.
     page.goto(base+"/profile")
+    page.locator(".advanced-profile > summary").click()
+    page.locator(".profile-provider > summary").filter(has_text="urlscan.io").click()
     expect(page.get_by_role("heading",name="urlscan.io",exact=True)).to_have_count(1)
     page.goto(base+"/admin/settings#security-reputation")
     urlscan=page.locator("details:has(form[data-provider='urlscan'])")

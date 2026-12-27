@@ -63,6 +63,7 @@ def exercise(browser, base, width, height, output, database):
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.goto(base)
     expect(page.get_by_role("link", name="Sign in with Authentik")).to_be_visible()
+    expect(page.locator("#sample-title")).to_be_visible()
     expect(page.get_by_role("link", name="Feedback", exact=True)).to_have_count(0)
     if width >= 912:
         expect(page.locator(".landing-editorial")).to_be_visible()
@@ -477,7 +478,9 @@ def exercise(browser, base, width, height, output, database):
     preference.check()
     page.get_by_role("button", name="Save preference").click()
     expect(page.locator("#statistics-status")).to_have_text("Preference saved.")
+    page.locator(".advanced-profile > summary").click()
     expect(page.get_by_role("heading", name="Your API keys")).to_be_visible()
+    page.locator(".profile-provider > summary").filter(has_text="Brave Search").click()
     expect(page.get_by_role("heading", name="Brave Search")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     page.get_by_role("link", name="Feedback", exact=True).click()
@@ -499,6 +502,7 @@ def exercise(browser, base, width, height, output, database):
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     page.goto(base + "/admin/notifications")
     expect(page.locator('.admin-section-nav [aria-current="page"]')).to_have_text("Notifications")
+    page.locator(".notification-card").filter(has=page.locator("#smtp-title")).locator("summary").first.click()
     panel = page.locator('form[data-channel="smtp"]')
     expect(panel.get_by_label("SMTP host and port")).to_be_enabled()
     expect(panel.locator('[data-source="endpoint"] .source-badge')).to_have_count(0)
@@ -529,7 +533,8 @@ def exercise(browser, base, width, height, output, database):
         expect(menu).to_have_attribute("open", "")
         assert settings_nav.bounding_box()["x"] < page.locator(".admin-content").bounding_box()["x"]
     reveal_admin_menu(page)
-    expect(appearance).to_have_attribute("aria-current", "location")
+    expect(settings_nav.locator('[data-section-link="overview-title"]')).to_have_attribute("aria-current", "location")
+    expect(page.locator("#overview-summary")).to_be_visible()
     expect(page.locator("#retailer-tools")).to_be_hidden()
     fetch_tools.focus()
     fetch_tools.press("Enter")
@@ -715,17 +720,17 @@ def exercise(browser, base, width, height, output, database):
     reveal_admin_menu(page)
     settings_nav.get_by_role("link", name="Search & AI").click()
     ollama = page.locator("details").filter(has_text="Ollama (local)")
-    ollama.locator("summary").click()
+    ollama.locator("summary").first.click()
     expect(ollama.get_by_role("textbox", name="Installed model")).to_be_enabled()
     ollama.get_by_role("textbox", name="Installed model").fill("qwen3:4b")
     ollama.get_by_role("checkbox", name="Enable this provider").check()
-    ollama.get_by_role("button", name="Save Ollama (local)").click()
+    ollama.get_by_role("button", name="Save changes").click()
     dialog.get_by_role("button", name="Switch provider").click()
     expect(page.locator("#settings-status")).to_contain_text("Configure a fixed private Ollama endpoint")
     openrouter = page.locator("details:has(form[data-provider='openrouter'])")
     catalog = [f"example/model-{i:04}" for i in range(350)] + ["example/sample"]
     page.route("**/api/admin/openrouter-models", lambda route: route.fulfill(json={"models": catalog}))
-    openrouter.locator("summary").click()
+    openrouter.locator("summary").first.click()
     model = openrouter.get_by_label("Available models")
     expect(model.locator("option")).to_have_count(352)
     search = openrouter.get_by_label("Filter models")
@@ -749,11 +754,11 @@ def exercise(browser, base, width, height, output, database):
         price.fill("")
         expect(price).not_to_have_attribute("aria-invalid","true")
         openrouter.get_by_role("checkbox", name="Enable this provider").check()
-        openrouter.get_by_role("button", name="Save OpenRouter").click()
+        openrouter.get_by_role("button", name="Save changes").click()
         expect(openrouter.locator(".provider-save-status")).to_contain_text("Required before enabling")
         expect(price).to_have_attribute("aria-invalid","true")
         openrouter.get_by_role("button", name="Save configuration only").click()
-        expect(openrouter.locator(".provider-status")).to_contain_text("Credential: set")
+        expect(credential).to_have_attribute("placeholder", "********")
         expect(openrouter.get_by_role("checkbox", name="Enable this provider")).not_to_be_checked()
         with patch("shopsleuth.sources.provider_json", return_value={"data": {"id": "example/sample", "pricing": {"prompt": "0.0000001", "completion": "0.0000003"}}}) as lookup:
             search.fill("sample")
@@ -764,9 +769,10 @@ def exercise(browser, base, width, height, output, database):
             expect(openrouter.get_by_label("Output price", exact=False)).to_have_value("0.3")
             lookup.assert_called_once_with("https://openrouter.ai/api/v1/model/example/sample")
         openrouter.get_by_role("checkbox", name="Enable this provider").check()
-        openrouter.get_by_role("button", name="Save OpenRouter").click()
+        openrouter.get_by_role("button", name="Save changes").click()
         dialog.get_by_role("button", name="Switch provider").click()
         expect(openrouter.locator(".provider-state")).to_have_text("Active")
+        openrouter.locator(".security-danger > summary").click()
         openrouter.get_by_role("button", name="Remove credential and disable provider").click()
         dialog.get_by_role("button", name="Remove and disable").click()
         expect(openrouter.locator(".provider-state")).to_have_text("Off")
@@ -778,20 +784,22 @@ def exercise(browser, base, width, height, output, database):
     page.reload()
     reveal_admin_menu(page)
     page.get_by_role("link", name="Search & AI").click()
-    direct.locator("summary").click()
+    direct.locator("summary").first.click()
     expect(direct.get_by_label("Available models").locator("option[value='gpt-example']")).to_have_count(1)
     expect(direct.get_by_label("Model", exact=True)).not_to_be_editable()
     direct.get_by_label("Available models").select_option("gpt-example")
     expect(direct.get_by_label("Model", exact=True)).to_have_value("gpt-example")
     expect(direct.get_by_label("Input price", exact=False)).to_have_value("")
+    direct.locator(".security-danger > summary").click()
     direct.get_by_role("button", name="Remove credential and disable provider").click()
     dialog.get_by_role("button", name="Remove and disable").click()
-    expect(direct.locator(".provider-status")).to_contain_text("Credential: not set")
+    expect(direct.get_by_label("Replace credential")).to_have_attribute("placeholder","Not configured")
     brave = page.locator("details:has(form[data-provider='brave'])")
-    brave.locator("summary").click()
+    brave.locator("summary").first.click()
     brave.get_by_label("Replace credential").fill("synthetic-ui-key")
     brave.get_by_role("checkbox", name="Enable this provider").check()
-    brave.get_by_role("button", name="Save Brave Search").click()
+    brave.get_by_role("button", name="Save changes").click()
+    brave.locator(".security-danger > summary").click()
     expect(brave.get_by_role("button", name="Disable provider", exact=True)).to_be_enabled()
     remove = brave.get_by_role("button", name="Remove credential and disable provider")
     remove.click()
@@ -925,14 +933,14 @@ def exercise(browser, base, width, height, output, database):
         reveal_admin_menu(page)
         page.get_by_role("link", name="Search & AI").click()
         brave = page.locator("details:has(form[data-provider='brave'])")
-        brave.locator("summary").click()
+        brave.locator("summary").first.click()
         expect(brave.get_by_label("Replace credential")).to_be_disabled()
         expect(brave.locator("#ownership-brave-secret")).to_contain_text("Configured by BRAVE_SEARCH_API_KEY")
         expect(brave.locator("#ownership-brave-secret .source-badge")).to_have_text("Environment · locked")
         expect(brave.get_by_label("Replace credential")).to_have_value("")
         expect(brave.get_by_label("Replace credential")).to_have_attribute("aria-describedby", "ownership-brave-secret")
         local = page.locator("details").filter(has_text="Local search")
-        local.locator("summary").click()
+        local.locator("summary").first.click()
         expect(local.get_by_label("Approved endpoint")).to_be_enabled()
         expect(local.locator('option[value="http://10.10.10.12:8080"]')).to_have_count(1)
     assert not failures, failures
@@ -991,6 +999,50 @@ def member_preview(browser, base, output):
     context.close()
 
 
+def responsive_new_controls(browser, base):
+    context = browser.new_context(ignore_https_errors=True, viewport={"width": 320, "height": 844})
+    context.add_cookies([{"name": "__Host-shopsleuth", "value": SID, "url": base, "secure": True}])
+    page = context.new_page()
+    failures = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    for route, selector in [("/", "#shopping-region"), ("/history", "#history-title"),
+                            ("/profile", ".advanced-profile > summary"), ("/admin/settings", "#overview-summary"),
+                            ("/admin/identity", "#identity-login-label"), ("/admin/notifications", ".notification-card > summary")]:
+        page.goto(base + route)
+        expect(page.locator(selector).first).to_be_visible()
+        if route == "/":
+            page.locator("#region-filter").fill("Zealand")
+            assert page.locator("#shopping-region option[value='NZ']").evaluate("el => !el.hidden")
+            assert page.locator("#shopping-region option[value='US']").evaluate("el => el.hidden")
+            page.locator("#shopping-region").select_option("NZ")
+            expect(page.locator("#region-filter")).to_have_value("")
+        if route == "/admin/identity":
+            label = page.locator("#identity-login-label")
+            if label.is_enabled():
+                initial = label.input_value()
+                label.fill("Synthetic sign-in label")
+                page.get_by_role("button",name="Save label",exact=True).click()
+                expect(page.locator("#identity-login-label-status")).to_have_text("Label saved.")
+                expect(page.locator("#login-label-preview")).to_have_text("Synthetic sign-in label")
+                label.fill(initial)
+                page.get_by_role("button",name="Save label",exact=True).click()
+                expect(page.locator("#login-label-preview")).to_have_text(initial)
+        for width in (320, 390, 1440):
+            page.set_viewport_size({"width": width, "height": 844})
+            for mode in ("dark", "light"):
+                for palette in ("sage", "blue", "amber", "evergreen", "plum"):
+                    page.evaluate("""([mode,palette]) => {
+                        const root = document.documentElement;
+                        if (mode === "light") root.dataset.theme = mode;
+                        else delete root.dataset.theme;
+                        root.dataset.palette = palette;
+                    }""", [mode,palette])
+                    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth"), (route,width,mode,palette)
+    assert not failures, failures
+    context.close()
+    print("New shopper and admin controls: 320/390/1440 px, five palettes, light/dark passed")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         database = str(Path(temp) / "preview.db")
@@ -1025,5 +1077,6 @@ if __name__ == "__main__":
                 for viewport in [(390, 844), (1440, 900)]:
                     exercise(browser, f"https://127.0.0.1:{server.server_port}", *viewport, output, database)
                 member_preview(browser, f"https://127.0.0.1:{server.server_port}", output)
+                responsive_new_controls(browser, f"https://127.0.0.1:{server.server_port}")
         finally:
             server.shutdown()

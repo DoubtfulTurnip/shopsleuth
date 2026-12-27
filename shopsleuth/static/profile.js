@@ -53,7 +53,13 @@ function render(data) {
     clear.addEventListener("click", async () => {
       if (await confirmAction("Remove personal key?", "Your checks will use the administrator’s key, if available.", "Remove key")) change(name, null, input);
     });
-    container.append(form);
+    const card = document.createElement("details");
+    card.className = "profile-provider";
+    const summary = document.createElement("summary");
+    summary.textContent = (labels[name] || name) + " - " + (provider.personal ? "Personal key saved" : provider.enabled ? "Available" : "Off");
+    card.append(summary, form);
+    if (provider.conflict) card.open = true;
+    container.append(card);
   }
 }
 async function change(name, value, input) {

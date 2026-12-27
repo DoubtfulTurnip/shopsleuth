@@ -75,7 +75,9 @@ def history(path, owner, secret, page):
     now = int(time.time())
     with connection(path) as db:
         jobs = db.execute(
-            "SELECT j.id,j.url,j.status,j.created,j.finished,c.projection AS preview "
+            "SELECT j.id,j.url,j.status,j.created,j.finished,c.projection AS preview,j.result, "
+            "EXISTS(SELECT 1 FROM job_context x WHERE x.job_id=j.id) OR "
+            "EXISTS(SELECT 1 FROM job_product_hint x WHERE x.job_id=j.id) AS private_context "
             "FROM jobs j LEFT JOIN share_candidates c ON c.job_id=j.id "
             "WHERE j.owner=? AND j.created>=? ORDER BY j.created DESC,j.id DESC LIMIT ? OFFSET ?",
             (owner, now - PERIOD, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE)).fetchall()
@@ -86,6 +88,19 @@ def history(path, owner, secret, page):
     for row in jobs[:PAGE_SIZE]:
         value = dict(row)
         value["preview"] = json.loads(value["preview"]) if value["preview"] and value["status"] == "done" else None
+        # Only the authenticated owner sees these titles and broad explanations.
+        # Do not expose a sensitivity classification or full report in history.
+        private_context = value.pop("private_context")
+        report = json.loads(value.pop("result") or "{}")
+        shopping = report.get("shopping") if isinstance(report, dict) else None
+        product = shopping.get("product") if isinstance(shopping, dict) else None
+        listing = product.get("listing") if isinstance(product, dict) else None
+        name = listing.get("name") if isinstance(listing, dict) else None
+        value["title"] = name[:120] if isinstance(name, str) and name.strip() else (urlsplit(value["url"]).hostname or "Website check")
+        value["share_reason"] = (
+            "Private details were added to this check." if private_context else
+            "Only checks that meet the privacy and evidence requirements can be shared."
+        ) if value["status"] == "done" and not value["preview"] else None
         result.append(value)
     return {"jobs": result, "shares": [_view(row, secret, now) for row in shares[:PAGE_SIZE]],
             "page": page, "more": len(jobs) > PAGE_SIZE or len(shares) > PAGE_SIZE}

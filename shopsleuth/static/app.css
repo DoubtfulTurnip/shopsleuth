@@ -782,3 +782,14 @@ body {
   .brand-mark-surface {fill:Highlight;}
   .brand-mark-line {stroke:HighlightText;}
 }
+
+/* Compact shopper and account flows. */
+.progress-content { min-width: 0; }
+#check-runtime { margin: .4rem 0 0; font-variant-numeric: tabular-nums; }
+.inspection-desk[data-stage="checking"] .community-stats { display: none; }
+.region-filter { display: block; margin-block: .5rem; }
+.region-filter input { width: 100%; }
+.sample-report { margin-top: 1rem; }
+.advanced-profile > summary, .profile-provider > summary { cursor: pointer; font-weight: 650; padding-block: .65rem; }
+.profile-provider { border-top: 1px solid var(--line, currentColor); padding-block: .4rem; }
+.notification-card { margin-bottom: 1rem; }

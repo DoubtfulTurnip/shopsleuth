@@ -9,7 +9,7 @@
   const sections = new Map(
     [...content.querySelectorAll("[data-admin-section]")].map(section => [section.dataset.adminSection, section]),
   );
-  const preferredSection = "appearance-title";
+  const preferredSection = "overview-title";
   let activeSection = null;
   // Native disclosure works with keyboard and without JavaScript. Desktop
   // always shows the sidebar; narrow screens can collapse it to one row.

@@ -31,7 +31,7 @@ def exercise(browser, base, width, name):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(base + "/admin/settings#search-tools")
     card = page.locator(f"details:has(form[data-provider='{name}'])")
-    card.locator("summary").click()
+    card.locator("summary").first.click()
     expect(card.get_by_label("Available models")).to_be_disabled()
     card.locator('input[name="secret"]').fill(KEY)
     card.locator('button[type="submit"]').click()

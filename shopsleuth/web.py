@@ -15,7 +15,7 @@ from .config import Config
 from .confirmation import required as confirmation_required
 from .policy import LOGIN_DEFAULT, LOGIN_FIELD, release, semantic_version
 from .db import QueueFull, connection, deployment_health, enqueue, get_job, initialise
-from .fetch import UnsafeURL, normalise
+from .fetch import UnsafeURL, normalise, normalise_shopper_url
 from .regions import REGIONS, DEFAULT_REGION
 from .settings import InvalidSettings, RevisionConflict, SettingsUnavailable, app_policy, read_settings, save_settings, worker_settings, evidence_scope
 
@@ -634,7 +634,7 @@ def create_app(settings=None):
         if not isinstance(raw, str):
             return jsonify(error="Enter a website or product URL."), 400
         try:
-            url = normalise(raw.strip(), app.config["BLOCKED_SUFFIXES"])
+            url = normalise_shopper_url(raw, app.config["BLOCKED_SUFFIXES"])
             limits = app_policy(database, app.config["SHOPSLEUTH_SETTINGS_KEY"])
             context = community.prepare(app.config["SECRET_KEY"], session["owner"], url, body)
             product_hint = product_details.prepare(app.config["SECRET_KEY"], session["owner"], url, body)

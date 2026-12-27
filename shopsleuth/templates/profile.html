@@ -18,7 +18,7 @@
     <div class="shell topbar-inner">
       {% include 'site_brand.html' %}
       <div class="topbar-tools">{% include 'feedback_link.html' %}{% include 'theme_toggle.html' %}</div>
-      <nav class="workspace-nav" aria-label="Account"><a class="button nav-action" href="{{ url_for('index') }}">Home</a></nav>
+      <nav class="workspace-nav" aria-label="Account"><a class="button nav-action" href="{{ url_for('index') }}">New check</a><a class="button nav-action" href="{{ url_for('history_page') }}">History</a></nav>
     </div>
   </header>
   <main id="main" class="shell workspace profile-workspace">
@@ -42,12 +42,13 @@
       <p id="statistics-status" role="status" aria-live="polite">Loading preference…</p>
     </section>
     </div>
-    <section class="admin-section" aria-labelledby="api-heading">
-      <h2 id="api-heading">Your API keys</h2>
+    <details class="report advanced-profile">
+      <summary id="api-heading">Advanced: your own API keys</summary>
+      <h2>Your API keys</h2>
       <p>API keys let a service recognise your own account. If you add one here, it is used for your checks instead of the administrator’s key. Your saved keys are encrypted and never shown. The administrator still controls which services are available and their limits. Remove your personal key to use the administrator’s key again, if available. Only enabled services can use your key. Optional active security scans also require you to choose the service when submitting each eligible product check.</p>
       <p id="profile-status" role="status" aria-live="polite">Loading…</p>
       <div id="profile-providers"></div>
-    </section>
+    </details>
   </main>
 </body>
 </html>

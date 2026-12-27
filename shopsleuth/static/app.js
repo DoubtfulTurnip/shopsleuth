@@ -15,8 +15,11 @@ function append(parent, tag, text, className) {
 
 function showProgress(state, title, detail, hostname) {
   if (!panel || !status) return;
-  if (!panel.hidden && panel.dataset.state === state && status.textContent.includes(title)) return;
+  if (!panel.hidden && panel.dataset.state === state && status.textContent.includes(title) && panel.dataset.detail === detail) return;
+  panel.dataset.detail = detail;
   panel.dataset.state = state;
+  const runtime = document.querySelector("#check-runtime");
+  if (runtime) runtime.hidden = !["starting", "queued", "running", "waiting"].includes(state);
   panel.hidden = false;
   const content = document.createDocumentFragment();
   append(content, "strong", title);
@@ -479,6 +482,30 @@ let closedState = false;
 let completedCount = 0;
 let lastPollState = null;
 let requestGeneration = 0;
+let checkStarted = null;
+const checkRuntime = document.querySelector("#check-runtime");
+const elapsedLabel = document.querySelector("#check-elapsed");
+const savedLabel = document.querySelector("#check-saved");
+function updateElapsed() {
+  if (!elapsedLabel || checkStarted === null || checkRuntime.hidden) return;
+  const seconds = Math.floor((Date.now() - checkStarted) / 1000);
+  elapsedLabel.textContent = "Elapsed on this page: " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+if (checkRuntime) setInterval(updateElapsed, 1000);
+const regionFilter = document.querySelector("#region-filter");
+const regionSelect = document.querySelector("#shopping-region");
+regionFilter?.addEventListener("input", () => {
+  const query = regionFilter.value.trim().toLocaleLowerCase();
+  for (const option of regionSelect.options) {
+    option.hidden = !option.selected && option.value !== "AUTO" && option.value !== "WORLD" &&
+      !option.textContent.toLocaleLowerCase().includes(query) && option.value.toLowerCase() !== query;
+  }
+  for (const group of regionSelect.querySelectorAll("optgroup")) group.hidden = [...group.children].every(option => option.hidden);
+});
+regionSelect?.addEventListener("change", () => {
+  regionFilter.value = "";
+  regionFilter.dispatchEvent(new Event("input"));
+});
 
 function readCurrentAnswer() {
   if (currentQuestion === "source") return questionInput?.querySelector(":checked")?.value || "";
@@ -523,6 +550,7 @@ function showQuestion(state, moveFocus = false) {
   if (count < completedCount) return;
   completedCount = count;
   const saved = Object.values(state.completed || {}).filter(value => value === "answer").length;
+  if (savedLabel) savedLabel.textContent = saved ? " | " + saved + (saved === 1 ? " optional answer saved" : " optional answers saved") : "";
   document.querySelector("#question-saved").textContent = saved ? saved + (saved === 1 ? " answer saved." : " answers saved.") : "";
   if (currentQuestion === state.question) return;
   // If another tab answered a question, keep any unsaved draft rather than
@@ -699,6 +727,9 @@ function setFormBusy(busy) {
 }
 function resetQuestions() {
   requestGeneration++;
+  checkStarted = Date.now();
+  if (savedLabel) savedLabel.textContent = "";
+  if (elapsedLabel) elapsedLabel.textContent = "Elapsed on this page: 0:00";
   currentQuestion = null; questionBusy = false;
   closedState = false; completedCount = 0; lastPollState = null;
   if (questionPanel) {
@@ -739,7 +770,9 @@ async function pollJob(id, hostname = "") {
     if (result.status === "queued") {
       showProgress("queued", "Queued", "Waiting for your check to start.", hostname);
     } else if (result.status === "running") {
-      showProgress("running", "Checking sources", "We are looking for information from available sources.", hostname);
+      showProgress("running", "Checking sources", result.intake?.open ?
+        "Gathering information. Optional questions can help identify your item." :
+        "The investigation is running. We'll show the report when the checks finish.", hostname);
     }
     showQuestion(result.intake);
     await new Promise(resolve => setTimeout(resolve, 1000));
@@ -751,14 +784,14 @@ async function pollJob(id, hostname = "") {
 form?.addEventListener("submit", async event => {
   event.preventDefault();
   if (form.querySelector('button[type="submit"]').disabled) return;
-  const url = form.querySelector("#url").value;
+  const url = form.querySelector("#url").value.trim();
   const payload = {url, intake: true};
   const scans = scanControls.filter(c => c.checked).map(c => c.value);
   if (scans.length) { payload.active_scans = scans; payload.intake = false; }
   if (refreshNext) { payload.refresh = true; refreshNext = false; }
   if (form.elements.region.value) payload.region = form.elements.region.value;
   let hostname = "";
-  try { hostname = new URL(url).hostname; } catch (_) {}
+  try { hostname = new URL(url.includes("://") ? url : "https://" + url).hostname; } catch (_) {}
   setFormBusy(true); resetQuestions();
   report.hidden = true;
   showProgress("starting", "Sending link", "", hostname);
