@@ -263,12 +263,12 @@ def enqueue(path, owner, url, *, max_active_jobs=DEFAULTS["max_active_jobs"],
             if previous:
                 return previous["id"]
         duplicate = db.execute(
-            "SELECT jobs.id FROM jobs LEFT JOIN job_context ON job_context.job_id=jobs.id LEFT JOIN job_product_hint ON job_product_hint.job_id=jobs.id LEFT JOIN job_evidence_scope ON job_evidence_scope.job_id=jobs.id LEFT JOIN job_region ON job_region.job_id=jobs.id LEFT JOIN job_active_scans ON job_active_scans.job_id=jobs.id WHERE owner=? AND url=? AND NOT EXISTS (SELECT 1 FROM job_intake i WHERE i.job_id=jobs.id AND i.closed=0) AND COALESCE(job_active_scans.providers,'[]')=? AND COALESCE(job_region.region,'WORLD')=? AND COALESCE(job_context.fingerprint, '')=? AND COALESCE(job_product_hint.fingerprint, '')=? AND (? OR NOT EXISTS (SELECT 1 FROM share_candidates c WHERE c.job_id=jobs.id)) AND (status IN ('queued','running') "
+            "SELECT jobs.id FROM jobs LEFT JOIN job_context ON job_context.job_id=jobs.id LEFT JOIN job_product_hint ON job_product_hint.job_id=jobs.id LEFT JOIN job_evidence_scope ON job_evidence_scope.job_id=jobs.id LEFT JOIN job_region ON job_region.job_id=jobs.id LEFT JOIN job_active_scans ON job_active_scans.job_id=jobs.id WHERE owner=? AND url=? AND NOT EXISTS (SELECT 1 FROM job_intake i WHERE i.job_id=jobs.id AND i.closed=0) AND COALESCE(job_active_scans.providers,'[]')=? AND COALESCE(job_region.region,'WORLD')=? AND COALESCE(job_context.fingerprint, '')=? AND COALESCE(job_product_hint.fingerprint, '')=? AND (? OR NOT EXISTS (SELECT 1 FROM share_candidates c WHERE c.job_id=jobs.id)) AND (? OR NOT EXISTS (SELECT 1 FROM community_eligibility e WHERE e.job_id=jobs.id)) AND (status IN ('queued','running') "
             "OR (?=0 AND status='done' AND finished>? AND COALESCE(job_evidence_scope.scope, '')=? AND COALESCE(started, created) >= "
             "MAX(COALESCE((SELECT updated_at FROM runtime_settings WHERE id=1), 0), "
             "COALESCE((SELECT updated_at FROM user_profiles WHERE owner=jobs.owner), 0)))) "
             "ORDER BY created DESC LIMIT 1",
-            (owner, url, consent, region, context[0] if context else "", product_hint[0] if product_hint else "", int(share_candidate), int(refresh), now - 900, evidence_scope),
+            (owner, url, consent, region, context[0] if context else "", product_hint[0] if product_hint else "", int(share_candidate), int(not (context or product_hint)), int(refresh), now - 900, evidence_scope),
         ).fetchone()
         if duplicate:
             return duplicate["id"]

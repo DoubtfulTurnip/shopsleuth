@@ -625,6 +625,27 @@ const questionInput = document.querySelector("#question-input");
 const questionMessage = document.querySelector("#question-message");
 const questionLate = document.querySelector("#question-late");
 const questionDraft = document.querySelector("#question-draft");
+const draftActions = document.querySelector("#question-draft-actions");
+const questionUseNext = document.querySelector("#question-use-next");
+const questionReuseCopy = document.querySelector("#question-reuse-copy");
+const questionActions = questionForm?.querySelector(".question-actions");
+const precheckDetails = document.querySelector("#precheck-details");
+const precheckFields = [...(precheckDetails?.querySelectorAll("[data-intake-field]") || [])];
+const precheckConflict = document.querySelector("#precheck-conflict");
+let lateMode = false;
+let checkFinished = false;
+let preservedDraft = null;
+function precheckValues() {
+  return Object.fromEntries(precheckFields.map(field => [field.dataset.intakeField, field.value.trim()]).filter(([,value]) => value));
+}
+function clearPrecheck() {
+  for (const field of precheckFields) field.value = "";
+  if (precheckDetails) precheckDetails.open = false;
+  updatePrecheckConflict();
+}
+function updatePrecheckConflict() {
+  if (precheckConflict) precheckConflict.hidden = !(Object.keys(precheckValues()).length && scanControls.some(control => control.checked));
+}
 const questionTitle = document.querySelector("#question-title");
 const questionHelp = document.querySelector("#question-help");
 const questionFields = {
@@ -677,8 +698,11 @@ function closeQuestions(message, preserveDraft = true, mayHaveSaved = false) {
   if (!questionPanel || closedState) return;
   closedState = true;
   const hadFocus = questionForm.contains(document.activeElement);
-  const draft = preserveDraft ? (currentQuestion === "source" ? questionInput.querySelector(":checked")?.closest("label")?.textContent.trim() || "" : readCurrentAnswer().trim()) : "";
+  const raw = preserveDraft ? readCurrentAnswer().trim() : "";
+  const draft = raw && currentQuestion === "source" ? questionInput.querySelector(":checked")?.closest("label")?.textContent.trim() || raw : raw;
+  preservedDraft = draft && currentQuestion ? {field:currentQuestion, value:raw} : null;
   questionForm.hidden = true;
+  if (questionReuseCopy) questionReuseCopy.disabled = !checkFinished;
   if (draft) {
     questionTitle.textContent = mayHaveSaved ? "Keep your draft" : "Your answer wasn't saved";
     questionLate.querySelector('label[for="question-draft"]').textContent = mayHaveSaved ?
@@ -698,12 +722,66 @@ function closeQuestions(message, preserveDraft = true, mayHaveSaved = false) {
   }
 }
 
+// Sealing intake is still the immutable privacy boundary. Keep the question
+// editable on-screen as a local draft only; a later check is always explicit.
+function switchToDraft() {
+  if (!currentQuestion || closedState || !draftActions) return;
+  closedState = true;
+  lateMode = true;
+  questionActions.hidden = true;
+  draftActions.hidden = false;
+  questionUseNext.disabled = !checkFinished;
+  questionPanel.querySelector(".question-caption").textContent = "Optional draft";
+  questionHelp.textContent = "Research has moved on. Take your time; this draft stays on this page and is not used for the current report.";
+  questionMessage.textContent = "You can use this answer in another check once the report is ready.";
+}
+
+function finishQuestionDraft() {
+  checkFinished = true;
+  if (questionReuseCopy) questionReuseCopy.disabled = false;
+  if (questionUseNext) questionUseNext.disabled = false;
+  if (!lateMode) return;
+  // A passive, empty question shouldn't get in the way of a completed report.
+  if (!readCurrentAnswer().trim() && !questionPanel.contains(document.activeElement)) {
+    questionPanel.hidden = true;
+    currentQuestion = null;
+    lateMode = false;
+  } else {
+    questionMessage.textContent = "Your report is ready. This draft was not used. Choose Use in another check if you want to include it.";
+  }
+}
+
+function reuseQuestionDraft() {
+  if (!checkFinished || !precheckDetails) return;
+  const draft = lateMode ? {field:currentQuestion,value:readCurrentAnswer().trim()} : preservedDraft;
+  const field = draft && precheckFields.find(input => input.dataset.intakeField === draft.field);
+  if (!field || !draft.value) {
+    questionMessage.textContent = "Enter an answer before using it in another check.";
+    return;
+  }
+  field.value = draft.value;
+  preservedDraft = null;
+  currentQuestion = null;
+  questionDraft.value = "";
+  lateMode = false;
+  questionPanel.hidden = true;
+  revealSearch(false);
+  precheckDetails.open = true;
+  updatePrecheckConflict();
+  field.focus({preventScroll:true});
+  field.scrollIntoView({block:"nearest", behavior:"instant"});
+}
+
 function showQuestion(state, moveFocus = false) {
   if (!questionPanel || closedState) return;
   if (questionBusy) { lastPollState = state; return; }
   if (state && Object.keys(state.completed || {}).length < completedCount) return;
   if (!state || !state.open || !questionFields[state.question]) {
     const uncertain = state?.completed?.[currentQuestion] === "answer";
+    if (currentQuestion && !uncertain && !checkFinished && state && !state.open) {
+      switchToDraft();
+      return;
+    }
     closeQuestions(uncertain ? "A response was saved, but we couldn't confirm it matches this draft. Copy it if you want to keep it." :
       "The check has moved on. This answer was not used. You can copy it for your own reference.", true, uncertain);
     return;
@@ -755,7 +833,7 @@ function showQuestion(state, moveFocus = false) {
   // Animate only the new question heading, never the reading area.
   questionTitle.classList.remove("question-enter");
   requestAnimationFrame(() => questionTitle.classList.add("question-enter"));
-  if (moveFocus || document.activeElement === status) {
+  if (moveFocus) {
     questionTitle.focus({preventScroll: true});
     questionTitle.scrollIntoView({block:"nearest",behavior:"instant"});
   }
@@ -820,13 +898,25 @@ document.querySelector("#question-copy")?.addEventListener("click", async () => 
   try { await navigator.clipboard.writeText(questionDraft.value); questionMessage.textContent = "Draft copied."; }
   catch { questionDraft.focus(); questionDraft.select(); questionMessage.textContent = "Select and copy the draft."; }
 });
-document.querySelector("#question-dismiss")?.addEventListener("click", () => {
+function dismissQuestionDraft() {
   questionDraft.value = "";
+  preservedDraft = null;
+  currentQuestion = null;
+  lateMode = false;
+  questionInput.replaceChildren();
   questionPanel.hidden = true;
   if (report && !report.hidden) report.querySelector("#headline")?.focus({preventScroll:true});
-});
+}
+document.querySelector("#question-dismiss")?.addEventListener("click", dismissQuestionDraft);
+document.querySelector("#question-dismiss-draft")?.addEventListener("click", dismissQuestionDraft);
+questionUseNext?.addEventListener("click", reuseQuestionDraft);
+questionReuseCopy?.addEventListener("click", reuseQuestionDraft);
 
 const scanControls = form ? [...form.querySelectorAll('input[name="active_scans"]')] : [];
+for (const field of [...precheckFields, ...scanControls]) {
+  field.addEventListener("input", updatePrecheckConflict);
+  field.addEventListener("change", updatePrecheckConflict);
+}
 function rememberJob(id) {
   // Store only the opaque, owner-scoped job reference, never URL or answers.
   try { if (id) sessionStorage.setItem(storageKey, id); else sessionStorage.removeItem(storageKey); } catch (_) {}
@@ -894,11 +984,17 @@ function resetQuestions() {
   if (elapsedLabel) elapsedLabel.textContent = "Elapsed on this page: 0:00";
   currentQuestion = null; questionBusy = false;
   closedState = false; completedCount = 0; lastPollState = null;
+  lateMode = false; checkFinished = false; preservedDraft = null;
   if (questionPanel) {
     questionPanel.hidden = true; questionInput.replaceChildren();
     // A late save from the previous generation cannot re-enable our new controls.
     questionForm.querySelectorAll("button,input,textarea").forEach(control => control.disabled = false);
     questionDraft.value = ""; questionLate.hidden = true;
+    questionActions.hidden = false;
+    draftActions.hidden = true;
+    questionUseNext.disabled = true;
+    questionReuseCopy.disabled = true;
+    questionPanel.querySelector(".question-caption").textContent = "While we check · Optional";
     document.querySelector("#question-saved").textContent = "";
   }
 }
@@ -915,8 +1011,9 @@ async function pollJob(id, hostname = "") {
     if (result.status === "done") {
       showReport(result.report, result.context);
       showProgress("done", "Report ready", "See what we found and what we could not check.", hostname);
+      finishQuestionDraft();
       if (questionBusy) lastPollState = result.intake || {open:false,completed:{}};
-      else {
+      else if (!lateMode) {
         const uncertain = result.intake?.completed?.[currentQuestion] === "answer";
         closeQuestions(uncertain ? "Your report is ready. A response was saved, but we couldn't confirm it matches this draft." :
           "Your report is ready. This unsaved answer was not used.", true, uncertain);
@@ -955,8 +1052,15 @@ form?.addEventListener("submit", async event => {
   event.preventDefault();
   if (form.querySelector('button[type="submit"]').disabled) return;
   const url = form.querySelector("#url").value.trim();
-  const payload = {url, intake: true};
+  const details = precheckValues();
+  const payload = {url, intake: !Object.keys(details).length, ...details};
   const scans = scanControls.filter(c => c.checked).map(c => c.value);
+  if (scans.length && Object.keys(details).length) {
+    updatePrecheckConflict();
+    if (precheckDetails) precheckDetails.open = true;
+    precheckConflict?.scrollIntoView({block:"nearest",behavior:"instant"});
+    return;
+  }
   if (scans.length) { payload.active_scans = scans; payload.intake = false; }
   if (refreshNext) { payload.refresh = true; refreshNext = false; }
   if (form.elements.region.value) payload.region = form.elements.region.value;
@@ -973,8 +1077,10 @@ form?.addEventListener("submit", async event => {
       method: "POST", headers: {"Content-Type":"application/json", "X-CSRF-Token":csrf},
       body: JSON.stringify(payload)
     });
+    clearPrecheck(); // only after the server has accepted the check
     await pollJob(id, hostname);
   } catch (error) {
+    finishQuestionDraft();
     closeQuestions("Your unsaved answer was not used.");
     showProgress("error", "Could not finish the check", error.message, hostname);
   } finally {
@@ -992,6 +1098,7 @@ if (form) {
     status.tabIndex = -1; status.focus({preventScroll:true});
     pollJob(resume).catch(error => {
       rememberJob(null);
+      finishQuestionDraft();
       closeQuestions("Could not resume this check.");
       showProgress("error", "Could not resume the check", error.message);
     }).finally(() => setFormBusy(false));

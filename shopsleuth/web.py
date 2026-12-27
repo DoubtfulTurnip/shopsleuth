@@ -654,15 +654,15 @@ def create_app(settings=None):
             active_scans=body.get("active_scans",[])
             if not isinstance(active_scans,list) or any(not isinstance(n,str) or n not in LABELS for n in active_scans) or len(active_scans)>2:
                 raise ValueError("Choose listed scan providers.")
-            if active_scans and (product_hint or not community.candidate_allowed(url,body) or not eligible(url) or any(n not in snapshot.get("active_scan_limits",{}) for n in active_scans)):
+            if active_scans and (context or product_hint or not community.candidate_allowed(url,body) or not eligible(url) or any(n not in snapshot.get("active_scan_limits",{}) for n in active_scans)):
                 raise ValueError("Active scanning requires an eligible public HTTPS product link without private details and a configured provider.")
             # Do not open intake on private or scan-consented jobs, even if a client requests it.
             question_intake = intake_requested and not (context or product_hint or active_scans) and intake.eligible(raw.strip(), url)
             scope = evidence_scope(key, revision, snapshot, app.config["BLOCKED_SUFFIXES"], session["owner"])
             job_id = enqueue(database, session["owner"], url, max_active_jobs=limits["max_active_jobs"],
                              jobs_per_hour=limits["jobs_per_hour"], context=context,
-                             community_candidate=community.candidate_allowed(url, body), evidence_scope=scope,
-                             share_candidate=community.candidate_allowed(url, body) and not context and not active_scans, refresh=refresh,region=region,active_scans=active_scans,product_hint=product_hint,intake=question_intake)
+                             community_candidate=community.candidate_allowed(url, body) and not context and not product_hint, evidence_scope=scope,
+                             share_candidate=community.candidate_allowed(url, body) and not context and not product_hint and not active_scans, refresh=refresh,region=region,active_scans=active_scans,product_hint=product_hint,intake=question_intake)
         except UnsafeURL as error:
             return jsonify(error=str(error)), 400
         except QueueFull:
