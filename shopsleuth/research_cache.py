@@ -16,7 +16,7 @@ def source_scope(settings,blocked):
     # across app releases; any actual local search route/policy change misses.
     if settings.get("SHOPSLEUTH_SEARXNG_ENABLED")!="1" or not settings.get("SHOPSLEUTH_SEARXNG_URL"):
         return None
-    scope=json.dumps({"version":1,"endpoint":settings["SHOPSLEUTH_SEARXNG_URL"],
+    scope=json.dumps({"version":2,"endpoint":settings["SHOPSLEUTH_SEARXNG_URL"],
                       "blocked":sorted(set(blocked))},sort_keys=True)
     return hashlib.sha256(scope.encode()).hexdigest()
 

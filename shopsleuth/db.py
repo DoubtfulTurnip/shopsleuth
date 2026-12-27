@@ -24,6 +24,16 @@ CREATE TABLE IF NOT EXISTS evidence_cache (
     url TEXT PRIMARY KEY, result TEXT NOT NULL, expires INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS job_region (job_id TEXT PRIMARY KEY, region TEXT NOT NULL);
+-- Only fixed phase labels, scoped to a job; no retrieved text or details.
+CREATE TABLE IF NOT EXISTS job_progress (job_id TEXT PRIMARY KEY, phase TEXT NOT NULL);
+-- Coarse seven-day totals only, never tied to an owner, model, request or URL.
+CREATE TABLE IF NOT EXISTS ai_usage_daily (
+    day TEXT PRIMARY KEY, requests INTEGER NOT NULL, response_count INTEGER NOT NULL,
+    prompt_tokens INTEGER NOT NULL, completion_tokens INTEGER NOT NULL,
+    reasoning_tokens INTEGER NOT NULL, visible_tokens INTEGER NOT NULL,
+    token_reports INTEGER NOT NULL, reasoning_reports INTEGER NOT NULL,
+    cost_microusd INTEGER NOT NULL, cost_reports INTEGER NOT NULL
+);
 -- Separate encrypted, explicitly supplied public-product hints. No notes.
 CREATE TABLE IF NOT EXISTS job_product_hint (job_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, payload BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS job_intake (
@@ -311,6 +321,7 @@ def claim(path):
         )
         db.execute("DELETE FROM jobs WHERE created < ?", (now - 7 * 86400,))
         db.execute("DELETE FROM job_evidence_scope WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id=job_evidence_scope.job_id)")
+        db.execute("DELETE FROM job_progress WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id=job_progress.job_id) OR job_id IN (SELECT id FROM jobs WHERE status NOT IN ('running'))")
         db.execute("DELETE FROM job_intake WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id=job_intake.job_id)")
         db.execute("DELETE FROM job_product_hint WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id=job_product_hint.job_id)")
         db.execute("DELETE FROM job_context WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id=job_context.job_id)")
@@ -319,12 +330,13 @@ def claim(path):
         db.execute("DELETE FROM job_region WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id=job_region.job_id)")
         db.execute("DELETE FROM job_active_scans WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id=job_active_scans.job_id)")
         db.execute("DELETE FROM active_scan_usage WHERE day < date('now','-7 days')")
+        db.execute("DELETE FROM ai_usage_daily WHERE day <= date('now','-7 days')")
         db.execute("DELETE FROM research_refresh WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id=research_refresh.job_id)")
         db.execute("DELETE FROM sessions WHERE expires < ?", (now,))
         db.execute("DELETE FROM evidence_cache WHERE expires < ?", (now,))
         db.execute("DELETE FROM research_cache WHERE expires <= ?", (now,))
         job = db.execute(
-            "SELECT id, url, owner, EXISTS(SELECT 1 FROM job_intake WHERE job_id=jobs.id) AS has_intake, (SELECT payload FROM job_product_hint WHERE job_id=jobs.id) AS product_hint, COALESCE((SELECT providers FROM job_active_scans WHERE job_id=jobs.id),'[]') AS active_scans, COALESCE((SELECT region FROM job_region WHERE job_id=jobs.id),'WORLD') AS region, EXISTS(SELECT 1 FROM research_refresh r WHERE r.job_id=jobs.id) AS refresh_research, EXISTS(SELECT 1 FROM community_eligibility c WHERE c.job_id=jobs.id) "
+            "SELECT id, url, owner, EXISTS(SELECT 1 FROM job_intake WHERE job_id=jobs.id) AS has_intake, EXISTS(SELECT 1 FROM job_context WHERE job_id=jobs.id) AS private_context, (SELECT payload FROM job_product_hint WHERE job_id=jobs.id) AS product_hint, COALESCE((SELECT providers FROM job_active_scans WHERE job_id=jobs.id),'[]') AS active_scans, COALESCE((SELECT region FROM job_region WHERE job_id=jobs.id),'WORLD') AS region, EXISTS(SELECT 1 FROM research_refresh r WHERE r.job_id=jobs.id) AS refresh_research, EXISTS(SELECT 1 FROM community_eligibility c WHERE c.job_id=jobs.id) "
             "AS community_candidate, EXISTS(SELECT 1 FROM share_candidates c WHERE c.job_id=jobs.id) AS share_candidate FROM jobs WHERE status='queued' ORDER BY created LIMIT 1"
         ).fetchone()
         if job:
@@ -340,6 +352,7 @@ def finish(path, job_id, result, *, community_eligible=False, evidence_scope=Non
         )
         if updated.rowcount:
             db.execute("UPDATE job_intake SET closed=1 WHERE job_id=?", (job_id,))
+            db.execute("DELETE FROM job_progress WHERE job_id=?", (job_id,))
             if share_projection and result:
                 db.execute("UPDATE share_candidates SET projection=? WHERE job_id=?",
                            (json.dumps(share_projection), job_id))
@@ -354,6 +367,22 @@ def finish(path, job_id, result, *, community_eligible=False, evidence_scope=Non
                 db.execute("DELETE FROM community_eligibility WHERE job_id=?", (job_id,))
 
 
+JOB_PHASES=("retailer","research","business","ai","report")
+
+
+def record_job_phase(path, job_id, phase):
+    if phase not in JOB_PHASES:
+        return
+    with connection(path) as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM jobs WHERE id=? AND status='running'",(job_id,)).fetchone():
+            return
+        current=db.execute("SELECT phase FROM job_progress WHERE job_id=?", (job_id,)).fetchone()
+        if current and current["phase"] in JOB_PHASES and JOB_PHASES.index(current["phase"])>JOB_PHASES.index(phase):
+            return
+        db.execute("INSERT INTO job_progress VALUES (?,?) ON CONFLICT(job_id) DO UPDATE SET phase=excluded.phase",(job_id,phase))
+
+
 def get_job(path, owner, job_id):
     with connection(path) as db:
         row = db.execute(
@@ -362,6 +391,10 @@ def get_job(path, owner, job_id):
         if row:
             from .intake import public_state
             result = {"status": row["status"], "report": json.loads(row["result"]) if row["result"] else None}
+            if row["status"] == "running":
+                phase = db.execute("SELECT phase FROM job_progress WHERE job_id=?", (job_id,)).fetchone()
+                if phase and phase["phase"] in JOB_PHASES:
+                    result["phase"] = phase["phase"]
             state = public_state(db, job_id, row["status"])
             if state is not None:
                 result["intake"] = state
@@ -374,7 +407,7 @@ FETCH_TIERS = ("direct", "firecrawl", "browserless", "browserless_cloud", "overa
 FETCH_OUTCOMES = ("success", "unavailable", "refused", "no_product", "failed", "unsafe",
                   "rate_limit", "timeout", "network", "tls", "not_found", "auth", "budget",
                   "output_limit", "empty_response", "invalid_response", "configuration",
-                  "provider_unavailable", "no_evidence", "account_limit", "connection_only",
+                  "provider_unavailable", "routing_unavailable", "no_evidence", "account_limit", "connection_only",
                   "sample_loaded")
 
 
@@ -397,6 +430,53 @@ def record_fetch(path, tier, outcome):
                    (tier, outcome, hour))
 
 
+def record_ai_usage(path, usage):
+    """Record only aggregate, bounded numeric provider receipt metadata."""
+    import math
+    attempts=usage.get("attempts",[]) if isinstance(usage,dict) else []
+    if not isinstance(attempts,list):
+        return
+    fields=("prompt_tokens","completion_tokens","reasoning_tokens","visible_tokens")
+    totals={field:0 for field in fields}
+    requests=response_count=token_reports=reasoning_reports=cost_microusd=cost_reports=0
+    for receipt in attempts[:3]:
+        if not isinstance(receipt,dict) or receipt.get("phase") not in ("plan","summary","repair"):
+            continue
+        requests+=1
+        if receipt.get("finish") in ("stop","length","content_filter","tool_calls"):
+            response_count+=1
+        valid={field:receipt[field] for field in fields if type(receipt.get(field)) is int and 0<=receipt[field]<=2_000_000}
+        # Only display aggregates as received, never estimate reasoning from
+        # missing data; display a coverage count next to each number.
+        if "prompt_tokens" in valid and "completion_tokens" in valid:
+            token_reports+=1
+            totals["prompt_tokens"]+=valid["prompt_tokens"]
+            totals["completion_tokens"]+=valid["completion_tokens"]
+        if ("reasoning_tokens" in valid and "visible_tokens" in valid and "completion_tokens" in valid
+                and valid["reasoning_tokens"]+valid["visible_tokens"]==valid["completion_tokens"]):
+            reasoning_reports+=1
+            totals["reasoning_tokens"]+=valid["reasoning_tokens"]
+            totals["visible_tokens"]+=valid["visible_tokens"]
+        cost=receipt.get("cost_usd")
+        if type(cost) in (int,float) and math.isfinite(cost) and 0<=cost<=10:
+            cost_microusd+=round(cost*1_000_000)
+            cost_reports+=1
+    if not requests:
+        return
+    now=datetime.now(timezone.utc)
+    cutoff=datetime.fromtimestamp(now.timestamp()-7*86400,timezone.utc).strftime("%Y-%m-%d")
+    with connection(path) as db:
+        db.execute("DELETE FROM ai_usage_daily WHERE day<=?",(cutoff,))
+        values=(now.strftime("%Y-%m-%d"),requests,response_count,*[totals[f] for f in fields],
+                token_reports,reasoning_reports,cost_microusd,cost_reports)
+        db.execute("INSERT INTO ai_usage_daily VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(day) DO UPDATE SET "
+                   "requests=requests+excluded.requests,response_count=response_count+excluded.response_count,"
+                   "prompt_tokens=prompt_tokens+excluded.prompt_tokens,completion_tokens=completion_tokens+excluded.completion_tokens,"
+                   "reasoning_tokens=reasoning_tokens+excluded.reasoning_tokens,visible_tokens=visible_tokens+excluded.visible_tokens,"
+                   "token_reports=token_reports+excluded.token_reports,reasoning_reports=reasoning_reports+excluded.reasoning_reports,"
+                   "cost_microusd=cost_microusd+excluded.cost_microusd,cost_reports=cost_reports+excluded.cost_reports", values)
+
+
 def fetch_health(path):
     now = datetime.now(timezone.utc)
     cutoff = datetime.fromtimestamp(now.timestamp() - 7 * 86400, timezone.utc).strftime("%Y-%m-%d")
@@ -415,4 +495,12 @@ def fetch_health(path):
                                  (int(now.timestamp())-7*86400,)):
             if result["tier"] in groups and result["outcome"] in FETCH_OUTCOMES:
                 groups[result["tier"]]["latest"] = {"outcome": result["outcome"], "hour": result["checked_hour"]}
-        return {"counts": counts, "groups": groups, "cloud_requests": row["requests"] if row else 0}
+        usage=db.execute("SELECT COALESCE(SUM(requests),0) AS requests, COALESCE(SUM(response_count),0) AS responses, "
+                         "COALESCE(SUM(prompt_tokens),0) AS prompt_tokens, COALESCE(SUM(completion_tokens),0) AS completion_tokens, "
+                         "COALESCE(SUM(reasoning_tokens),0) AS reasoning_tokens, COALESCE(SUM(visible_tokens),0) AS visible_tokens, "
+                         "COALESCE(SUM(token_reports),0) AS token_reports, COALESCE(SUM(reasoning_reports),0) AS reasoning_reports, "
+                         "COALESCE(SUM(cost_microusd),0) AS cost_microusd, COALESCE(SUM(cost_reports),0) AS cost_reports "
+                         "FROM ai_usage_daily WHERE day>?",(cutoff,)).fetchone()
+        ai_usage=dict(usage)
+        ai_usage["known_cost_usd"]=ai_usage.pop("cost_microusd")/1_000_000
+        return {"counts": counts, "groups": groups, "cloud_requests": row["requests"] if row else 0, "ai_usage":ai_usage}

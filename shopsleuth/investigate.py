@@ -9,7 +9,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
 
-from . import domain_context, renderers, searx, research, urlscan, threat_feeds, regions, merchant, sources
+from . import domain_context, renderers, searx, research, urlscan, threat_feeds, regions, merchant, sources, trust
 from .classification import ordinary_product
 from .redaction import redact_credentials
 from .fetch import FetchFailure, UnsafeURL, fetch
@@ -260,7 +260,11 @@ def search(url, blocked, *, settings=None, region="NZ"):
     return results
 
 
-def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None, classify=None, research_cache=None, region=regions.DEFAULT_REGION, feed_lookup=None, active_scans=(), scan_lookup=None, product_hint=None, seal_intake=None, reserve_security=None):
+def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None, classify=None, research_cache=None, region=regions.DEFAULT_REGION, feed_lookup=None, active_scans=(), scan_lookup=None, product_hint=None, seal_intake=None, reserve_security=None, progress=None, ai_usage=None, allow_unconfirmed_discovery=True):
+    report_phase=progress or (lambda phase: None)
+    report_phase("retailer")
+    requested_region=region
+    private_intake=False
     evidence = []
     gaps = [SCOPE]
     search_configured = searx.enabled(settings) or bool(provider_setting("BRAVE_SEARCH_API_KEY", settings))
@@ -330,6 +334,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         # No independent research, shared evidence cache or active scan has
         # run yet. The owner may no longer change the immutable snapshot.
         product_hint, private, community_allowed = seal_intake()
+        private_intake=private
         if private or not community_allowed:
             research_cache = None
         if private:
@@ -367,6 +372,9 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     hint = product_hint if safe and not matched and not identified and redact_credentials(product_hint,settings)==product_hint else None
     plan_attempted=False
     ai_focus=None
+    actions_done=[]
+    candidate=None
+    report_phase("research")
     if not matched and safe:
         # Continue independent verification even when the target page refused
         # access. Never retry that URL through a different renderer.
@@ -394,24 +402,85 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         except Exception:
             gaps.append("Independent product or shop research could not be completed.")
         if searx.enabled(settings):
-            if sources.ai_configured(settings):
+            # A model may choose only predefined, applicable follow-ups after
+            # observing initial evidence. Deterministic identity and policy
+            # coverage never depend on the model succeeding.
+            has_identity=any("merchant_identity" in row.get("signals",[]) for row in evidence)
+            has_policy=any("merchant_policies" in row.get("signals",[]) for row in evidence)
+            has_shop_reviews=any(row.get("kind")=="website" for row in reviews)
+            has_product_reviews=any(row.get("kind")=="product" for row in reviews)
+            can_discover=(not homepage and not identified and not hint and not private_intake
+                          and allow_unconfirmed_discovery and not active_scans and not page_read)
+            actions=[]
+            if not has_identity: actions.append("identity")
+            if not has_policy: actions.append("policies")
+            if not has_shop_reviews: actions.append("complaints")
+            if can_discover: actions.extend(("product_identity","reviews","alternatives"))
+            elif identified and ordinary and not private_intake and allow_unconfirmed_discovery:
+                if not has_product_reviews: actions.append("reviews")
+                if not listings: actions.append("alternatives")
+            # Planning is unnecessary if only one possible action exists.
+            if sources.ai_configured(settings) and len(actions)>1:
                 plan_attempted=True
                 try:
                     clues=["Target page read" if page_read else "Target page unavailable",
-                           "Published review evidence found" if reviews else "No verified review evidence",
-                           "Published merchant identity found" if any("merchant_identity" in row.get("signals",[]) for row in evidence)
-                           else "No merchant identity evidence yet"]
-                    ai_focus=sources.research_focus(research.hostname(url),identified,settings=settings,clues=clues)
+                           "Published shop reviews found" if has_shop_reviews else "No verified shop reviews",
+                           "Published merchant identity found" if has_identity else "No merchant identity evidence",
+                           "Buyer policies found" if has_policy else "No verified buyer policies",
+                           "Product identified" if identified else "Original product not confirmed",
+                           "Independent product reviews found" if has_product_reviews else "No verified product reviews",
+                           "Alternative listings found" if listings else "No verified alternative listings"]
+                    opts={"settings":settings,"clues":clues,"allowed_actions":actions}
+                    if ai_usage is not None: opts["usage"]=ai_usage
+                    ai_focus=sources.research_actions(research.hostname(url),identified,**opts)
                 except Exception:
                     pass
-            # Identity may never be omitted because an AI selected a different
-            # focus. The second query follows the validated plan, if available.
-            focus=["identity"]
-            focus.append(next((f for f in (ai_focus or []) if f!="identity"),"policies"))
-            try:
-                evidence.extend(merchant.collect(url,blocked,settings,focus,allow_own=page_read and bool(listing_url)))
-            except Exception:
-                gaps.append("Merchant identity and policy research could not be completed.")
+            # Validate even a local planner result before dispatch; never call
+            # a URL or query suggested by a model.
+            if not isinstance(ai_focus,list) or len(ai_focus)>2 or any(not isinstance(a,str) or a not in actions for a in ai_focus):
+                ai_focus=None
+            elif len(set(ai_focus))!=len(ai_focus):
+                ai_focus=None
+            if can_discover:
+                try:
+                    lead=next((row for row in evidence if row.get("source")=="Unverified product listing lead"),None)
+                    index_title=(lead.get("facts",[""])[0].removeprefix("Search index title: ") if lead and lead.get("facts") else None)
+                    more, candidate, candidate_possible, candidate_listings=research.discover_unconfirmed(
+                        url,blocked,settings,region=requested_region if requested_region=="AUTO" else region,
+                        index_title=index_title,focus=tuple(a for a in (ai_focus or []) if a in ("product_identity","reviews","alternatives")),existing=evidence)
+                    evidence.extend(more)
+                    possible.extend(candidate_possible)
+                    listings.extend(candidate_listings)
+                    if candidate: actions_done.append("product_identity")
+                except Exception:
+                    gaps.append("Independent product candidate research could not be completed.")
+            elif identified and ordinary and not private_intake and allow_unconfirmed_discovery:
+                product_focus=next((a for a in (ai_focus or []) if a in ("reviews","alternatives")),None)
+                if product_focus:
+                    try:
+                        more,new_reviews,new_offers,new_possible,new_listings=research.followup_identified(
+                            url,identified,blocked,settings,region=region,focus=product_focus,existing=evidence)
+                        if more or new_reviews or new_offers or new_possible or new_listings: actions_done.append(product_focus)
+                        for current,extra in ((evidence,more),(reviews,new_reviews),(offers,new_offers),(possible,new_possible),(listings,new_listings)):
+                            seen={row.get("url") for row in current}
+                            for row in extra:
+                                if row.get("url") not in seen:
+                                    current.append(row)
+                                    seen.add(row.get("url"))
+                    except Exception:
+                        gaps.append("The additional product research could not be completed.")
+            report_phase("business")
+            # Mandatory identity research cannot be replaced with complaints
+            # just because the AI returned another focus.
+            focus=[] if has_identity else ["identity"]
+            if not has_policy: focus.append("policies")
+            if "complaints" in (ai_focus or []) or (not focus and not has_shop_reviews):
+                focus.append("complaints")
+            if focus:
+                try:
+                    evidence.extend(merchant.collect(url,blocked,settings,focus,allow_own=page_read and bool(listing_url),existing=evidence,actions_done=actions_done))
+                except Exception:
+                    gaps.append("Merchant identity and policy research could not be completed.")
     elif not matched:
         # Preserve the existing privacy-safe, unverified-reference fallback
         # for tokenised/private-looking pages; never open additional leads.
@@ -424,6 +493,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                 gaps.append("Independent search returned no usable references.")
         except Exception:
             gaps.append("Independent search could not be checked.")
+    report_phase("business")
     # Optional official business registration lookup. Only one directly
     # published, exactly attributed NZBN is eligible; no guessing or name search.
     nzbns={n for row in evidence
@@ -489,8 +559,10 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         item.update(id=f"E{index}", checked=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     ai_diagnostics=[]
     ai_options={"settings":settings}
+    if not matched and sources.ai_configured(settings): report_phase("ai")
     if sources.ai_configured(settings):
         ai_options["diagnostics"]=ai_diagnostics
+        if ai_usage is not None: ai_options["usage"]=ai_usage
     if plan_attempted:
         ai_options["budget_fraction"]=0.75
     try:
@@ -524,6 +596,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                        "configuration":"The configured AI model or pricing is incomplete.",
                        "refused":"The model did not complete this request.",
                        "provider_unavailable":"The AI provider could not complete the request.",
+                       "routing_unavailable":"No AI route meeting the selected model, supported response controls and price limit was available.",
                        "auth":"The AI provider rejected access.",
                        "rate_limit":"The AI provider reported a request limit.",
                        "account_limit":"The AI provider reported an account allowance problem.",
@@ -531,11 +604,19 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                        "network":"The AI provider connection could not complete.",
                        "no_evidence":"There was no evidence to summarize."}
         gaps.append("AI explanation not completed: "+reason_labels.get(ai_reason,"The configured AI did not return a usable response.")+" Evidence ratings remain independent.")
+    report_phase("report")
     shopping = redact_credentials(research.assessment(evidence, identified, reviews, offers, possible, listings, region, region_source=region_source), settings)
     shopping["mode"]="merchant" if homepage and not identified and not hint else "product"
     shopping["product"]["applicable"]=shopping["mode"]=="product"
     shopping["price_applicable"]=shopping["mode"]=="product" and bool(identified)
-    if not identified and not hint:
+    if candidate and not identified and not hint:
+        candidate_rows=[row for row in evidence if row.get("source")=="Unverified product discovery lead"]
+        if candidate_rows:
+            shopping["product"]["lead"]={**redact_credentials(candidate,settings),"evidence_ids":[row["id"] for row in candidate_rows]}
+            shopping["product"]["detail"]="A possible product was identified from a public description, but the original listing could not be verified."
+            if candidate.get("market_hint"):
+                shopping["candidate_market_hint"]=candidate["market_hint"]
+    elif not identified and not hint:
         lead = next((row for row in evidence if row.get("source")=="Unverified product listing lead"),None)
         if lead:
             shopping["product"]["detail"]="An indexed listing title was found, but the original product page could not be confirmed."
@@ -563,6 +644,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     if recall_signals.intersection({"verified_product_recall","possible_product_recall"}):
         shopping["warnings"].append("An official product recall notice may apply. Check its exact batch, model and jurisdiction before buying or using the product.")
     shopping["merchant"]=merchant_details
+    shopping["trust"]=trust.assessment(evidence,merchant_details,shopping["website"])
     shopping["coverage"].update(merchant_identity=merchant_details["identity"]["status"]=="reported",
                                 merchant_policies=merchant_details["policies"]["status"]=="reported",
                                 independent_merchant_sources=shopping["website"]["sources"])
@@ -581,12 +663,14 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     elif evidence:
         summary = ("We could not open the shop page, and did not find enough independent information to rate it."
                    if not page_read else "We found some information, but not enough to rate this shop.")
-        if merchant_details["identity"]["status"]=="reported":
+        if shopping["trust"]["identity"]["status"]=="corroborated":
+            summary="Cross-checked sources support the business identity. Shopping experience and the actual seller still need separate checks."
+        elif merchant_details["identity"]["status"]=="reported":
             summary="A source reports a relationship with the shop, but the operator and its reliability are not independently confirmed."
         elif merchant_details["history"]["status"]=="reported":
             summary="A directly read source provides historical operating or ownership information; the current operator remains unconfirmed."
-        if shopping["website"]["score"] is not None:
-            summary = "Independent published ratings give some insight into this shop. They do not guarantee safe shopping."
+        if shopping["website"]["score"] is not None and shopping["trust"]["identity"]["status"]!="corroborated":
+            summary = "Published customer reviews describe shopping experience, not whether a business or link is legitimate."
     else:
         summary = "No evidence was collected. This does not establish that the retailer is safe or unsafe."
     decision_ids=[row["id"] for row in evidence if any(flag in row.get("signals",[]) for flag in
@@ -596,8 +680,10 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         decision={"label":"Avoid this link","confidence":"High","detail":"A configured safety source reported this exact link."}
     elif concern or conflict or registration_concern or decision_ids or (shopping["website"]["score"] is not None and shopping["website"]["score"]<75):
         decision={"label":"Check carefully","confidence":"Moderate" if concern or conflict or registration_concern else "Low",
-                  "detail":"There are concerns or conflicting signals. Check the actual seller and buyer protection before paying."}
-    elif (merchant_details["identity"]["status"]=="reported" and (merchant_details["identity"]["names"] or merchant_details["coverage"]["registry_verified"])) or merchant_details["history"]["status"]=="reported" or shopping["website"]["sources"] or shopping["product"]["sources"]:
+                  "detail":("Published customer reviews suggest checking recent complaints and buyer protection. This is not evidence that a business is a scam."
+                            if not (concern or conflict or registration_concern or decision_ids) else
+                            "There are concerns or conflicting signals. Check the actual seller and buyer protection before paying.")}
+    elif shopping["trust"]["identity"]["status"]=="corroborated" or (merchant_details["identity"]["status"]=="reported" and (merchant_details["identity"]["names"] or merchant_details["coverage"]["registry_verified"])) or merchant_details["history"]["status"]=="reported" or shopping["website"]["sources"] or shopping["product"]["sources"]:
         decision={"label":"Some useful evidence","confidence":"Moderate" if shopping["website"]["confidence"]=="Moderate" else "Low",
                   "detail":"Published information helps you investigate further but does not establish a safe purchase."}
     else:
@@ -613,6 +699,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         "recommendation": "Avoid" if matched else "Caution" if concern or registration_concern or recall_signals.intersection({"verified_product_recall","possible_product_recall"}) else "Insufficient information",
         "confidence": "High" if matched else shopping["website"]["confidence"],
         "summary": summary,
-        "decision":decision,"ai_explanation": commentary, "ai_status":ai_status,"ai_reason":ai_reason,"research_plan_status":"available" if ai_focus else ("unavailable" if plan_attempted else "not_configured"), "shopping": shopping,
+        "decision":decision,"ai_explanation": commentary, "ai_status":ai_status,"ai_reason":ai_reason,"research_plan_status":"available" if ai_focus else ("unavailable" if plan_attempted else "not_configured"),
+        "research_actions_executed":sorted(set(a for a in actions_done if a in ("identity","policies","complaints","product_identity","reviews","alternatives"))), "shopping": shopping,
         "evidence": evidence, "limitations": gaps, "checked_at": int(time.time()),
     }
