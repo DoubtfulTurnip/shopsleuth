@@ -665,8 +665,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         shopping["warnings"].append("Published organization names conflict. Verify the actual operator before paying.")
     if merchant_details["marketplace"]["status"]=="reported":
         shopping["warnings"].append("Published information indicates a marketplace. Check the individual seller and its return policy.")
-    if recall_signals.intersection({"verified_product_recall","possible_product_recall"}) and not matched:
-        shopping["advice"]="Check the official recall notice and exact model, lot and jurisdiction before buying or using the product."
+    shopping["advice"]=trust.next_step(shopping,{signal for row in evidence for signal in row.get("signals",[])})
     if matched:
         summary = "The submitted URL matched a threat intelligence source."
     elif concern:

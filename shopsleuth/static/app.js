@@ -53,6 +53,19 @@ function disclosure(parent, title) {
   return append(details, "div", "", "disclosure-content");
 }
 
+function money(currency, amount) {
+  const number = Number(amount);
+  if (typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency) ||
+      amount === null || amount === "" || !Number.isFinite(number) || number < 0)
+    return String(currency || "") + " " + String(amount || "");
+  try {
+    return new Intl.NumberFormat("en-NZ", {style:"currency", currency, currencyDisplay:"code"})
+      .format(number).replace(/\u00a0/g, " ");
+  } catch (_) {
+    return currency + " " + amount;
+  }
+}
+
 function bestAlternative(parent, shopping) {
   const original = shopping.product?.listing;
   if (!original || !original.currency || !Number.isFinite(Number(original.price))) return;
@@ -67,8 +80,8 @@ function bestAlternative(parent, shopping) {
   const section = append(parent, "section", "", "best-alternative");
   append(section, "h3", local.length ? "Lowest matching local price we found" : "Lower-priced matching listing");
   const row = append(section, "div", "", "best-alternative-price");
-  append(row, "strong", best.currency + " " + best.price);
-  append(row, "span", "Listed saving " + best.currency + " " + (best.listed_saving || best.saving));
+  append(row, "strong", money(best.currency, best.price));
+  append(row, "span", "Listed saving " + money(best.currency, best.listed_saving || best.saving));
   const link = safeEvidenceLink(section, "View listing at " + best.retailer, best.url);
   link.classList.add("button", "secondary");
   if (best.seller_country) append(section, "small", "Seller lists " + best.seller_country + ".");
@@ -110,11 +123,11 @@ function regionalListings(parent, shopping, priceApplicable = true) {
       const row = append(group, "article", "", "shopping-row");
       safeEvidenceLink(row, offer.retailer, offer.url);
       if (!priceApplicable) append(row, "small", offer.name || "Independent product listing");
-      append(row, "strong", (priceApplicable ? "Matching product" : "Possible product reference") + (offer.price && offer.currency ? " · " + offer.currency + " " + offer.price : " · Price not confirmed"));
+      append(row, "strong", (priceApplicable ? "Matching product" : "Possible product reference") + (offer.price && offer.currency ? " · " + money(offer.currency, offer.price) : " · Price not confirmed"));
       if (!priceApplicable && candidateVariant(offer)) append(row, "small", candidateVariant(offer));
       if (!priceApplicable) append(row, "small", candidateLocation(offer));
       else if (offer.seller_country) append(row, "small", "Seller lists " + offer.seller_country);
-      if (priceApplicable && offer.listed_saving) append(row, "small", "Listed item price lower by " + offer.currency + " " + offer.listed_saving + " (not including shipping)");
+      if (priceApplicable && offer.listed_saving) append(row, "small", "Listed item price lower by " + money(offer.currency, offer.listed_saving) + " (not including shipping)");
       if (offer.stock === "OutOfStock") append(row, "small", "Listed as out of stock");
       append(row, "small", offer.delivery_listed ? "Delivery to your chosen country is listed. Check at checkout." : "Delivery to your chosen country and total cost are not confirmed.");
       append(row, "small", offer.note);
@@ -324,7 +337,7 @@ function uncertainProducts(parent, shopping) {
     if (variants) append(row, "small", variants);
     append(row, "small", candidateLocation(item));
     if (observed && item.currency && item.price) {
-      append(row, "strong", "Listed at " + item.currency + " " + item.price, "candidate-price");
+      append(row, "strong", "Listed at " + money(item.currency, item.price), "candidate-price");
       if (item.stock === "OutOfStock") append(row, "small", "Listed out of stock.");
       else if (item.stock === "InStock") append(row, "small", "Listed in stock.");
       append(row, "small", "Price and delivery at checkout not confirmed.");
@@ -349,7 +362,7 @@ function shoppingOverview(parent, detailsParent, shopping, evidence) {
     const price = append(cards, "section", "", "shopping-card");
     append(price, "h3", "Price comparison");
     if (listing?.price && listing.currency) {
-      append(price, "strong", listing.currency + " " + listing.price, "shopping-score");
+      append(price, "strong", money(listing.currency, listing.price), "shopping-score");
       append(price, "p", listing.name);
       if (listing.stock === "InStock") append(price, "small", "Listed as in stock. Not checked at checkout.");
     } else append(price, "strong", "Price not confirmed", "shopping-score");
@@ -395,7 +408,7 @@ function shoppingOverview(parent, detailsParent, shopping, evidence) {
       for (const item of observations) {
         const row = append(ledger, "li");
         const observed = new Date(typeof item.observed_at === "number" ? item.observed_at * 1000 : item.observed_at);
-        append(row, "strong", currency + " " + item.price);
+        append(row, "strong", money(currency, item.price));
         append(row, "small", (item.retailer || "Retailer") + (Number.isNaN(observed.getTime()) ? "" : " · " + observed.toLocaleDateString("en-NZ")));
       }
     }
@@ -450,7 +463,7 @@ function shoppingOverview(parent, detailsParent, shopping, evidence) {
     for (const offer of shopping.offers) {
       const row = append(list, "article", "", "shopping-row");
       safeEvidenceLink(row, offer.retailer, offer.url);
-      append(row, "strong", offer.currency + " " + offer.price + " · Save " + offer.currency + " " + offer.saving);
+      append(row, "strong", money(offer.currency, offer.price) + " · Save " + money(offer.currency, offer.saving));
       append(row, "small", offer.note);
     }
   }
