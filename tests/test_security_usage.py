@@ -51,7 +51,7 @@ class SecurityUsageTests(unittest.TestCase):
             with self.assertRaisesRegex(provider_probe.ProbeUnavailable,"no request was sent"):
                 provider_probe.probe(self.path,self.key,"web_risk")
             remote.assert_called_once()
-        with patch("shopsleuth.sources.provider_json") as remote:
+        with patch("shopsleuth.sources.provider_json") as remote, patch("shopsleuth.sources.pinned_ip", return_value="93.184.216.34"):
             with self.assertRaises(db.SecurityAllowance):
                 sources.threat(URL,settings={"WEB_RISK_API_KEY":"personal-fixture"},reserve_security=self.reserve)
             remote.assert_not_called()

@@ -12,6 +12,11 @@ KEY="fixture-not-a-real-provider-key"
 QUOTA={"limits":{"private":{period:{"limit":3,"remaining":3,"used":0} for period in ("day","hour","minute")}}}
 
 class ActiveScanTests(unittest.TestCase):
+    def setUp(self):
+        resolver = patch.object(scans, "pinned_ip", return_value="93.184.216.34")
+        resolver.start()
+        self.addCleanup(resolver.stop)
+
     def test_private_submission_and_result_never_return_raw_details(self):
         replies=[QUOTA,{"visibility":"private","url":URL,"uuid":ID},None,
                  {"task":{"visibility":"private","url":URL,"uuid":ID},"page":{"url":URL},

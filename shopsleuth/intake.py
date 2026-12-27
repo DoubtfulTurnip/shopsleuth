@@ -3,8 +3,7 @@ import json
 import time
 from urllib.parse import urlsplit
 
-from . import community, product_details, research
-from .classification import SENSITIVE
+from . import community, product_details
 from .db import connection
 
 QUESTION_FIELDS = ("product_name", "product_brand", "product_model", "product_barcode", "source", "notes")
@@ -18,8 +17,13 @@ class IntakeClosed(ValueError):
 
 def eligible(raw, url):
     original = urlsplit(raw)
-    return (not original.query and not original.fragment and research.safe_public_url(url)
-            and not SENSITIVE.search(urlsplit(url).path))
+    if original.query or original.fragment:
+        return False
+    try:
+        product_details.validate_hint_url(url)
+    except ValueError:
+        return False
+    return True
 
 
 def public_state(db, job_id, status):
@@ -37,11 +41,11 @@ def public_state(db, job_id, status):
             "completed": completed}
 
 
-def _stored_answers(db, job_id, secret):
+def _stored_answers(db, job_id, secret, url):
     values = {}
     hint = db.execute("SELECT payload FROM job_product_hint WHERE job_id=?", (job_id,)).fetchone()
     if hint:
-        data = product_details.decode(secret, hint["payload"])
+        data = product_details.decode(secret, hint["payload"], url)
         if data is None:
             raise IntakeClosed("Saved product details cannot be read. Continue without further answers.")
         values.update({field: data[key] for field, key in product_details.FIELDS.items()})
@@ -79,7 +83,7 @@ def answer(path, owner, secret, job_id, body):
             if completed[field] == action == "skip":
                 return state
             if completed[field] == action == "answer":
-                values = _stored_answers(db, job_id, secret)
+                values = _stored_answers(db, job_id, secret, job["url"])
                 expected = " ".join(value.split()) if field in product_details.FIELDS else value.strip()
                 if values.get(field) == expected:
                     return state
@@ -91,11 +95,9 @@ def answer(path, owner, secret, job_id, body):
         if action == "answer":
             if not value.strip():
                 raise ValueError("Enter an answer or choose Skip.")
-            values = _stored_answers(db, job_id, secret)
+            values = _stored_answers(db, job_id, secret, job["url"])
             values[field] = value
             if field in product_details.FIELDS:
-                if SENSITIVE.search(value):
-                    raise ValueError("Do not enter sensitive product details. You can skip this question.")
                 hint = product_details.prepare(secret, owner, job["url"], values)
                 db.execute("INSERT OR REPLACE INTO job_product_hint VALUES (?,?,?)", (job_id, *hint))
             else:
@@ -121,11 +123,11 @@ def seal(path, owner, secret, job_id):
     """
     with connection(path) as db:
         db.execute("BEGIN IMMEDIATE")
-        job = db.execute("SELECT status FROM jobs WHERE id=? AND owner=?", (job_id, owner)).fetchone()
+        job = db.execute("SELECT url,status FROM jobs WHERE id=? AND owner=?", (job_id, owner)).fetchone()
         if job is None or job["status"] != "running":
             raise IntakeClosed("Investigation is no longer running.")
         db.execute("UPDATE job_intake SET closed=1 WHERE job_id=?", (job_id,))
         row = db.execute("SELECT payload FROM job_product_hint WHERE job_id=?", (job_id,)).fetchone()
         private = row is not None or db.execute("SELECT 1 FROM job_context WHERE job_id=?", (job_id,)).fetchone() is not None
         community_allowed = db.execute("SELECT 1 FROM community_eligibility WHERE job_id=?", (job_id,)).fetchone() is not None
-        return (product_details.decode(secret, row["payload"]) if row else None, private, community_allowed)
+        return (product_details.decode(secret, row["payload"], job["url"]) if row else None, private, community_allowed)

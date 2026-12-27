@@ -6,7 +6,7 @@ import time
 
 from .db import connection
 from .settings import (KEYS, SHARED_ONLY, InvalidSettings, RevisionConflict, SettingsUnavailable,
-                       cipher, load, is_enabled, secret_for)
+                       cipher, load, is_enabled, secret_for, URLSCAN_NAMES, urlscan_config, urlscan_personal)
 from cryptography.fernet import InvalidToken
 
 
@@ -28,11 +28,14 @@ def view(db, box, owner, app_secret):
     _, settings = load(db, box)
     identity = db.execute("SELECT label, role FROM identity_directory WHERE owner=?",
                           (hmac.digest(app_secret.encode(), owner.encode(), "sha256").hex(),)).fetchone()
-    return {"revision": revision, "identity": dict(identity) if identity else {},
-            "providers": {name: {"personal": bool(keys.get(name)),
-                                 "global_configured": bool(secret_for(name, settings.get(name, {}))),
-                                 "enabled": is_enabled(name, settings.get(name, {}))}
-                          for name in KEYS if name not in SHARED_ONLY}}
+    providers = {name: {"personal": bool(keys.get(name)),
+                        "global_configured": bool(secret_for(name, urlscan_config(settings, name))),
+                        "enabled": is_enabled(name, settings.get(name, {}))}
+                 for name in KEYS if name not in SHARED_ONLY and name != "urlscan_private"}
+    personal, conflict = urlscan_personal(keys)
+    providers["urlscan"].update(personal=bool(personal or conflict), conflict=conflict,
+                               enabled=any(is_enabled(name, settings.get(name, {})) for name in URLSCAN_NAMES))
+    return {"revision": revision, "identity": dict(identity) if identity else {}, "providers": providers}
 
 
 def read_profile(path, key, owner, app_secret):
@@ -55,7 +58,15 @@ def save_profile(path, key, owner, app_secret, document):
         revision, keys = load_overrides(db, box, owner)
         if revision != document["revision"]:
             raise RevisionConflict
-        for name, value in document["keys"].items():
+        changes = dict(document["keys"])
+        once = [changes.pop(n) for n in URLSCAN_NAMES if n in changes]
+        if once:
+            if any(value != once[0] for value in once):
+                raise InvalidSettings("Enter one urlscan.io API key for both checks.", field="secret", provider="urlscan")
+            for name in URLSCAN_NAMES:
+                keys.pop(name, None)
+            changes["urlscan"] = once[0]
+        for name, value in changes.items():
             if value is None:
                 keys.pop(name, None)
             else:

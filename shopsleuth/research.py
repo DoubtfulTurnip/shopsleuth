@@ -474,5 +474,5 @@ def assessment(evidence,p,reviews,offers=None,possible=None,listings=None,region
                         "threat_check":completed_active or any(row.get("source") in safety_sources for row in evidence),
                         "website_read":any(row.get("source","").startswith("Retailer website") for row in evidence),
                         "registration_check":any(row.get("source")=="Domain registration (RDAP)" for row in evidence),
-                        "public_history":any(row.get("source")=="urlscan.io public sightings" for row in evidence)},
+                        "public_history":any(row.get("source")in ("urlscan.io public sightings","urlscan.io previous scan records") for row in evidence)},
             "advice":advice+" On marketplaces, the actual seller may differ from the site. Social-media advertising and low prices alone do not prove a scam."}

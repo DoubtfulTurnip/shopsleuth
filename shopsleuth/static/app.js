@@ -674,6 +674,8 @@ function resetQuestions() {
   closedState = false; completedCount = 0; lastPollState = null;
   if (questionPanel) {
     questionPanel.hidden = true; questionInput.replaceChildren();
+    // A late save from the previous generation cannot re-enable our new controls.
+    questionForm.querySelectorAll("button,input,textarea").forEach(control => control.disabled = false);
     questionDraft.value = ""; questionLate.hidden = true;
     document.querySelector("#question-saved").textContent = "";
   }

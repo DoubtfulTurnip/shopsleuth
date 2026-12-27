@@ -59,7 +59,7 @@ class ProviderProbeTests(unittest.TestCase):
         self.assertTrue(public["active"])
         self.assertNotIn(KEY,str(public))
         request.return_value={"results":[]}
-        self.assertIn("No website was scanned",provider_probe.probe(self.path,self.key,"urlscan"))
+        self.assertIn("No new scan was requested",provider_probe.probe(self.path,self.key,"urlscan"))
         self.assertIn("page.domain.keyword:example.com",request.call_args.kwargs["params"]["q"])
         self.assertEqual(request.call_args.kwargs["headers"],{"API-Key":KEY})
         with patch.dict(os.environ,{"URLSCAN_API_KEY":""}):

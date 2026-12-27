@@ -27,7 +27,7 @@ def _test_urlscan(operation):
     # Never relay provider error text or credentials. The request is a fixed
     # fixture or a credential-only quota lookup, not a shopper URL or scan.
     try:
-        operation()
+        return operation()
     except ProviderHTTPError as exc:
         if exc.status == 400:
             raise ProbeConfiguration("urlscan.io rejected the test request. The saved key may have the wrong format. Check that you copied the API key (not a password) from urlscan.io Settings & API, then save it again.") from None
@@ -58,7 +58,7 @@ def probe(path, storage_key, name):
         raise ProbeConfiguration("Choose a supported provider.")
     with connection(path) as db:
         _, values = settings.load(db, settings.cipher(storage_key))
-        config = values.get(name, {})
+        config = settings.urlscan_config(values, name)
     if name in ("searxng", "ollama"):
         endpoint = settings.endpoint_field(name, config)[0]
         if not endpoint:
@@ -80,9 +80,11 @@ def probe(path, storage_key, name):
             raise ValueError("No usable records")
         return "Domain registration lookup is connected. A test lookup worked."
     key = settings.secret_for(name, config)
+    if not key and config.get("_urlscan_conflict"):
+        raise ProbeConfiguration("Two different urlscan.io keys are configured. Save one key for both checks, or reconcile the environment variables.")
     if not key:
         raise ProbeConfiguration("Save a shared API key before testing. Personal keys are not used.")
-    if name in settings.SECURITY_CAPS and not settings.reserve_security(path,storage_key,name):
+    if name in settings.SECURITY_CAPS and name != "urlscan" and not settings.reserve_security(path,storage_key,name):
         raise ProbeUnavailable("ShopSleuth allowance used; no request was sent. Review the cap and reset period.",429)
     if name == "brave":
         data = provider_json("https://api.search.brave.com/res/v1/web/search",
@@ -100,12 +102,33 @@ def probe(path, storage_key, name):
         return "Web Risk is connected. A test safety lookup worked. This may count toward your provider allowance."
     if name == "urlscan":
         from .urlscan import sightings
-        _test_urlscan(lambda: sightings(FIXTURE_DOMAIN, key))
-        return "urlscan.io is connected. A public history lookup worked. No website was scanned."
+        from .active_scans import private_quota
+        scan = settings.is_enabled("urlscan_private", values.get("urlscan_private", {}))
+        search = settings.is_enabled("urlscan", config) or not scan
+        messages = []
+        if search:
+            if not settings.reserve_security(path, storage_key, name):
+                if not scan:
+                    raise ProbeUnavailable("ShopSleuth search allowance used; no request was sent. Review the cap and reset period.", 429)
+                messages.append("Previous scans: ShopSleuth search allowance used; search was not tested.")
+            else:
+                _test_urlscan(lambda: sightings(FIXTURE_DOMAIN, key))
+                messages.append("Previous scans: connected to urlscan.io's scan database.")
+        if scan:
+            try:
+                quota = _test_urlscan(lambda: private_quota(key))
+                messages.append(f"New scans: {quota['scan_remaining']} of {quota['scan_limit']} account scans remaining today (UTC).")
+                if "search_limit" in quota:
+                    messages.append(f"Account searches: {quota['search_remaining']} of {quota['search_limit']} remaining today (UTC).")
+            except (ProbeConfiguration, ProbeUnavailable):
+                raise
+            except (KeyError, TypeError, ValueError):
+                messages.append("New scans: no usable restricted-visibility scan allowance confirmed. Check your account plan and limits.")
+        return " ".join(messages) + " No new scan was requested."
     if name == "urlscan_private":
         from .active_scans import private_quota
         _test_urlscan(lambda: private_quota(key))
-        return "urlscan.io is connected and your account provides private scans. No website was scanned."
+        return "urlscan.io is connected. Your account has allowance for new scans with restricted visibility. No new scan was requested."
     if name == "checkphish":
         from .active_scans import run_scan
         if not settings.reserve_scan(path,storage_key,name,settings.scan_limit(name,config)[0],settings.scan_monthly_limit(name,config)[0]):

@@ -14,8 +14,8 @@ from urllib.parse import urlsplit
 import requests
 
 from . import ollama, research_playbook
-from .fetch import normalise
-from .settings import CLOUD_AI_FIELDS, KEYS, valid_model_field
+from .fetch import normalise, pinned_ip
+from .settings import CLOUD_AI_FIELDS, KEYS, URLSCAN_ENV, valid_model_field
 
 
 class ProviderHTTPError(ValueError):
@@ -132,12 +132,21 @@ def openrouter_pricing(model):
 
 
 def provider_setting(name, settings):
+    if settings is None and name in URLSCAN_ENV:
+        keys = {os.environ[env] for env in URLSCAN_ENV if env in os.environ}
+        return next(iter(keys)) if len(keys) == 1 else None
     return os.getenv(name) if settings is None else settings.get(name)
 
 
-def threat(url, *, settings=None, reserve_security=None):
+def threat(url, *, settings=None, reserve_security=None, blocked=()):
     key = provider_setting("WEB_RISK_API_KEY", settings)
     if not key or urlsplit(url).query:
+        return []
+    # Do not send private-network or unresolved URLs to the threat provider.
+    try:
+        parts = urlsplit(normalise(url, blocked))
+        pinned_ip(parts.hostname, 443 if parts.scheme == "https" else 80)
+    except (ValueError, OSError):
         return []
     if reserve_security is not None and not reserve_security("web_risk"):
         from .db import SecurityAllowance

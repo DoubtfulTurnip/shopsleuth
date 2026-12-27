@@ -9,7 +9,7 @@
       const status = card.querySelector("[data-provider-probe-status]");
       const name = button.dataset.providerProbe;
       const fields = form.elements;
-      if (fields.secret?.value || ["endpoint", "model", "daily_limit", "request_limit", "scan_monthly_limit"].some(field =>
+      if (fields.secret?.value || ["enabled","scan_enabled"].some(field => fields[field] && !fields[field].disabled && String(fields[field].checked) !== fields[field].dataset.initial) || ["endpoint", "model", "daily_limit", "request_limit", "scan_monthly_limit"].some(field =>
           fields[field] && !fields[field].disabled && fields[field].value !== fields[field].dataset.initial)) {
         status.textContent = "Save your changed settings before testing.";
         return;
@@ -27,7 +27,7 @@
       } catch (_) {
         status.textContent = "Could not run the test. Check your connection and try again.";
       } finally {
-        button.disabled = false;
+        button.disabled = button.dataset.locked === "1";
         document.dispatchEvent(new Event("security-usage-refresh"));
       }
     });

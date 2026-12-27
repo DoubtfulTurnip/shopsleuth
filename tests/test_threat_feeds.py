@@ -43,6 +43,57 @@ class ThreatFeedTests(unittest.TestCase):
 
 
 
+    def test_outage_is_bounded_and_every_actual_attempt_counts(self):
+        for name, sample in (("phishtank", PHISH), ("urlhaus", MALWARE)):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                path = str(Path(tmp) / "db.sqlite")
+                db.initialise(path)
+                period = db.security_period("day")
+                def reserve(provider):
+                    with db.connection(path) as con:
+                        con.execute("BEGIN IMMEDIATE")
+                        return db.reserve_security_count(con, provider, period, 24)
+                with patch.object(threat_feeds, "download",
+                                  side_effect=threat_feeds.FeedUnavailable()) as download:
+                    # Twenty-four jobs during a two-hour outage; only two
+                    # actual requests should contact the unavailable service.
+                    for offset in range(0, 7200, 300):
+                        with self.assertRaises(threat_feeds.FeedUnavailable):
+                            threat_feeds.snapshot(path, "storage-secret", name, "feed-fixture-key",
+                                                  now=100 + offset, reserve_security=reserve)
+                    self.assertEqual(download.call_count, 2)
+                with db.connection(path) as con:
+                    self.assertEqual(db.security_count(con, name, period), 2)
+                with patch.object(threat_feeds, "download",
+                                  return_value=threat_feeds.parse(name, sample)) as download:
+                    payload, checked, fresh = threat_feeds.snapshot(
+                        path, "storage-secret", name, "feed-fixture-key",
+                        now=7300, reserve_security=reserve)
+                    self.assertTrue(fresh)
+                    self.assertTrue(payload)
+                    self.assertEqual(checked, 7300)
+                    self.assertEqual(download.call_count, 1)
+                    self.assertEqual(threat_feeds.snapshot(
+                        path, "storage-secret", name, "feed-fixture-key",
+                        now=7400, reserve_security=reserve), (payload, checked, False))
+                with db.connection(path) as con:
+                    self.assertEqual(db.security_count(con, name, period), 3)
+
+    def test_allowance_denial_is_not_a_download_cooldown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "db.sqlite")
+            db.initialise(path)
+            with patch.object(threat_feeds, "download",
+                              return_value=threat_feeds.parse("phishtank", PHISH)) as download:
+                for now in (100, 101):
+                    with self.assertRaises(db.SecurityAllowance):
+                        threat_feeds.snapshot(path, "storage-secret", "phishtank", "feed-fixture-key",
+                                              now=now, reserve_security=lambda name: False)
+                download.assert_not_called()
+                self.assertTrue(threat_feeds.snapshot(
+                    path, "storage-secret", "phishtank", "feed-fixture-key",
+                    now=102, reserve_security=lambda name: True)[2])
+                self.assertEqual(download.call_count, 1)
     def test_feed_matches_prevent_opening_submitted_link(self):
         from shopsleuth import investigate
         def lookup(name,url):

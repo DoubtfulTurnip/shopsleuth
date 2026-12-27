@@ -63,8 +63,10 @@ class ProductDetailsTests(unittest.TestCase):
             row = conn.execute("SELECT * FROM job_product_hint WHERE job_id=?", (first,)).fetchone()
             self.assertNotIn(b"Example Desk Lamp", row["payload"])
             self.assertNotIn(b"LMP-1", row["payload"])
-            self.assertEqual(product_details.decode(SECRET, row["payload"])["mpn"], "LMP-1")
-            self.assertIsNone(product_details.decode("wrong" * 8, row["payload"]))
+            self.assertEqual(product_details.decode(SECRET, row["payload"], URL)["mpn"], "LMP-1")
+            self.assertIsNone(product_details.decode("wrong" * 8, row["payload"], URL))
+            self.assertIsNone(product_details.decode(SECRET, row["payload"],
+                                                     "https://retailer.example/medical-device"))
             for table in ("community_eligibility", "share_candidates"):
                 self.assertIsNone(conn.execute(f"SELECT * FROM {table} WHERE job_id=?", (first,)).fetchone())
         self.assertEqual(self.bob.get("/api/jobs/" + first).status_code, 404)
@@ -82,6 +84,46 @@ class ProductDetailsTests(unittest.TestCase):
             with self.subTest(data=data):
                 self.assertEqual(self.alice.post("/api/jobs", json={"url": URL, **data}, headers=HEADERS).status_code, 400)
 
+    def test_sensitive_product_clues_rejected_before_enqueue(self):
+        for data in (
+            {"product_name": "Adult product"},
+            {"product_name": "Example lamp", "product_brand": "Medical products"},
+            {"product_name": "Example lamp", "product_model": "NSFW-1"},
+            {"url": "https://retailer.example/medical-device", "product_name": "Example lamp"},
+        ):
+            with self.subTest(data=data):
+                result = self.alice.post("/api/jobs", json={"url": URL, **data}, headers=HEADERS)
+                self.assertEqual(result.status_code, 400, result.json)
+                self.assertEqual(result.json["error"],
+                                 "Do not enter sensitive product details. You can skip this question.")
+        with db.connection(self.path) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0], 0)
+        result = self.alice.post("/api/jobs", json={"url": URL, "product_name": "Example Desk Lamp"},
+                                 headers=HEADERS)
+        self.assertEqual(result.status_code, 202)
+        # The optional-clue restriction does not block an ordinary URL check.
+        result = self.alice.post("/api/jobs", json={"url": "https://retailer.example/medical-device"},
+                                 headers=HEADERS)
+        self.assertEqual(result.status_code, 202)
+
+    def test_legacy_sensitive_hint_cannot_reach_research(self):
+        import base64
+        jid = self.alice.post("/api/jobs", json={"url": URL, "product_name": "Example lamp"},
+                              headers=HEADERS).json["id"]
+        payload = Fernet(base64.urlsafe_b64encode(product_details._key(SECRET, "encryption"))).encrypt(
+            json.dumps({"name": "Adult product", "brand": "", "mpn": "", "gtin": "", "variants": {}}).encode())
+        with db.connection(self.path) as conn:
+            conn.execute("UPDATE job_product_hint SET payload=? WHERE job_id=?", (payload, jid))
+        with patch.object(worker.Config, "DATABASE", self.path), patch.object(worker.Config, "SECRET_KEY", SECRET), \
+             patch.object(worker.Config, "SHOPSLEUTH_SETTINGS_KEY", self.key), \
+             patch.object(worker, "claim", side_effect=[db.claim(self.path), StopIteration]), \
+             patch.object(worker, "investigate", return_value=fixture()) as investigate:
+            with self.assertRaises(StopIteration):
+                worker.run()
+        self.assertNotIn("product_hint", investigate.call_args.kwargs)
+        self.assertNotIn("research_cache", investigate.call_args.kwargs)
+        self.assertNotIn("classify", investigate.call_args.kwargs)
+        self.assertNotIn("Adult product", str(investigate.call_args))
     def test_worker_passes_only_opt_in_hint_and_not_private_notes(self):
         jid = self.alice.post("/api/jobs", json={"url": URL, "product_name": "Example Desk Lamp",
             "product_model": "LMP-1", "notes": "Sensitive owner note"}, headers=HEADERS).json["id"]

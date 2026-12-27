@@ -117,6 +117,8 @@ class IntakeTests(unittest.TestCase):
         self.order(jid)
         for value in ("my password", "person@example.com", "https://private.example", "Adult product"):
             self.assertEqual(self.post(jid,"product_name",value).status_code,400)
+        rejected = self.post(jid, "product_name", "Adult product")
+        self.assertEqual(rejected.json["error"], "Do not enter sensitive product details. You can skip this question.")
         self.assertEqual(self.post(jid,"product_name","Example lamp").status_code,200)
         with db.connection(self.path) as conn:
             conn.execute("UPDATE job_intake SET deadline=? WHERE job_id=?", (int(time.time())-1,jid))
@@ -124,6 +126,8 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(self.post(jid,"product_brand","Example").status_code,409)
         private_url=self.create(url=URL+"?token=abc")
         self.assertNotIn("intake",self.alice.get("/api/jobs/"+private_url).json)
+        sensitive_url = self.create(url="https://retailer.example/medical-device")
+        self.assertNotIn("intake", self.alice.get("/api/jobs/"+sensitive_url).json)
         settings.save_settings(self.path,self.key,{"revision":0,"providers":{"checkphish":{"secret":"fixture-key","daily_limit":2,"enabled":True}}})
         scan=self.create(active_scans=["checkphish"])
         self.assertNotIn("intake",self.alice.get("/api/jobs/"+scan).json)
