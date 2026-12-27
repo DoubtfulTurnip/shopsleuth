@@ -237,6 +237,9 @@ def exercise(browser, base, width, height, output, database):
     expect(page.get_by_role("heading", name="Lowest matching local price we found")).to_be_visible()
     expect(page.get_by_role("link", name="View listing at alternative.example")).to_be_visible()
     assert page.locator(".shopping-next").bounding_box()["y"] < page.locator(".shopping-cards").bounding_box()["y"] <= page.locator(".best-alternative").bounding_box()["y"]
+    expect(page.get_by_text("Compare all alternative listings", exact=True)).to_be_hidden()
+    expect(page.get_by_text("The retailer rate limited this request (HTTP 429).", exact=False).first).to_be_hidden()
+    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("Compare all alternative listings", exact=True)).to_be_visible()
     expect(page.locator(".report-disclosure").filter(has_text="Compare all alternative listings")).not_to_have_attribute("open","")
     page.get_by_text("Compare all alternative listings",exact=True).click()
@@ -251,8 +254,6 @@ def exercise(browser, base, width, height, output, database):
     expect(page.get_by_role("button",name="Check again with fresh sources")).to_be_visible()
     if output and width == 1440:
         page.locator("#report").screenshot(path=str(output / "research-summary.png"), animations="disabled")
-    expect(page.get_by_text("The retailer rate limited this request (HTTP 429).", exact=False).first).to_be_hidden()
-    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("The retailer rate limited this request (HTTP 429).", exact=False).first).to_be_visible()
     expect(page.get_by_text("The shop is limiting requests. This does not tell us whether it is safe.")).to_be_visible()
     expect(page.locator(".community-stats")).to_be_hidden()
@@ -317,6 +318,7 @@ def exercise(browser, base, width, height, output, database):
         "evidence": [{**REPORT["evidence"][0], "signals": ["possible_product_recall"]}]}
     page.evaluate("(report) => showReport(report, null)", product_report)
     expect(page.get_by_role("heading", name="Your observed prices")).to_be_hidden()
+    expect(page.get_by_role("heading", name="Possible product recall")).to_be_visible()
     page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_role("heading", name="Your observed prices")).to_be_visible()
     expect(page.get_by_text("NZD 77.95", exact=True)).to_be_visible()
@@ -342,7 +344,8 @@ def exercise(browser, base, width, height, output, database):
     page.evaluate("(report) => showReport(report, null)", unavailable)
     expect(page.get_by_role("heading",name="More verification needed")).to_be_visible()
     expect(page.get_by_text("Limited evidence",exact=True)).to_be_visible()
-    expect(page.get_by_text("AI analysis was unavailable.",exact=False)).to_be_visible()
+    expect(page.get_by_text("AI analysis was unavailable.",exact=False)).to_be_hidden()
+    expect(page.locator(".decision-summary")).to_contain_text("We could not open the shop page")
     expect(page.get_by_role("heading",name="What should I do?")).to_be_visible()
     expect(page.get_by_role("heading",name="Price comparison")).to_have_count(0)
     expect(page.get_by_text("Compare all alternative listings",exact=True)).to_have_count(0)
@@ -370,6 +373,7 @@ def exercise(browser, base, width, height, output, database):
     auto_report = {**REPORT, "shopping": {**REPORT["shopping"], "region_source":"currency_domain"}}
     page.route("**/api/jobs/local-auto", lambda route: route.fulfill(json={"status": "done", "report": auto_report}))
     action.click()
+    page.get_by_text("See all sources and checks",exact=True).click()
     page.get_by_text("Compare all alternative listings",exact=True).click()
     expect(page.get_by_text("Shopping country estimated from the listed currency and website: New Zealand.")).to_be_visible()
     page.get_by_role("button",name="Check another link").click()

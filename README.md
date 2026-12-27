@@ -16,7 +16,7 @@
 
 [Overview](#overview) · [Quick start](#quick-start) · [Integrations](#integrations) · [Administration](#administration) · [Privacy](#privacy-and-security) · [Development](#development)
 
-![ShopSleuth link checker and evidence report displaying a fictional desk lamp example](docs/images/shopsleuth-example.png)
+![ShopSleuth at-a-glance evidence report with a fictional desk lamp example](docs/images/shopsleuth-example.png)
 
 *Interface preview generated using synthetic fixture data. It is not a live retailer investigation.*
 
@@ -32,13 +32,13 @@ ShopSleuth helps you investigate a public retailer or product link before making
 1. **Paste a link.** Enter a public retailer or product URL and let the shopping country be detected automatically, choose a country or select worldwide, optionally adding where you found it and private notes. Sensitivity is classified automatically for statistics.
 2. **Gather evidence.** The background worker can retrieve the retailer's public page and query enabled independent sources.
 3. **Investigate the merchant and product.** Continue checking independent sources even if the shop refuses a direct request. Prioritise attributable corporate, official register and merchant policy sources; for product checks, use known identifiers to verify relevant alternatives and recall notices. When a retailer refuses access, clearly labelled independent product leads may still help, without retrying the blocked page or inventing original product details.
-4. **Review the report.** Get a concise evidence-led decision, confidence and practical next steps. Shop-only checks focus on the retailer; product reports show relevant identity, reviews, matching alternatives and prices. Open cited sources and limitations only when needed.
+4. **Review the report.** Get one concise explanation, a clear next step and the key findings at a glance. Shop-only checks focus on the retailer; product reports show relevant reviews and prices, with the best matching offer or possible product lead when available. Expand the detailed report for all alternatives, sources, checks and limitations.
 
 ### What you get
 
 | Capability | Description |
 | --- | --- |
-| Evidence reports | Separate business identity, link-threat findings and customer experience; product ratings only when independent evidence supports them. |
+| Evidence reports | Separate business identity, link-threat findings and customer experience; independent product ratings distinguished from clearly labelled retailer-reported ratings. |
 | Product comparison | Exact GTIN or matching brand/model/variant evidence, same-currency new in-stock offers and listed-price differences; separate local, overseas and unknown seller-country options. Possible manufacturer or relabelled-item leads remain separate. Independently observed candidate prices are labelled as possible alternatives when the original listing is unavailable; not claimed savings. |
 | Product clues & price history | Optional public name, brand, model or barcode when a listing cannot be read. Private, owner-only observations of directly verified identical listings over the existing seven-day report retention; no estimates or automatic tracking. |
 | Official checks | Worldwide domain registration (where RDAP is available), known-threat providers, and optional business-registration checks using the global LEI index and official New Zealand, UK, Australian and French registers. Registration does not prove website ownership or reliability. Official NZ/US recall evidence for eligible product listings. |
