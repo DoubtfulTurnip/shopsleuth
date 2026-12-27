@@ -94,20 +94,21 @@ def choice_schema(field, allowed):
 
 def explanation_schema(ids):
     return {"type": "object", "properties": {
-        "summary": {"type": "string", "description": "At most 260 characters; explain the evidence and uncertainty."},
+        "summary": {"type": "string", "maxLength": 260, "description": "One short sentence, ideally 120-180 characters. Explain the single most useful observation or contradiction."},
         "evidence_ids": {"type": "array", "items": {"type": "string", "enum": list(ids)}}
     }, "required": ["summary", "evidence_ids"], "additionalProperties": False}
 
 
 def summary_messages(data, *, repair=False, allowed_ids=()):
     return [
-        {"role":"system","content":PLAYBOOK + " Explain the most decision-relevant observations and contradictions in "
-         "plain language in at most two short sentences. Tie each claim to the supplied evidence IDs. "
-         "If insufficient, say what to check next, and distinguish direct observations, published party claims and "
-         "unverified references. Never treat model memory as a source. Do not assign a numeric score or definitive "
-         'verdict. Output exactly one JSON object with summary (at most 260 characters) and evidence_ids (a nonempty array of exact IDs). '
-         "Use only IDs actually listed below, without duplicates. Do not add fields, markdown or code fences."
+        {"role":"system","content":PLAYBOOK + " Choose only the single most useful observation or contradiction for this shopper. "
+         "Do not list all checks or repeat every rating. Use one short, plain sentence (aim for 120-180 characters; "
+         "hard maximum 260 characters including spaces). Mention what we could not verify if it materially affects that observation. "
+         "If evidence is insufficient, give one specific next check. Put supporting evidence IDs in evidence_ids, not in the sentence. "
+         "Cite only the one to three most relevant supplied IDs; never treat model memory as evidence. Do not assign a safety score or definitive verdict. "
+         'Return exactly {"summary":"The shop publishes a returns policy, but its current business operator remains unconfirmed.","evidence_ids":["E1"]} '
+         "using your own sentence and actual allowed IDs, not the example as a fact. No other fields, markdown, links or code fences."
          + (" Allowed IDs: " + ", ".join(allowed_ids) + "." if allowed_ids else "")
-         + (" Your prior response failed validation. Rebuild the object only from the supplied evidence." if repair else "")},
+         + (" Your prior response failed validation. Return one sentence of no more than 150 characters and one or two actual evidence IDs." if repair else "")},
         {"role":"user","content":data},
     ]
