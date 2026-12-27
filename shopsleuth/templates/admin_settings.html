@@ -93,7 +93,7 @@
       {% elif name == 'dns_context' %}
       <p>Check the website's domain settings using <a href="https://developers.google.com/speed/public-dns/faq" target="_blank" rel="noopener noreferrer">Google Public DNS</a>. Sends the website address only, not the full product link or notes.</p>
       {% elif name == 'rdap_context' %}
-      <p>Look up when a .com, .net or .org domain was registered using the public <a href="https://www.icann.org/en/contracted-parties/registry-operators/registration-data-access-protocol/information-for-rdap-users-31-08-2018-en" target="_blank" rel="noopener noreferrer">registration lookup protocol</a>. Sends only the public domain; no registrant contact details are kept. Domain age does not prove a shop is reliable.</p>
+      <p>Look up when a website domain was registered worldwide using the official <a href="https://www.icann.org/en/contracted-parties/registry-operators/registration-data-access-protocol/information-for-rdap-users-31-08-2018-en" target="_blank" rel="noopener noreferrer">registration lookup protocol</a>. Sends only the registered domain; no registrant contact details are kept. Available where the country or domain registry offers RDAP. Domain age does not prove a shop is reliable.</p>
       {% elif name == 'ollama' %}
       <label>Installed model <input name="model" type="text" maxlength="128" placeholder="model:tag"></label>
       <button type="button" class="secondary" data-direct-models>Refresh model list</button>
@@ -207,17 +207,6 @@
     </details>
     {% endfor %}
     </div>
-    {% if section_id == 'security-reputation' %}
-    <details class="report security-unavailable">
-      <summary id="other-security-sources">Other services considered (not connected)</summary>
-      <p>ShopSleuth does not use these services.</p>
-      <dl>
-
-        <dt><strong>VirusTotal</strong></dt><dd>Lookup and submission services may share indicators with its community, and public API terms restrict commercial use. Not automatically used.</dd>
-        <dt><strong>AbuseIPDB, IPinfo, GreyNoise, Censys, BinaryEdge and related network intelligence</strong></dt><dd>IP or hosting reputation is not a reliable merchant or product rating. Not scored as shop legitimacy.</dd>
-      </dl>
-    </details>
-    {% endif %}
     </section>
     {% endfor %}
     <section class="admin-section" aria-labelledby="retailer-tools" data-admin-section="retailer-tools">

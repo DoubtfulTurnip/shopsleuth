@@ -111,9 +111,15 @@
   line-height: 1.5;
   margin-inline-start: .55rem;
 }
-.admin-content .provider-state[data-active="true"] {
-  border-color: var(--field-border);
-  background: var(--panel);
+/* Semantic status colours are independent of user-selected theme and palette. */
+.admin-content .provider-state[data-status="active"] {
+  color: #075433; background: #d4f8e3; border-color: #24824f;
+}
+.admin-content .provider-state[data-status="off"] {
+  color: #8d1625; background: #ffe0e4; border-color: #bb4054;
+}
+.admin-content .provider-state[data-status="warning"] {
+  color: #654200; background: #fff0bd; border-color: #aa7a11;
 }
 .admin-provider-list .provider-card[open] { padding-block-end: .85rem; }
 .admin-provider-list .provider-card > form,
@@ -131,11 +137,7 @@
 #tier-list { padding-inline-start: 1.6rem; }
 #tier-list li { margin-block: .55rem; padding: .35rem; }
 #tier-list button { margin-inline-start: .5rem; min-width: 44px; min-height: 44px; }
-.security-unavailable { margin-top: 1rem; }
-.security-unavailable dt { margin-top: .65rem; }
-.security-unavailable dd { color: var(--muted); margin: .2rem 0 .55rem; }
 
-.security-unavailable > summary { cursor: pointer; font-weight: 650; min-height: 44px; padding-block: .6rem; }
 .admin-provider-list > .provider-group-title + .field-help { margin: 0 0 .2rem; }
 
 .admin-content .provider-plan { display: block; color: var(--muted); font-size: .8rem; font-weight: 500; margin-top: .2rem; }

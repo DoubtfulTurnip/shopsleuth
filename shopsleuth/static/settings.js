@@ -173,6 +173,8 @@ function show(settings) {
     if (scanProvider && settings.editable) chip.textContent = provider.credential_conflict ? "Check key" : provider.active || scanProvider.active ? "On" : provider.enabled || scanProvider.enabled ? "Needs setup" : "Off";
     if (form.classList.contains("renderer-form") && settings.editable) chip.textContent = provider.active ? "Enabled" : provider.enabled ? "Needs setup" : "Off";
     chip.dataset.active = String(provider.active || Boolean(scanProvider?.active));
+    chip.dataset.status = ["Active", "On", "Enabled"].includes(chip.textContent) ? "active"
+      : chip.textContent === "Off" ? "off" : "warning";
     const status = form.querySelector(".provider-status");
     const details = [!settings.editable ? "Storage unavailable" : provider.active ? "Active"
       : provider.enabled ? "Enabled but not available" : "Off"];
