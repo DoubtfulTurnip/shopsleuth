@@ -188,3 +188,22 @@ class MerchantV018Tests(TestCase):
         ):
             item=evidence(html,OFFICIAL)
             self.assertNotIn("merchant_domain_corroborated",(item or {}).get("signals",[]))
+
+    def test_observed_operator_host_homepage_is_a_bounded_discovery_lead(self):
+        about_index=row(ABOUT,DOMAIN+" About","operator.example acquired the brand.")
+        def query(q,*args):
+            return [] if q.startswith("site:operator.example") else [about_index]
+        def read(url,blocked,**kwargs):
+            self.assertIn("shopfixture.co.nz",blocked)
+            if url=="https://operator.example/":
+                return url,b'<footer><a href="/about/">About us</a></footer>'
+            if url=="https://operator.example/about/":
+                return url,b'<p>Operator owns and operates retail websites including <a href="https://shopfixture.co.nz/">Shop Fixture</a>.</p>'
+            raise AssertionError("Unexpected URL")
+        with patch.object(research,"query_links",side_effect=query) as q, patch.object(merchant,"fetch",side_effect=read) as f:
+            results=merchant.collect(HOME,(),SETTINGS,["identity","policies"],False)
+        self.assertEqual(q.call_count,3)
+        self.assertEqual(f.call_count,2)
+        self.assertEqual(results[0]["url"],"https://operator.example/about/")
+        self.assertIn("merchant_identity",results[0]["signals"])
+        self.assertNotIn("merchant_domain_corroborated",results[0]["signals"])

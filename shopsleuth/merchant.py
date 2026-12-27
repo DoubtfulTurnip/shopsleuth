@@ -514,6 +514,15 @@ def collect(url,blocked,settings,focus,allow_own,*,existing=(),actions_done=None
                 mark("identity")
             except Exception:
                 pass
+        # A public domain directly named in the original shop's indexed
+        # legal/about disclosure is itself a discovery lead. If the scoped
+        # search missed its corporate pages, try only that host's homepage,
+        # then an actual visible same-host About link within the read cap.
+        # The relationship remains tentative until real page evidence.
+        if operator and not any(research.hostname(link)==operator and not own
+                                for link,own in candidate_rows(narrowed+rows,domain,blocked,allow_own,operator,existing=existing)):
+            narrowed=[{"url":"https://"+operator+"/","title":"Possible corporate homepage",
+                       "snippet":"Operator domain identified in the retailer's public index."}]+narrowed
         leads=candidate_rows(narrowed+rows,domain,blocked,allow_own,operator,existing=existing)
         # Prefer a surfaced direct corporate About page over a homepage. Only
         # if the homepage itself was discovered may we follow a same-host
