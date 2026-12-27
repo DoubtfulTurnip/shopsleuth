@@ -15,12 +15,12 @@
 <script src="{{ url_for('static', filename='shares.js') }}" defer></script>
 <script src="{{ url_for('static', filename='history.js') }}" defer></script>
 </head>
-<body>
+<body><a class="skip-link" href="#main">Skip to content</a>
 <header class="topbar"><div class="shell topbar-inner">
 {% include 'site_brand.html' %}<div class="topbar-tools">{% include 'theme_toggle.html' %}</div>
-<nav class="workspace-nav" aria-label="Workspace"><a class="button nav-action" href="{{ url_for('index') }}">New check</a><a class="button nav-action" href="{{ url_for('profile_page') }}">Profile</a></nav>
+<nav class="workspace-nav" aria-label="Workspace"><a class="button nav-action" href="{{ url_for('index') }}">New check</a>{% include 'feedback_link.html' %}<a class="button nav-action" href="{{ url_for('profile_page') }}">Profile</a></nav>
 </div></header>
-<main class="shell history-layout">
+<main class="shell history-layout" id="main">
 <h1>Your investigations</h1>
 <p>Your checks from the last seven days. Nothing is shared unless you create a link for a report that can be shared.</p>
 <section class="report" aria-labelledby="history-title">

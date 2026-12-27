@@ -15,8 +15,11 @@ function append(parent, tag, text, className) {
 
 function showProgress(state, title, detail, hostname) {
   if (!panel || !status) return;
-  if (!panel.hidden && panel.dataset.state === state && status.textContent.includes(title)) return;
+  if (!panel.hidden && panel.dataset.state === state && status.textContent.includes(title) && panel.dataset.detail === detail) return;
+  panel.dataset.detail = detail;
   panel.dataset.state = state;
+  const runtime = document.querySelector("#check-runtime");
+  if (runtime) runtime.hidden = !["starting", "queued", "running", "waiting"].includes(state);
   panel.hidden = false;
   const content = document.createDocumentFragment();
   append(content, "strong", title);
@@ -69,7 +72,8 @@ function bestAlternative(parent, shopping) {
   const link = safeEvidenceLink(section, "View listing at " + best.retailer, best.url);
   link.classList.add("button", "secondary");
   if (best.seller_country) append(section, "small", "Seller lists " + best.seller_country + ".");
-  append(section, "small", "Matching product details and listed price only. Check seller, stock, shipping and checkout total. No guarantee the seller is safe.");
+  append(section, "small", "Listed price only. Verify seller, delivery and checkout total.");
+  return true;
 }
 
 function regionalListings(parent, shopping, priceApplicable = true) {
@@ -143,15 +147,20 @@ function merchantContext(parent, merchant, evidence) {
   const fields = append(section, "dl");
   const identity = merchant.identity || {};
   const identityNames = Array.isArray(identity.names) ? identity.names.filter(name => typeof name === "string").slice(0, 6) : [];
+  const quotes = ids => {
+    const row = evidence.find(item => ids?.includes(item.id) && Array.isArray(item.facts));
+    const claim = row?.facts.find(fact => /Published (relationship claim|buyer-protection or returns information):|Third-party organization name claim:/.test(fact));
+    return claim ? " “" + claim.split(": ").slice(1).join(": ") + "”" : "";
+  };
   const data = [
     ["Business identity", identity.status === "conflicting" ? "Sources report conflicting business identities. Verify the business before paying." :
-      identity.status === "reported" ? "Published business name" + (identityNames.length ? ": " + identityNames.join(", ") : " found") + "." :
+      identity.status === "reported" ? (identityNames.length ? "Published business name: " + identityNames.join(", ") + ". Not independently confirmed." : "A source reports a relationship or registration; the business name is not confirmed." + quotes(identity.evidence_ids)) :
         "No business identity confirmed.", identity.evidence_ids],
     ["Marketplace sellers", merchant.marketplace?.status === "reported" ?
       "Third-party selling is reported. Check the seller named on the item, not just the website." :
       "It is not confirmed whether the platform has third-party sellers.", merchant.marketplace?.evidence_ids],
     ["Returns and buyer protection", merchant.policies?.status === "reported" ?
-      "Published policy information found. Check which terms apply to your purchase." : "Returns or buyer protection terms could not be verified.", merchant.policies?.evidence_ids]
+      "A source reports policy information. Check which terms apply to your purchase." + quotes(merchant.policies?.evidence_ids) : "Returns or buyer protection terms could not be verified.", merchant.policies?.evidence_ids]
   ];
   for (const [label, text, ids] of data) {
     const row = append(fields, "div");
@@ -169,33 +178,42 @@ function merchantContext(parent, merchant, evidence) {
   const registryNote = append(section, "small", coverage.registry_verified ?
     "Business register lists this website. Registration is not a guarantee of reliability." :
     registration.length ? "Business registration record found. We could not confirm the website belongs to that business." :
+    merchant.registration?.status === "not_enabled" ? "Business register checks are not enabled." :
+    merchant.registration?.status === "unavailable" ? "An enabled business register could not be reached." :
+    merchant.registration?.status === "unconfirmed" ? "A register returned information, but the business or its website could not be confirmed." :
+    merchant.registration?.status === "no_match" ? "No matching register record found. This does not mean the business is fraudulent." :
+    merchant.registration?.status === "limited" ? "The configured register allowance has been reached." :
+    merchant.registration?.status === "conflicting" ? "Published business details conflict, so we did not search the register." :
+    merchant.registration?.status === "no_eligible_details" ? "The sources did not provide enough exact details to search the enabled registers." :
     "Business registration could not be confirmed. Not all businesses are covered by the available registers.");
   evidenceCitations(registryNote, registration, evidence);
 }
 
-function shoppingOverview(parent, shopping, evidence) {
+function shoppingOverview(parent, detailsParent, shopping, evidence) {
   const productApplicable = shopping.mode !== "merchant" && shopping.product?.applicable !== false;
   const priceApplicable = productApplicable && shopping.price_applicable !== false;
   const overview = append(parent, "div", "", "shopping-overview");
   overview.dataset.mode = productApplicable ? "product" : "merchant";
   const cards = append(overview, "div", "", "shopping-cards");
-  cards.dataset.mode = overview.dataset.mode;
+  cards.dataset.mode = productApplicable && !priceApplicable ? "product-limited" : overview.dataset.mode;
   const ratings = [["website", "Shop reputation"]];
   if (productApplicable && shopping.product) ratings.push(["product", "Product reputation"]);
   for (const [key, title] of ratings) {
     const rating = shopping[key];
     const card = append(cards, "section", "", "shopping-card");
     append(card, "h3", title);
-    append(card, "strong", Number.isFinite(rating.score) ? rating.score + "/100" : rating.label, "shopping-score");
+    append(card, "strong", Number.isFinite(rating.score) ? rating.score + "/100" :
+      rating.label === "Not rated" ? "Not enough information" : rating.label, "shopping-score");
     if (Number.isFinite(rating.score)) {
       append(card, "p", rating.label, "shopping-label");
       const meter = append(card, "meter");
       meter.min = 0; meter.max = 100; meter.value = rating.score;
       meter.setAttribute("aria-label", title + " published review rating");
     }
-    append(card, "p", rating.detail);
-    if (key === "website" && rating.safety) append(card, "p", rating.safety, "shopping-safety");
-    append(card, "small", rating.sources + (rating.sources === 1 ? " review source" : " review sources") + " · Confidence: " + rating.confidence);
+    append(card, "p", Number.isFinite(rating.score) ? "Based on published reviews, not a safety rating." : rating.detail);
+    if (key === "website" && rating.safety &&
+        (/concern|known threat reported$|unavailable/i.test(rating.safety) && !rating.safety.startsWith("No known")))
+      append(card, "p", rating.safety, "shopping-safety");
   }
   const listing = productApplicable ? shopping.product?.listing : null;
   if (priceApplicable) {
@@ -206,18 +224,30 @@ function shoppingOverview(parent, shopping, evidence) {
       append(price, "p", listing.name);
       if (listing.stock === "InStock") append(price, "small", "Listed as in stock. Not checked at checkout.");
     } else append(price, "strong", "Price not confirmed", "shopping-score");
-    append(price, "p", shopping.offers.length ? shopping.offers.length + (shopping.offers.length === 1 ? " lower-priced matching listing found." : " lower-priced matching listings found.") : "No cheaper identical product was verified.");
+    if (!bestAlternative(price, shopping)) {
+      append(price, "p", shopping.offers.length ? "Lower-priced listings found. Compare listings below." : "No cheaper identical product was verified.");
+    }
   }
-  merchantContext(overview, shopping.merchant, evidence);
+  const investigationDetails = append(detailsParent, "section", "", "report-explanation");
+  append(investigationDetails, "h3", "Shop details and checks");
+  merchantContext(investigationDetails, shopping.merchant, evidence);
+  if (productApplicable && shopping.product?.lead && !listing) {
+    const lead = shopping.product.lead;
+    const section = append(investigationDetails, "section", "", "research-context");
+    append(section, "h3", "Possible product");
+    append(section, "p", lead.title);
+    append(section, "small", "A search index listed this title, but the shop page could not be verified.");
+    evidenceCitations(section, lead.evidence_ids, evidence);
+  }
   if (productApplicable && shopping.product?.hint && !listing) {
     const hint = shopping.product.hint;
-    const section = append(parent, "section", "", "research-context");
+    const section = append(investigationDetails, "section", "", "research-context");
     append(section, "h3", "Product details you supplied");
     append(section, "p", [hint.name, hint.brand, hint.mpn, hint.gtin].filter(value => typeof value === "string" && value).join(" · "));
     append(section, "small", "These details are a research lead, not a verified product identity.");
   }
   if (priceApplicable && Array.isArray(shopping.price_history) && shopping.price_history.length) {
-    const section = append(parent, "section", "", "shopping-list price-history");
+    const section = append(investigationDetails, "section", "", "shopping-list price-history");
     append(section, "h3", "Your observed prices");
     append(section, "p", "Your observations from the last seven days for the same verified listing and variant. Delivery and checkout totals were not confirmed.");
     const groups = new Map();
@@ -261,11 +291,6 @@ function shoppingOverview(parent, shopping, evidence) {
     for (const warning of shopping.warnings) append(warnings, "li", warning);
   }
   parent.insertBefore(next, overview);
-  if (priceApplicable) {
-    const holder = document.createElement("div");
-    bestAlternative(holder, shopping);
-    if (holder.firstChild) parent.insertBefore(holder.firstChild, overview);
-  }
   const coverage = shopping.coverage;
   const checks = [];
   if (coverage.website_read) checks.push("Shop page read");
@@ -279,13 +304,13 @@ function shoppingOverview(parent, shopping, evidence) {
   if (coverage.reputation_sources) checks.push(coverage.reputation_sources + " shop rating source(s)");
   if (productApplicable && coverage.product_review_sources) checks.push(coverage.product_review_sources + " product rating source(s)");
   if (checks.length) {
-    const coverageDetails = disclosure(parent, "Checks completed");
-    const checked = append(coverageDetails, "div", "", "research-coverage");
+    append(investigationDetails, "h3", "Checks completed");
+    const checked = append(investigationDetails, "div", "", "research-coverage");
     for (const check of checks) append(checked, "span", check);
-  } else append(next, "small", "Too little information was available.");
-  append(overview, "small", "Review scores are published ratings, not a probability of safety. More independent evidence can improve confidence.");
+  } else append(investigationDetails, "p", "Too little information was available.");
+  append(investigationDetails, "small", "Review scores are published ratings, not a probability of safety. More independent evidence can improve confidence.");
   if (productApplicable && Array.isArray(shopping.listings) &&
-      (priceApplicable || shopping.listings.length || shopping.possible_matches.length)) regionalListings(disclosure(parent, "Compare all alternative listings"), shopping, priceApplicable);
+      (shopping.listings.length || shopping.possible_matches.length)) regionalListings(disclosure(parent, "Compare all alternative listings"), shopping, priceApplicable);
   else if (priceApplicable && shopping.offers.length) {
     const list = append(disclosure(parent, "Compare all matching listings"), "section", "", "shopping-list");
     append(list, "h3", "Cheaper matching listings");
@@ -297,7 +322,7 @@ function shoppingOverview(parent, shopping, evidence) {
     }
   }
   if (listing?.published_rating || shopping.reviews.length) {
-    const list = append(disclosure(parent, "Read published review sources"), "section", "", "shopping-list");
+    const list = append(detailsParent, "section", "", "shopping-list");
     append(list, "h3", "Published ratings");
     if (listing?.published_rating) append(list, "p", "Original shop lists " + listing.published_rating.rating.toFixed(1) + "/5 from " + listing.published_rating.count + " ratings or reviews. Not independently audited.");
     for (const review of shopping.reviews) {
@@ -331,30 +356,35 @@ function showReport(result, context) {
   const summary = append(report, "div", "", "report-summary");
   const meta = append(summary, "div", "", "report-meta");
   append(meta, "p", result.shopping?.mode === "merchant" ? "Shop investigation" : "Check results", "section-label");
-  append(meta, "span", "Confidence in these findings: " + (result.decision?.confidence || result.confidence), "confidence");
+  const confidence = result.decision?.confidence || result.confidence;
+  append(meta, "span", (confidence === "Low" ? "Limited evidence" :
+    confidence === "Moderate" ? "Several findings" : "Strong evidence"), "confidence");
   const headline = append(summary, "h2", result.decision?.label || (result.shopping ? (result.recommendation === "Avoid" ? "Avoid this link" : result.recommendation === "Caution" ? "Be cautious about this link" : Number.isFinite(result.shopping.website.score) && result.shopping.website.score < 50 ? "Be cautious about this shop" : "Check before you buy") : result.recommendation));
   headline.id = "headline";
   headline.tabIndex = -1;
   append(summary, "p", result.summary);
-  if (result.decision?.detail && result.decision.detail !== result.summary) {
+  if (result.decision?.detail && result.decision.detail !== result.summary && !result.shopping) {
     const reason = append(summary, "p", result.decision.detail);
     evidenceCitations(reason, result.decision.evidence_ids, result.evidence);
   }
-  if (result.shopping) shoppingOverview(summary, result.shopping, result.evidence);
+  if (result.ai_status === "unavailable") {
+    append(summary, "p", "AI analysis was unavailable. The report uses the evidence we could gather.", "field-help");
+  }
+  const evidenceParent = append(report, "details", "", "shopping-details");
+  append(evidenceParent, "summary", "See all sources and checks");
+  if (result.shopping) shoppingOverview(summary, evidenceParent, result.shopping, result.evidence);
   if (result.ai_explanation) {
-    const explanation = append(summary, "div", "", "report-explanation");
+    const explanation = append(evidenceParent, "section", "", "report-explanation");
     append(explanation, "h3", "AI-assisted assessment");
     append(explanation, "p", result.ai_explanation.summary);
     append(explanation, "small", "AI interprets available findings and may be wrong. Review the supporting evidence.");
     evidenceCitations(explanation, result.ai_explanation.evidence_ids, result.evidence);
-    if (summary.querySelector(".shopping-overview")) summary.insertBefore(explanation, summary.querySelector(".shopping-overview"));
-  } else if (result.ai_status === "unavailable" || result.ai_status === "not_configured") {
-    append(summary, "p", result.ai_status === "not_configured" ?
-      "AI analysis is not configured. The report uses the evidence we could gather." :
-      "AI analysis was unavailable. The report uses the evidence we could gather.", "field-help");
+    // The verdict and practical next step remain ahead of the AI commentary.
+  } else if (result.ai_status === "not_configured") {
+    append(summary, "p", "AI analysis is not configured. The report uses the evidence we could gather.", "field-help");
   }
   if (context?.product_clues) {
-    const clues = append(summary, "section", "", "private-context");
+    const clues = append(evidenceParent, "section", "", "private-context");
     append(clues, "h3", "Your saved product clues");
     const messages = {
       used: "Your product details helped guide research. They do not verify the original listing.",
@@ -364,15 +394,10 @@ function showReport(result, context) {
     append(clues, "p", messages[context.product_clues] || "Your product details were saved privately.");
   }
   if (context && (context.source && context.source !== "Not specified" || context.notes)) {
-    const privateContext = append(summary, "section", "", "private-context");
+    const privateContext = append(evidenceParent, "section", "", "private-context");
     append(privateContext, "h3", "Your private notes and source");
     if (context.source && context.source !== "Not specified") append(privateContext, "p", "Seen on: " + context.source);
     if (context.notes) append(privateContext, "p", context.notes, "private-notes");
-  }
-  let evidenceParent = report;
-  {
-    evidenceParent = append(report, "details", "", "shopping-details");
-    append(evidenceParent, "summary", "See all sources and checks");
   }
   const grid = append(evidenceParent, "div", "", "report-grid");
   const evidence = append(grid, "section", "", "report-evidence");
@@ -400,6 +425,10 @@ function showReport(result, context) {
     const facts = append(block, "ul", "", "evidence-list");
     for (const fact of item.facts) append(facts, "li", fact);
     append(block, "small", "Checked " + new Date(item.checked).toLocaleString("en-NZ"));
+  }
+  if (result.shopping && result.decision?.detail && result.decision.detail !== result.summary) {
+    const rationale = append(evidence, "p", result.decision.detail);
+    evidenceCitations(rationale, result.decision.evidence_ids, result.evidence);
   }
   const limitations = append(grid, "section", "", "report-limits");
   append(limitations, "h3", "What could not be checked");
@@ -453,6 +482,30 @@ let closedState = false;
 let completedCount = 0;
 let lastPollState = null;
 let requestGeneration = 0;
+let checkStarted = null;
+const checkRuntime = document.querySelector("#check-runtime");
+const elapsedLabel = document.querySelector("#check-elapsed");
+const savedLabel = document.querySelector("#check-saved");
+function updateElapsed() {
+  if (!elapsedLabel || checkStarted === null || checkRuntime.hidden) return;
+  const seconds = Math.floor((Date.now() - checkStarted) / 1000);
+  elapsedLabel.textContent = "Elapsed on this page: " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+if (checkRuntime) setInterval(updateElapsed, 1000);
+const regionFilter = document.querySelector("#region-filter");
+const regionSelect = document.querySelector("#shopping-region");
+regionFilter?.addEventListener("input", () => {
+  const query = regionFilter.value.trim().toLocaleLowerCase();
+  for (const option of regionSelect.options) {
+    option.hidden = !option.selected && option.value !== "AUTO" && option.value !== "WORLD" &&
+      !option.textContent.toLocaleLowerCase().includes(query) && option.value.toLowerCase() !== query;
+  }
+  for (const group of regionSelect.querySelectorAll("optgroup")) group.hidden = [...group.children].every(option => option.hidden);
+});
+regionSelect?.addEventListener("change", () => {
+  regionFilter.value = "";
+  regionFilter.dispatchEvent(new Event("input"));
+});
 
 function readCurrentAnswer() {
   if (currentQuestion === "source") return questionInput?.querySelector(":checked")?.value || "";
@@ -497,6 +550,7 @@ function showQuestion(state, moveFocus = false) {
   if (count < completedCount) return;
   completedCount = count;
   const saved = Object.values(state.completed || {}).filter(value => value === "answer").length;
+  if (savedLabel) savedLabel.textContent = saved ? " | " + saved + (saved === 1 ? " optional answer saved" : " optional answers saved") : "";
   document.querySelector("#question-saved").textContent = saved ? saved + (saved === 1 ? " answer saved." : " answers saved.") : "";
   if (currentQuestion === state.question) return;
   // If another tab answered a question, keep any unsaved draft rather than
@@ -673,6 +727,9 @@ function setFormBusy(busy) {
 }
 function resetQuestions() {
   requestGeneration++;
+  checkStarted = Date.now();
+  if (savedLabel) savedLabel.textContent = "";
+  if (elapsedLabel) elapsedLabel.textContent = "Elapsed on this page: 0:00";
   currentQuestion = null; questionBusy = false;
   closedState = false; completedCount = 0; lastPollState = null;
   if (questionPanel) {
@@ -713,7 +770,9 @@ async function pollJob(id, hostname = "") {
     if (result.status === "queued") {
       showProgress("queued", "Queued", "Waiting for your check to start.", hostname);
     } else if (result.status === "running") {
-      showProgress("running", "Checking sources", "We are looking for information from available sources.", hostname);
+      showProgress("running", "Checking sources", result.intake?.open ?
+        "Gathering information. Optional questions can help identify your item." :
+        "The investigation is running. We'll show the report when the checks finish.", hostname);
     }
     showQuestion(result.intake);
     await new Promise(resolve => setTimeout(resolve, 1000));
@@ -725,14 +784,14 @@ async function pollJob(id, hostname = "") {
 form?.addEventListener("submit", async event => {
   event.preventDefault();
   if (form.querySelector('button[type="submit"]').disabled) return;
-  const url = form.querySelector("#url").value;
+  const url = form.querySelector("#url").value.trim();
   const payload = {url, intake: true};
   const scans = scanControls.filter(c => c.checked).map(c => c.value);
   if (scans.length) { payload.active_scans = scans; payload.intake = false; }
   if (refreshNext) { payload.refresh = true; refreshNext = false; }
   if (form.elements.region.value) payload.region = form.elements.region.value;
   let hostname = "";
-  try { hostname = new URL(url).hostname; } catch (_) {}
+  try { hostname = new URL(url.includes("://") ? url : "https://" + url).hostname; } catch (_) {}
   setFormBusy(true); resetQuestions();
   report.hidden = true;
   showProgress("starting", "Sending link", "", hostname);

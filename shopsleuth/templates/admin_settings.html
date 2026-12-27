@@ -36,6 +36,16 @@
       {% include 'admin_navigation.html' %}
       <div class="admin-content">
     <p id="settings-status" role="status" aria-live="polite">Loading settings.</p>
+    <section class="admin-section" aria-labelledby="overview-title" data-admin-section="overview-title">
+      <h2 id="overview-title" tabindex="-1">Overview</h2>
+      <div class="report integration-settings">
+        <h3>What needs attention?</h3>
+        <p id="overview-summary" role="status">Loading saved provider settings.</p>
+        <ul id="overview-actions"></ul>
+        <p class="field-help">These are configuration checks, not live connection tests. Review recent outcomes in Troubleshooting.</p>
+        <div class="app-limit-actions"><a class="button secondary" href="#fetch-health">Troubleshooting</a><a class="button secondary" href="#deployment-title">App health &amp; limits</a></div>
+      </div>
+    </section>
     <section class="admin-section" aria-labelledby="appearance-title" data-admin-section="appearance-title">
       <h2 id="appearance-title" tabindex="-1">Appearance</h2>
       <p><a class="button secondary" href="/admin/identity">Manage login button icon and sign-in</a></p>
@@ -189,31 +199,19 @@
       <div class="app-limit-actions"><button type="button" class="secondary" data-save-openrouter-draft>Save configuration only</button></div>
       {% endif %}
       <div class="app-limit-actions">
-        <button type="submit">Save {{ 'changes' if section_id == 'security-reputation' else title }}</button>
-        {% if section_id == 'security-reputation' %}
+        <button type="submit">Save changes</button>
         <button type="button" class="secondary" data-provider-probe="{{ name }}">Test connection</button>
-        {% else %}
-        <button type="button" class="danger" data-disable>Disable provider</button>
-        {% if name not in ('searxng', 'ollama', 'dns_context', 'rdap_context') %}<button type="button" class="danger" data-remove>Remove credential and disable provider</button>{% endif %}
-        {% endif %}
       </div>
       <p class="provider-save-status" role="status" aria-live="polite"></p>
-      {% if section_id == 'security-reputation' %}
       <p class="field-help" data-provider-probe-status role="status" aria-live="polite">{% if name == 'urlscan' %}Tests the saved key and selected checks. No new scan is requested.{% else %}Tests your saved settings. A test may use your provider allowance.{% endif %}</p>
       <details class="security-danger"><summary>Turn off or remove</summary>
         <div class="app-limit-actions">
           <button type="button" class="danger" data-disable>{{ 'Turn off both checks' if name == 'urlscan' else 'Disable provider' }}</button>
-          {% if name not in ('dns_context', 'rdap_context', 'gleif', 'siren') %}<button type="button" class="danger" data-remove>{{ 'Remove key and turn off both checks' if name == 'urlscan' else 'Remove credential and disable provider' }}</button>{% endif %}
+          {% if name not in ('searxng', 'ollama', 'dns_context', 'rdap_context', 'gleif', 'siren') %}<button type="button" class="danger" data-remove>{{ 'Remove key and turn off both checks' if name == 'urlscan' else 'Remove credential and disable provider' }}</button>{% endif %}
         </div>
       </details>
-      {% endif %}
       </form>
-      {% if section_id != 'security-reputation' %}
-      <div class="app-limit-actions">
-        <button type="button" class="secondary" data-provider-probe="{{ name }}">Test connection</button>
-      </div>
-      <p class="field-help" data-provider-probe-status role="status" aria-live="polite">{% if name == "urlscan" %}Tests the saved key and selected checks. No new scan is requested.{% else %}Tests your saved settings. No AI analysis is run and no personal information is sent.{% endif %}{% if name in ('brave', 'web_risk', 'urlscan', 'phishtank', 'urlhaus', 'checkphish', 'urlscan_private', 'nzbn') %} A test may count toward your provider allowance.{% endif %}</p>
-      {% endif %}
+
     </details>
     {% endfor %}
     </div>

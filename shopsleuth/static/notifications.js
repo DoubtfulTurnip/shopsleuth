@@ -24,6 +24,9 @@ function show(value) {
   for (const form of forms) {
     const row = data.channels[form.dataset.channel];
     form.hidden = false;
+    const chip = form.closest(".notification-card").querySelector(".provider-state");
+    chip.textContent = row.active ? "On" : row.enabled ? "Needs setup" : "Off";
+    chip.dataset.status = row.active ? "active" : row.enabled ? "warning" : "off";
     for (const input of form.elements) {
       if (!input.name) continue;
       const field = input.name;

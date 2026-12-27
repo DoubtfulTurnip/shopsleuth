@@ -54,21 +54,30 @@
         <form id="investigate">
           <label for="url">Website or product URL</label>
           <div class="field">
-            <input id="url" type="url" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false"
-                   aria-describedby="url-help" placeholder="https://example.co.nz/product" maxlength="2048" required>
+            <input id="url" type="text" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false"
+                   aria-describedby="url-help" placeholder="example.co.nz or a product link" maxlength="2048" required>
             <button type="submit">Check this link</button>
           </div>
-          <p class="field-help" id="url-help">Paste a link anyone can open, not a private account or checkout page.</p>
+          <p class="field-help" id="url-help">Paste a shop address or product link, not an account or checkout page.</p>
           <div class="market-choice">
             <label for="shopping-region">Shopping country</label>
+            <label class="region-filter" for="region-filter">Find a country <input type="search" id="region-filter" placeholder="Type a country name" autocomplete="off"></label>
             <select name="region" id="shopping-region" aria-describedby="region-help">
               <option value="AUTO"{% if default_region == "AUTO" %} selected{% endif %}>Detect automatically</option>
               <option value="WORLD"{% if default_region == "WORLD" %} selected{% endif %}>Worldwide / no local preference</option>
-              {% for code, label in regions.items() if code not in ("WORLD", "AUTO") %}
+              {% set common = ["NZ","AU","GB","US","CA","DE","FR","IN"] %}
+              <optgroup label="Popular markets">
+              {% for code in common if code in regions %}
+              <option value="{{ code }}"{% if code == default_region %} selected{% endif %}>{{ regions[code] }}</option>
+              {% endfor %}
+              </optgroup>
+              <optgroup label="All other countries">
+              {% for code, label in regions.items() if code not in ("WORLD", "AUTO") and code not in common %}
               <option value="{{ code }}"{% if code == default_region %} selected{% endif %}>{{ label }}</option>
               {% endfor %}
+              </optgroup>
             </select>
-            <p class="field-help" id="region-help">We estimate from the listing or website. Choose another country or worldwide. We never use your location.</p>
+            <p class="field-help" id="region-help">We guess the shop's country from its website. Choose a country for nearby offers, or worldwide. We do not use your location.</p>
           </div>
           {% if active_scan_options %}
           <details class="check-context">
@@ -81,12 +90,12 @@
               </fieldset>
             </details>
           {% endif %}
-          <p class="field-help optional-during-check">You can add optional product clues or private notes while we check the link.</p>
+          <p class="field-help optional-during-check">You can add optional clues or private notes while the early checks run. Questions close when research moves on.</p>
         </form>
         <button id="another-check" class="secondary" type="button" hidden>Check another link</button>
         <div id="progress-panel" class="progress-panel" data-state="idle" hidden>
           <span class="state-mark" aria-hidden="true"></span>
-          <div id="status" role="status" aria-live="polite" aria-atomic="true"></div>
+          <div class="progress-content"><div id="status" role="status" aria-live="polite" aria-atomic="true"></div><p id="check-runtime" class="field-help" hidden><span id="check-elapsed"></span><span id="check-saved"></span></p></div>
         </div>
         <section id="question-intake" class="question-intake" aria-labelledby="question-title" hidden>
           <div class="question-heading">
@@ -126,9 +135,16 @@
       <div>
         <p class="section-label">Your account</p>
         <h2 id="checker-title">Sign in to check a link</h2>
-        <p>Keep your checks and notes with your own account.</p>
+        <p>Sign in with your existing account to check links and keep your reports private. No new ShopSleuth password is needed.</p>
       </div>
       <a class="button" href="{{ url_for('login') }}">{% if login_icon_available %}<img class="login-icon" src="{{ url_for('login_icon') }}" alt="" width="28" height="28">{% endif %}{{ login_button_text }}</a>
+    </section>
+    <section class="report sample-report" aria-labelledby="sample-title">
+      <p class="section-label">Illustrative example only</p><h2 id="sample-title">What a report can tell you</h2>
+      <p>A fictional shop selling a desk lamp. These are example findings, not a real check.</p>
+      <div class="shopping-cards"><section class="shopping-card"><h3>Shop reputation</h3><strong class="shopping-score">Mixed evidence</strong><p>Check independent reviews before paying.</p></section>
+      <section class="shopping-card"><h3>Product details</h3><strong class="shopping-score">Matching model</strong><p>Compare the model and final delivery cost.</p></section></div>
+      <p class="field-help">Real reports explain what was checked, what could not be confirmed and what you can do next.</p>
     </section>
     {% endif %}
     <section id="report" class="report investigation-report" aria-labelledby="headline" hidden></section>

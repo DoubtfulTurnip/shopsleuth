@@ -137,6 +137,25 @@ function show(settings) {
       return {field,value,baseline:field === "secret" ? control.dataset.configured : control.dataset.initial};
     })})).filter(draft => draft.fields.length);
   revision = settings.revision;
+  const overview = document.querySelector("#overview-actions");
+  const summary = document.querySelector("#overview-summary");
+  if (overview && summary) {
+    overview.replaceChildren();
+    const issues = forms.map(form => [form,settings.providers[form.dataset.provider]]).filter(([form,p]) =>
+      p.conflict || p.credential_conflict || (p.enabled && !p.configured) ||
+      (form.dataset.provider === "urlscan" && settings.providers.urlscan_private.enabled && !settings.providers.urlscan_private.configured));
+    summary.textContent = !settings.editable ? "Saved settings are unavailable. Check deployment configuration." :
+      issues.length ? issues.length + (issues.length === 1 ? " provider needs configuration." : " providers need configuration.") :
+      "No incomplete enabled provider settings were detected.";
+    if (settings.editable) for (const [form,p] of issues) {
+      const item = document.createElement("li"), link = document.createElement("a");
+      link.href = "#" + form.closest("[data-admin-section]").dataset.adminSection;
+      link.textContent = form.closest("details").querySelector("summary > span").textContent.trim();
+      link.addEventListener("click", () => { form.closest("details").open = true; });
+      item.append(link, p.credential_conflict ? " - conflicting keys" : p.conflict ? " - conflicting provider selections" : " - incomplete setup");
+      overview.append(item);
+    }
+  }
   appForm.hidden = false;
   appearance.hidden = false;
   const login = settings.app.login_button_text;
@@ -167,11 +186,13 @@ function show(settings) {
     card.hidden = false;
     const chip = card.querySelector(".provider-state");
     const security = securityProviders.has(form.dataset.provider);
+    const braveStandby = form.dataset.provider === "brave" && provider.enabled && provider.configured && settings.providers.searxng.active;
     chip.textContent = !settings.editable ? "Unavailable" : provider.conflict ? "Conflicting env"
       : provider.active ? (security ? "On" : "Active")
       : provider.enabled ? (security ? "Needs setup" : "Not ready") : "Off";
     if (scanProvider && settings.editable) chip.textContent = provider.credential_conflict ? "Check key" : provider.active || scanProvider.active ? "On" : provider.enabled || scanProvider.enabled ? "Needs setup" : "Off";
     if (form.classList.contains("renderer-form") && settings.editable) chip.textContent = provider.active ? "Enabled" : provider.enabled ? "Needs setup" : "Off";
+    if (braveStandby && settings.editable) chip.textContent = "Standby";
     chip.dataset.active = String(provider.active || Boolean(scanProvider?.active));
     chip.dataset.status = ["Active", "On", "Enabled"].includes(chip.textContent) ? "active"
       : chip.textContent === "Off" ? "off" : "warning";
@@ -205,12 +226,15 @@ function show(settings) {
       status.textContent = !settings.editable ? "Settings unavailable." :
         provider.active ? "Enabled for checks; not a connection test." :
         provider.credential_configured ? "Token saved; ready to enable when configured." : "Add an account token before testing.";
+    } else if (braveStandby) {
+      status.textContent = "Configured but not used while local SearXNG search is active. Brave is not an automatic fallback if local search fails.";
     } else if (["openrouter", "openai", "groq"].includes(form.dataset.provider)) {
       status.textContent = (provider.active ? "Active." : "Off.") + " " +
-        (provider.missing.length ? "Required before enabling: " + provider.missing.join(", ") + "." : "Ready to enable. Configuration complete.") +
-        " Credential: " + (provider.credential_configured ? "set" : "not set") + ".";
+        (provider.missing.length ? "Required before enabling: " + provider.missing.join(", ") + "." : (provider.active ? "Configuration complete. Test the connection to check the saved account." : "Configuration complete. Enable this provider to use it."));
     } else if (scanProvider) {
-      status.textContent = provider.credential_conflict ? "Two different API keys are configured. Use one key for both checks." : "Previous scans: " + (provider.active ? "On" : provider.enabled ? "Needs setup" : "Off") + ". New scans: " + (scanProvider.active ? "On" : scanProvider.enabled ? "Needs setup" : "Off") + ".";
+      status.textContent = provider.credential_conflict ? (provider.locked.secret || scanProvider.locked.secret ?
+        "Two different keys are set. Remove the conflicting URLScan keys from .env / Compose, redeploy, then enter one key here for both checks." :
+        "Two different keys are saved. Enter one valid API key above, choose Save changes, then Test connection. This replaces both old keys.") : "Previous scans: " + (provider.active ? "On" : provider.enabled ? "Needs setup" : "Off") + ". New scans: " + (scanProvider.active ? "On" : scanProvider.enabled ? "Needs setup" : "Off") + ".";
     } else if (security) {
       if (!settings.editable) status.textContent = "Settings are unavailable.";
       else if (provider.active) status.textContent = "On: configured for checks. Test the saved connection to verify the service is working.";
@@ -263,7 +287,11 @@ function show(settings) {
       }
     }
     const keyHint = form.querySelector("[data-security-key-hint]");
-    if (keyHint) keyHint.hidden = !settings.editable || Boolean(provider.locked.secret) || !(provider.credential_saved ?? provider.credential_configured);
+    if (keyHint) keyHint.hidden = !settings.editable || Boolean(provider.locked.secret) || provider.credential_conflict || !(provider.credential_saved ?? provider.credential_configured);
+    if (provider.credential_conflict && form.elements.secret) {
+      const note = document.getElementById("ownership-" + form.dataset.provider + "-secret");
+      if (note && !provider.locked.secret) note.hidden = true;
+    }
     lockAppButtons(form, settings.editable && Array.from(form.elements).some(item => item.name && !item.disabled));
     const connectionTest = form.querySelector("[data-provider-probe]");
     if (connectionTest) {
@@ -672,8 +700,8 @@ async function loadHealth() {
     if (!response.ok) throw new Error("Health is unavailable. Refresh to try again.");
     const health = await response.json();
     const values = {
-      web_release: [health.version, health.web_release].filter(Boolean).join(" · ") || "Not reported",
-      worker_release: health.worker.release || "Not reported",
+      web_release: [health.version, health.web_release?.slice(0,12)].filter(Boolean).join(" · ") || "Not reported",
+      worker_release: health.worker.release?.slice(0,12) || "Not reported",
       storage: health.storage === "ready" ? "Reachable" : "Unavailable",
       worker_status: (workerLabels[health.worker.status] || "Status unknown") + (health.worker.checked_at
         ? " · " + new Date(health.worker.checked_at * 1000).toLocaleString("en-NZ") : ""),
@@ -861,6 +889,21 @@ async function loadFetchMetrics() {
       list.append(diagnosticGroup(label,data.groups[key],data.providers[key],data.groups[key+"_probe"],data.settings_available));
     }
     const ai = diagnosticGroup("AI explanations",data.groups.ai);
+    const attention = [];
+    for (const [key,label] of [["firecrawl","Firecrawl"],["browserless","Browserless"],["browserless_cloud","Browserless Cloud"],["ai","AI explanations"]]) {
+      const last = data.groups[key]?.latest;
+      if (last && !["success","connection_only","sample_loaded","no_product","no_evidence"].includes(last.outcome)) {
+        attention.push(label + ": " + (diagnosticLabels[last.outcome]?.[3] || "Review the recorded outcome below."));
+      }
+    }
+    if (attention.length) {
+      const overview = document.createElement("section");
+      overview.className = "report";
+      overview.append(diagElement("h4", "What to look at first"));
+      for (const message of attention) overview.append(diagElement("p", message));
+      overview.append(diagElement("small", "Based on the most recently recorded outcomes, not a live test."));
+      list.prepend(overview);
+    }
     for (const [key,label] of [["openrouter","OpenRouter"],["openai","OpenAI"],["groq","Groq"],["ollama","Ollama"]]) {
       const info=data.providers[key];
       if (info) ai.append(diagElement("p",label + ": " + (!data.settings_available ? "Unknown" : info.conflict ? "Conflicting selections" : !info.enabled ? "Off" : !info.configured ? "Incomplete settings" : info.active ? "Selected (not tested)" : "Not selected") + (info.env_locked ? " · Environment controlled" : "")));

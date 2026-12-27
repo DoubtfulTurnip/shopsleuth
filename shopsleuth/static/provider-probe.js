@@ -24,6 +24,13 @@
           body: JSON.stringify({provider: name, ...(quota.has(name) ? {confirmed: true} : {})})});
         const data = await response.json();
         status.textContent = response.ok ? data.message : data.error || "Connection test failed.";
+        let time = card.querySelector("[data-test-time]");
+        if (!time) {
+          time = document.createElement("small");
+          time.setAttribute("data-test-time", "");
+          status.after(time);
+        }
+        time.textContent = "Tested at " + new Date().toLocaleTimeString("en-NZ") + " (this page).";
       } catch (_) {
         status.textContent = "Could not run the test. Check your connection and try again.";
       } finally {

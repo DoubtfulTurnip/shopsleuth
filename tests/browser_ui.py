@@ -63,6 +63,7 @@ def exercise(browser, base, width, height, output, database):
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.goto(base)
     expect(page.get_by_role("link", name="Sign in with Authentik")).to_be_visible()
+    expect(page.locator("#sample-title")).to_be_visible()
     expect(page.get_by_role("link", name="Feedback", exact=True)).to_have_count(0)
     if width >= 912:
         expect(page.locator(".landing-editorial")).to_be_visible()
@@ -231,11 +232,11 @@ def exercise(browser, base, width, height, output, database):
         page.screenshot(path=str(output / f"report-ready-{width}.png"), full_page=True, animations="disabled")
     expect(page.get_by_role("heading",name="Shop reputation")).to_be_visible()
     expect(page.get_by_text("80/100",exact=True)).to_be_visible()
-    expect(page.get_by_text("Not rated",exact=True)).to_be_visible()
+    expect(page.get_by_text("Not enough information",exact=True)).to_be_visible()
     expect(page.get_by_role("heading",name="Price comparison")).to_be_visible()
     expect(page.get_by_role("heading", name="Lowest matching local price we found")).to_be_visible()
     expect(page.get_by_role("link", name="View listing at alternative.example")).to_be_visible()
-    assert page.locator(".shopping-next").bounding_box()["y"] < page.locator(".best-alternative").bounding_box()["y"] < page.locator(".shopping-cards").bounding_box()["y"]
+    assert page.locator(".shopping-next").bounding_box()["y"] < page.locator(".shopping-cards").bounding_box()["y"] <= page.locator(".best-alternative").bounding_box()["y"]
     expect(page.get_by_text("Compare all alternative listings", exact=True)).to_be_visible()
     expect(page.locator(".report-disclosure").filter(has_text="Compare all alternative listings")).not_to_have_attribute("open","")
     page.get_by_text("Compare all alternative listings",exact=True).click()
@@ -254,7 +255,7 @@ def exercise(browser, base, width, height, output, database):
     page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("The retailer rate limited this request (HTTP 429).", exact=False).first).to_be_visible()
     expect(page.get_by_text("The shop is limiting requests. This does not tell us whether it is safe.")).to_be_visible()
-    assert page.locator("#report").bounding_box()["y"] < page.locator(".community-stats").bounding_box()["y"]
+    expect(page.locator(".community-stats")).to_be_hidden()
     page.get_by_role("link", name="View report").click()
     expect(page.locator("#headline")).to_be_focused()
     expect(action).to_be_hidden()
@@ -291,6 +292,8 @@ def exercise(browser, base, width, height, output, database):
     }
     page.evaluate("(report) => showReport(report, null)", merchant_report)
     expect(page.get_by_text("Shop investigation", exact=True)).to_be_visible()
+    expect(page.get_by_text("Business registration record found. We could not confirm the website belongs to that business.")).to_be_hidden()
+    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("Business registration record found. We could not confirm the website belongs to that business.")).to_be_visible()
     expect(page.get_by_role("link",name="View source E2")).to_be_visible()
     expect(page.get_by_role("heading", name="Some useful evidence")).to_be_visible()
@@ -300,7 +303,8 @@ def exercise(browser, base, width, height, output, database):
     expect(page.get_by_role("heading", name="Alternative listings by country")).to_have_count(0)
     expect(page.get_by_text("Published business name: Example Retail Ltd.")).to_be_visible()
     expect(page.get_by_text("Third-party selling is reported.", exact=False)).to_be_visible()
-    expect(page.get_by_role("heading", name="AI-assisted assessment")).to_be_visible()
+    expect(page.get_by_role("heading",name="AI-assisted assessment")).to_be_visible()
+    expect(page.get_by_text("Check the individual marketplace seller.",exact=True)).to_be_visible()
     expect(page.get_by_role("link", name="View source E99")).to_have_count(0)
     page.get_by_role("link", name="View source E1").first.click()
     expect(page.locator("#evidence-E1")).to_be_visible()
@@ -312,18 +316,50 @@ def exercise(browser, base, width, height, output, database):
             {"price": "77.95", "currency": "NZD", "observed_at": 1797811200, "retailer": "shop.example.com", "kind": "listed price"}]},
         "evidence": [{**REPORT["evidence"][0], "signals": ["possible_product_recall"]}]}
     page.evaluate("(report) => showReport(report, null)", product_report)
+    expect(page.get_by_role("heading", name="Your observed prices")).to_be_hidden()
+    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_role("heading", name="Your observed prices")).to_be_visible()
     expect(page.get_by_text("NZD 77.95", exact=True)).to_be_visible()
     expect(page.get_by_role("heading", name="Possible product recall")).to_be_visible()
     fallback_report = {**product_report, "shopping": {**product_report["shopping"], "price_applicable": False,
         "product": {**product_report["shopping"]["product"], "listing": None, "hint": {"name": "Desk lamp", "brand": "Example", "mpn": "L1"}}}}
     page.evaluate("(report) => showReport(report, null)", fallback_report)
+    expect(page.get_by_role("heading", name="Product details you supplied")).to_be_hidden()
+    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_role("heading", name="Product details you supplied")).to_be_visible()
     expect(page.get_by_text("These details are a research lead", exact=False)).to_be_visible()
     expect(page.get_by_role("heading", name="Price comparison")).to_have_count(0)
     page.get_by_text("Compare all alternative listings",exact=True).click()
     expect(page.get_by_role("heading", name="Possible product references by country")).to_be_visible()
     expect(page.get_by_text("Listed item price lower by NZD 20.00 (not including shipping)")).to_have_count(0)
+    unavailable = {**REPORT, "decision":{"label":"More verification needed","confidence":"Low"},
+        "summary":"We could not open the shop page or find enough independent information to rate it.",
+        "ai_status":"unavailable","shopping":{**REPORT["shopping"],"mode":"product",
+        "website":{"score":None,"label":"Not rated","detail":"No published shop ratings found.","sources":0,"confidence":"Low"},
+        "product":{"score":None,"label":"Not rated","detail":"The product could not be confirmed.","sources":0,"confidence":"Low"},
+        "price_applicable":False,"offers":[],"listings":[],"possible_matches":[],"reviews":[],"coverage":{},
+        "merchant":{"identity":{"status":"unknown"},"registration":{"status":"not_enabled"}}}}
+    page.evaluate("(report) => showReport(report, null)", unavailable)
+    expect(page.get_by_role("heading",name="More verification needed")).to_be_visible()
+    expect(page.get_by_text("Limited evidence",exact=True)).to_be_visible()
+    expect(page.get_by_text("AI analysis was unavailable.",exact=False)).to_be_visible()
+    expect(page.get_by_role("heading",name="What should I do?")).to_be_visible()
+    expect(page.get_by_role("heading",name="Price comparison")).to_have_count(0)
+    expect(page.get_by_text("Compare all alternative listings",exact=True)).to_have_count(0)
+    expect(page.get_by_text("Business register checks are not enabled.")).to_be_hidden()
+    if output:
+        page.locator("#report").screenshot(path=str(output / f"limited-evidence-{width}.png"), animations="disabled")
+    page.set_viewport_size({"width":320,"height":844})
+    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    expect(page.get_by_role("heading",name="More verification needed")).to_be_visible()
+    expect(page.get_by_role("heading",name="What should I do?")).to_be_visible()
+    expect(page.get_by_text("See all sources and checks",exact=True)).to_be_visible()
+    if output:
+        page.locator("#report").screenshot(path=str(output / "limited-evidence-320.png"), animations="disabled")
+    page.set_viewport_size({"width":width,"height":height})
+    page.get_by_text("See all sources and checks",exact=True).click()
+    expect(page.get_by_text("Business register checks are not enabled.")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     region.select_option("AUTO")
     page.unroute("**/api/jobs", post_job)
     page.unroute("**/api/jobs/local-preview")
@@ -417,6 +453,8 @@ def exercise(browser, base, width, height, output, database):
     panel.get_by_role("button",name="Save answer").click()
     expect(panel.get_by_label("Your unsaved answer (not used)")).to_have_value("Unsaved synthetic note")
     expect(page.locator("#status")).to_contain_text("Report ready")
+    expect(page.get_by_text("Seen on: Instagram")).to_be_hidden()
+    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("Seen on: Instagram")).to_be_visible()
     assert selected[0] == {"action":"answer","field":"source","value":"instagram"}
     assert selected[1] == {"action":"skip","field":"product_name","value":""}
@@ -448,7 +486,9 @@ def exercise(browser, base, width, height, output, database):
     preference.check()
     page.get_by_role("button", name="Save preference").click()
     expect(page.locator("#statistics-status")).to_have_text("Preference saved.")
+    page.locator(".advanced-profile > summary").click()
     expect(page.get_by_role("heading", name="Your API keys")).to_be_visible()
+    page.locator(".profile-provider > summary").filter(has_text="Brave Search").click()
     expect(page.get_by_role("heading", name="Brave Search")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     page.get_by_role("link", name="Feedback", exact=True).click()
@@ -470,6 +510,7 @@ def exercise(browser, base, width, height, output, database):
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     page.goto(base + "/admin/notifications")
     expect(page.locator('.admin-section-nav [aria-current="page"]')).to_have_text("Notifications")
+    page.locator(".notification-card").filter(has=page.locator("#smtp-title")).locator("summary").first.click()
     panel = page.locator('form[data-channel="smtp"]')
     expect(panel.get_by_label("SMTP host and port")).to_be_enabled()
     expect(panel.locator('[data-source="endpoint"] .source-badge')).to_have_count(0)
@@ -500,7 +541,8 @@ def exercise(browser, base, width, height, output, database):
         expect(menu).to_have_attribute("open", "")
         assert settings_nav.bounding_box()["x"] < page.locator(".admin-content").bounding_box()["x"]
     reveal_admin_menu(page)
-    expect(appearance).to_have_attribute("aria-current", "location")
+    expect(settings_nav.locator('[data-section-link="overview-title"]')).to_have_attribute("aria-current", "location")
+    expect(page.locator("#overview-summary")).to_be_visible()
     expect(page.locator("#retailer-tools")).to_be_hidden()
     fetch_tools.focus()
     fetch_tools.press("Enter")
@@ -686,17 +728,17 @@ def exercise(browser, base, width, height, output, database):
     reveal_admin_menu(page)
     settings_nav.get_by_role("link", name="Search & AI").click()
     ollama = page.locator("details").filter(has_text="Ollama (local)")
-    ollama.locator("summary").click()
+    ollama.locator("summary").first.click()
     expect(ollama.get_by_role("textbox", name="Installed model")).to_be_enabled()
     ollama.get_by_role("textbox", name="Installed model").fill("qwen3:4b")
     ollama.get_by_role("checkbox", name="Enable this provider").check()
-    ollama.get_by_role("button", name="Save Ollama (local)").click()
+    ollama.get_by_role("button", name="Save changes").click()
     dialog.get_by_role("button", name="Switch provider").click()
     expect(page.locator("#settings-status")).to_contain_text("Configure a fixed private Ollama endpoint")
     openrouter = page.locator("details:has(form[data-provider='openrouter'])")
     catalog = [f"example/model-{i:04}" for i in range(350)] + ["example/sample"]
     page.route("**/api/admin/openrouter-models", lambda route: route.fulfill(json={"models": catalog}))
-    openrouter.locator("summary").click()
+    openrouter.locator("summary").first.click()
     model = openrouter.get_by_label("Available models")
     expect(model.locator("option")).to_have_count(352)
     search = openrouter.get_by_label("Filter models")
@@ -720,11 +762,11 @@ def exercise(browser, base, width, height, output, database):
         price.fill("")
         expect(price).not_to_have_attribute("aria-invalid","true")
         openrouter.get_by_role("checkbox", name="Enable this provider").check()
-        openrouter.get_by_role("button", name="Save OpenRouter").click()
+        openrouter.get_by_role("button", name="Save changes").click()
         expect(openrouter.locator(".provider-save-status")).to_contain_text("Required before enabling")
         expect(price).to_have_attribute("aria-invalid","true")
         openrouter.get_by_role("button", name="Save configuration only").click()
-        expect(openrouter.locator(".provider-status")).to_contain_text("Credential: set")
+        expect(credential).to_have_attribute("placeholder", "********")
         expect(openrouter.get_by_role("checkbox", name="Enable this provider")).not_to_be_checked()
         with patch("shopsleuth.sources.provider_json", return_value={"data": {"id": "example/sample", "pricing": {"prompt": "0.0000001", "completion": "0.0000003"}}}) as lookup:
             search.fill("sample")
@@ -735,9 +777,10 @@ def exercise(browser, base, width, height, output, database):
             expect(openrouter.get_by_label("Output price", exact=False)).to_have_value("0.3")
             lookup.assert_called_once_with("https://openrouter.ai/api/v1/model/example/sample")
         openrouter.get_by_role("checkbox", name="Enable this provider").check()
-        openrouter.get_by_role("button", name="Save OpenRouter").click()
+        openrouter.get_by_role("button", name="Save changes").click()
         dialog.get_by_role("button", name="Switch provider").click()
         expect(openrouter.locator(".provider-state")).to_have_text("Active")
+        openrouter.locator(".security-danger > summary").click()
         openrouter.get_by_role("button", name="Remove credential and disable provider").click()
         dialog.get_by_role("button", name="Remove and disable").click()
         expect(openrouter.locator(".provider-state")).to_have_text("Off")
@@ -749,20 +792,22 @@ def exercise(browser, base, width, height, output, database):
     page.reload()
     reveal_admin_menu(page)
     page.get_by_role("link", name="Search & AI").click()
-    direct.locator("summary").click()
+    direct.locator("summary").first.click()
     expect(direct.get_by_label("Available models").locator("option[value='gpt-example']")).to_have_count(1)
     expect(direct.get_by_label("Model", exact=True)).not_to_be_editable()
     direct.get_by_label("Available models").select_option("gpt-example")
     expect(direct.get_by_label("Model", exact=True)).to_have_value("gpt-example")
     expect(direct.get_by_label("Input price", exact=False)).to_have_value("")
+    direct.locator(".security-danger > summary").click()
     direct.get_by_role("button", name="Remove credential and disable provider").click()
     dialog.get_by_role("button", name="Remove and disable").click()
-    expect(direct.locator(".provider-status")).to_contain_text("Credential: not set")
+    expect(direct.get_by_label("Replace credential")).to_have_attribute("placeholder","Not configured")
     brave = page.locator("details:has(form[data-provider='brave'])")
-    brave.locator("summary").click()
+    brave.locator("summary").first.click()
     brave.get_by_label("Replace credential").fill("synthetic-ui-key")
     brave.get_by_role("checkbox", name="Enable this provider").check()
-    brave.get_by_role("button", name="Save Brave Search").click()
+    brave.get_by_role("button", name="Save changes").click()
+    brave.locator(".security-danger > summary").click()
     expect(brave.get_by_role("button", name="Disable provider", exact=True)).to_be_enabled()
     remove = brave.get_by_role("button", name="Remove credential and disable provider")
     remove.click()
@@ -896,14 +941,14 @@ def exercise(browser, base, width, height, output, database):
         reveal_admin_menu(page)
         page.get_by_role("link", name="Search & AI").click()
         brave = page.locator("details:has(form[data-provider='brave'])")
-        brave.locator("summary").click()
+        brave.locator("summary").first.click()
         expect(brave.get_by_label("Replace credential")).to_be_disabled()
         expect(brave.locator("#ownership-brave-secret")).to_contain_text("Configured by BRAVE_SEARCH_API_KEY")
         expect(brave.locator("#ownership-brave-secret .source-badge")).to_have_text("Environment · locked")
         expect(brave.get_by_label("Replace credential")).to_have_value("")
         expect(brave.get_by_label("Replace credential")).to_have_attribute("aria-describedby", "ownership-brave-secret")
         local = page.locator("details").filter(has_text="Local search")
-        local.locator("summary").click()
+        local.locator("summary").first.click()
         expect(local.get_by_label("Approved endpoint")).to_be_enabled()
         expect(local.locator('option[value="http://10.10.10.12:8080"]')).to_have_count(1)
     assert not failures, failures
@@ -962,6 +1007,50 @@ def member_preview(browser, base, output):
     context.close()
 
 
+def responsive_new_controls(browser, base):
+    context = browser.new_context(ignore_https_errors=True, viewport={"width": 320, "height": 844})
+    context.add_cookies([{"name": "__Host-shopsleuth", "value": SID, "url": base, "secure": True}])
+    page = context.new_page()
+    failures = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    for route, selector in [("/", "#shopping-region"), ("/history", "#history-title"),
+                            ("/profile", ".advanced-profile > summary"), ("/admin/settings", "#overview-summary"),
+                            ("/admin/identity", "#identity-login-label"), ("/admin/notifications", ".notification-card > summary")]:
+        page.goto(base + route)
+        expect(page.locator(selector).first).to_be_visible()
+        if route == "/":
+            page.locator("#region-filter").fill("Zealand")
+            assert page.locator("#shopping-region option[value='NZ']").evaluate("el => !el.hidden")
+            assert page.locator("#shopping-region option[value='US']").evaluate("el => el.hidden")
+            page.locator("#shopping-region").select_option("NZ")
+            expect(page.locator("#region-filter")).to_have_value("")
+        if route == "/admin/identity":
+            label = page.locator("#identity-login-label")
+            if label.is_enabled():
+                initial = label.input_value()
+                label.fill("Synthetic sign-in label")
+                page.get_by_role("button",name="Save label",exact=True).click()
+                expect(page.locator("#identity-login-label-status")).to_have_text("Label saved.")
+                expect(page.locator("#login-label-preview")).to_have_text("Synthetic sign-in label")
+                label.fill(initial)
+                page.get_by_role("button",name="Save label",exact=True).click()
+                expect(page.locator("#login-label-preview")).to_have_text(initial)
+        for width in (320, 390, 1440):
+            page.set_viewport_size({"width": width, "height": 844})
+            for mode in ("dark", "light"):
+                for palette in ("sage", "blue", "amber", "evergreen", "plum"):
+                    page.evaluate("""([mode,palette]) => {
+                        const root = document.documentElement;
+                        if (mode === "light") root.dataset.theme = mode;
+                        else delete root.dataset.theme;
+                        root.dataset.palette = palette;
+                    }""", [mode,palette])
+                    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth"), (route,width,mode,palette)
+    assert not failures, failures
+    context.close()
+    print("New shopper and admin controls: 320/390/1440 px, five palettes, light/dark passed")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         database = str(Path(temp) / "preview.db")
@@ -996,5 +1085,6 @@ if __name__ == "__main__":
                 for viewport in [(390, 844), (1440, 900)]:
                     exercise(browser, f"https://127.0.0.1:{server.server_port}", *viewport, output, database)
                 member_preview(browser, f"https://127.0.0.1:{server.server_port}", output)
+                responsive_new_controls(browser, f"https://127.0.0.1:{server.server_port}")
         finally:
             server.shutdown()

@@ -28,8 +28,8 @@
 <div class="admin-content">
 <p id="notification-status" role="status" aria-live="polite">Loading settings.</p>
 {% for channel,title in [('gotify','Gotify'),('apprise','Apprise'),('smtp','Email (SMTP)')] %}
-<section class="admin-section" aria-labelledby="{{ channel }}-title">
-<h2 id="{{ channel }}-title">{{ title }}</h2>
+<details class="report provider-card notification-card">
+<summary><span id="{{ channel }}-title">{{ title }}</span><span class="provider-state" aria-label="Notification status">Loading</span></summary>
 <form class="report integration-settings" data-channel="{{ channel }}" autocomplete="off" hidden>
 <p class="provider-status"></p>
 <label><input name="enabled" type="checkbox"> Enable operational alerts</label><p class="field-help" data-source="enabled"></p>
@@ -45,10 +45,11 @@
 <label>{{ 'SMTP password' if channel == 'smtp' else ('Gotify application token' if channel == 'gotify' else 'Apprise configuration key') }} <input name="secret" type="password" maxlength="512" autocomplete="new-password"></label><p class="field-help" data-source="secret"></p>
 
 <p class="field-help">Save before testing. A test sends a real message to the saved destination only after you confirm.</p>
-<div class="app-limit-actions"><button type="submit">Save settings</button><button class="secondary test" type="button">Send test notification</button><button type="button" class="danger" data-disable>Disable alerts</button><button type="button" class="danger" data-remove>Remove credential and disable alerts</button></div>
+<div class="app-limit-actions"><button type="submit">Save settings</button><button class="secondary test" type="button">Send test notification</button></div>
+<details class="security-danger"><summary>Turn off or remove</summary><div class="app-limit-actions"><button type="button" class="danger" data-disable>Disable alerts</button><button type="button" class="danger" data-remove>Remove credential and disable alerts</button></div></details>
 <p class="last-attempt" role="status"></p>
 </form>
-</section>
+</details>
 {% endfor %}
   </div></div>
 </main></body></html>

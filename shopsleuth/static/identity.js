@@ -57,7 +57,7 @@ function show(data) {
   get("oidc-client-id").value = data.candidate_id || data.current_id;
   get("oidc-secret").placeholder = data.current_id || data.candidate_id ? "********" : "Enter replacement secret";
   get("oidc-draft").textContent = data.candidate_id
-    ? "Saved changes: " + data.candidate_id + (data.proof_ready ? ". Sign-in verified. Apply within ten minutes of verification." : ". Test sign-in before applying.")
+    ? "Pending client (not in use): " + data.candidate_id + (data.proof_ready ? ". Sign-in verified. Apply within ten minutes of verification." : ". Test sign-in before applying.")
     : "No client draft.";
   get("oidc-workflow").hidden = !data.candidate_id;
   for (const control of get("oidc-form").elements) control.disabled = Boolean(data.client_lock);
@@ -93,7 +93,7 @@ function show(data) {
   get("oidc-protocol-activate").hidden = !data.protocol_proof_ready;
   get("oidc-protocol-discard").disabled = protocolLocked;
   get("oidc-protocol-activate").disabled = protocolLocked || !data.protocol_proof_ready;
-  get("oidc-protocol-draft").textContent = draft ? "Saved options: " + draft.scopes.join(" ") + "; prompt: " + (draft.prompt || "Provider default") + (data.protocol_proof_ready ? ". Verified; apply when ready." : ". Test before applying.") : "No protocol draft.";
+  get("oidc-protocol-draft").textContent = draft ? "Pending options (not in use): " + draft.scopes.join(" ") + "; prompt: " + (draft.prompt || "Provider default") + (data.protocol_proof_ready ? ". Verified; apply when ready." : ". Test before applying.") : "No protocol draft.";
   get("oidc-allowed-groups").value = data.allowed_groups.join(", ") || "None";
   get("allowed-groups-source").textContent = data.group_lock?.includes("OIDC_ALLOWED_GROUPS")
     ? "Set in the server environment (OIDC_ALLOWED_GROUPS). Remove it and configure OIDC_ALLOWED_MEMBER_GROUPS in .env / Compose, then redeploy to choose allowed member groups here."
@@ -308,4 +308,43 @@ api("/api/admin/login-icon").then(showIcon).catch(error => {
   iconForm.hidden = false;
   iconStatus.textContent = error.message;
   for (const field of iconForm.elements) field.disabled = true;
+});
+
+
+const loginLabelForm = get("identity-login-label-form");
+const loginLabel = get("identity-login-label");
+const loginLabelStatus = get("identity-login-label-status");
+let labelRevision = null;
+function showLoginLabel(data) {
+  const record = data.app.login_button_text;
+  labelRevision = data.revision;
+  loginLabelForm.hidden = false;
+  loginLabel.value = record.value;
+  get("login-label-preview").textContent = record.value;
+  const locked = !data.editable || Boolean(record.env);
+  loginLabel.disabled = locked;
+  loginLabelForm.querySelector("button").disabled = locked;
+  get("identity-login-label-source").textContent = record.env ?
+    "Environment locked: " + record.env + " in .env / Compose. Remove it and redeploy to edit here." :
+    !data.editable ? "Settings storage is unavailable." : "Changes the button text only. Sign-in still uses the configured provider.";
+}
+api("/api/admin/settings").then(showLoginLabel).catch(error => {
+  loginLabelForm.hidden = false;
+  loginLabel.disabled = true;
+  loginLabelForm.querySelector("button").disabled = true;
+  loginLabelStatus.textContent = error.message;
+});
+loginLabelForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (labelRevision === null || loginLabel.disabled) return;
+  const button = loginLabelForm.querySelector("button");
+  button.disabled = true;
+  loginLabelStatus.textContent = "Saving label.";
+  try {
+    showLoginLabel(await api("/api/admin/settings", {revision: labelRevision, app:{login_button_text: loginLabel.value}}));
+    loginLabelStatus.textContent = "Label saved.";
+  } catch(error) {
+    loginLabelStatus.textContent = error.message;
+    button.disabled = loginLabel.disabled;
+  }
 });

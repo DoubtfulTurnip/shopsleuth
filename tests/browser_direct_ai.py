@@ -31,7 +31,7 @@ def exercise(browser, base, width, name):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(base + "/admin/settings#search-tools")
     card = page.locator(f"details:has(form[data-provider='{name}'])")
-    card.locator("summary").click()
+    card.locator("summary").first.click()
     expect(card.get_by_label("Available models")).to_be_disabled()
     card.locator('input[name="secret"]').fill(KEY)
     card.locator('button[type="submit"]').click()
@@ -50,6 +50,9 @@ def exercise(browser, base, width, name):
     expect(card.locator(".provider-state")).to_contain_text("Active")
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     page.goto(base + "/profile")
+    page.locator(".advanced-profile > summary").click()
+    page.locator(".profile-provider > summary").filter(has_text="OpenAI (direct)").click()
+    page.locator(".profile-provider > summary").filter(has_text="Groq (direct)").click()
     expect(page.get_by_role("heading", name="OpenAI (direct)")).to_be_visible()
     expect(page.get_by_role("heading", name="Groq (direct)")).to_be_visible()
     assert not errors, errors

@@ -33,12 +33,22 @@ async function loadHistory() {
     if (!data.jobs.length) shareText(historyList, "p", "No recent checks on this page.");
     data.jobs.forEach(job => {
       const block = entry(historyList);
-      shareText(block,"p",job.url);
+      shareText(block,"h3",job.title || "Website check");
+      let host = "";
+      try { host = new URL(job.url).hostname; } catch (_) {}
+      if (host && host !== job.title) shareText(block,"p",host);
+      const address = document.createElement("details");
+      shareText(address, "summary", "Original link");
+      shareText(address, "p", job.url);
+      block.append(address);
       shareText(block,"small",new Date(job.created * 1000).toLocaleString("en-NZ") + " · " + ({queued:"Waiting to start",running:"Checking",done:"Report ready",failed:"Could not finish"}[job.status] || job.status));
       if (job.status === "done") {
         action(block,"View full report",async () => {
           const result = await api("/api/jobs/" + encodeURIComponent(job.id));
           showReport(result.report, result.context);
+          const back = shareText(report, "button", "Back to recent checks");
+          back.type = "button"; back.className = "secondary";
+          back.addEventListener("click", () => { report.hidden = true; block.querySelector("button")?.focus(); block.scrollIntoView({block:"nearest"}); });
           document.querySelector("#headline").focus();
           report.scrollIntoView({block:"start"});
         });
@@ -57,7 +67,7 @@ async function loadHistory() {
         });
         block.append(details);
       } else if (job.status === "done") {
-        shareText(block,"small","This report cannot be shared.");
+        shareText(block,"small","Sharing unavailable. " + (job.share_reason || "This check does not meet the sharing requirements."));
       }
     });
     if (!data.shares.length) shareText(shareList,"p","No shared reports on this page.");

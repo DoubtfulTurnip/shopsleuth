@@ -31,6 +31,18 @@ def _http_failure(status):
     return FetchFailure(f"The retailer returned HTTP {status} instead of the requested page.")
 
 
+def normalise_shopper_url(url, blocked_suffixes=()):
+    """Accept a bare hostname or website path at the shopper entry boundary only.
+
+    Never reinterpret explicitly schemed URLs, credentials or relative paths.
+    All existing strict validation and DNS pinning remain in force.
+    """
+    url = url.strip()
+    if re.match(r"^[^:/?#@\\\s]+\.[^:/?#@\\\s]+(?=[/?#]|$)", url):
+        url = "https://" + url
+    return normalise(url, blocked_suffixes)
+
+
 def normalise(url, blocked_suffixes=()):
     if len(url) > 2048 or any(ord(c) < 33 or c == "\\" for c in url):
         raise UnsafeURL("Enter a valid public HTTP or HTTPS URL.")

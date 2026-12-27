@@ -145,13 +145,19 @@
   <section class="admin-section" id="login-appearance" aria-labelledby="appearance-title">
     <h2 id="appearance-title">Login appearance</h2>
     <div class="report identity-panel">
-      <h3>Login button icon</h3>
+      <h3>Login button</h3>
       <p class="field-help">Preview the sign-in button below. Changing its label or image does not affect sign-in or permissions.</p>
       <div class="identity-login-preview" aria-label="Sign-in button preview">
         <img id="login-icon-preview" class="login-icon-preview" alt="Current login button icon" width="28" height="28" hidden>
         <span id="login-label-preview">Sign in</span>
       </div>
-      <p><a class="button secondary" href="{{ url_for('admin_page') }}#appearance-title">Edit login button text</a></p>
+      <form id="identity-login-label-form" class="integration-settings" hidden>
+        <label for="identity-login-label">Login button text</label>
+        <input id="identity-login-label" type="text" maxlength="48" required aria-describedby="identity-login-label-source">
+        <p id="identity-login-label-source" class="field-help"></p>
+        <button type="submit">Save label</button>
+        <p id="identity-login-label-status" role="status" aria-live="polite"></p>
+      </form>
       <form id="login-icon-form" class="integration-settings" hidden>
         <p id="login-icon-source" class="field-help"></p>
         <label for="login-icon-file">Upload an icon (PNG, JPEG or WebP, up to 256 KB)</label>

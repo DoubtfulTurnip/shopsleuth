@@ -44,16 +44,17 @@
   <section class="admin-section" aria-labelledby="reports-title">
     <h2 id="reports-title">{{ 'Reports' if admin else 'Your reports' }}</h2>
     {% set route_name = 'feedback_admin' if admin else 'feedback_page' %}
+    <p class="field-help">Show reports by type or status:</p>
     <nav aria-label="Filter reports" class="feedback-filters">
       {% for filter in filters %}
-      <a class="button {{ '' if selected == filter else 'secondary' }}" href="{{ url_for(route_name, filter=filter, order=order) }}"{% if selected == filter %} aria-current="page"{% endif %}>{{ filter|capitalize }}</a>
+      <a class="button {{ '' if selected == filter else 'secondary' }}" href="{{ url_for(route_name, filter=filter, order=order) }}"{% if selected == filter %} aria-current="page"{% endif %}>{{ {"bug":"Bug reports","feature":"Suggestions","all":"All reports","open":"Open","in_progress":"In progress","resolved":"Resolved","closed":"Closed"}.get(filter,filter.replace("_"," ")|capitalize) }}</a>
       {% endfor %}
     </nav>
     <p><a class="button secondary" href="{{ url_for(route_name, filter=selected, order='oldest' if order == 'newest' else 'newest') }}">{{ 'Newest first' if order == 'newest' else 'Oldest first' }} · reverse order</a></p>
     {% for item in reports %}
     <article class="report feedback-row">
       <div>
-        <div class="feedback-meta"><span class="feedback-badge">{{ item.kind|capitalize }}</span><span class="feedback-badge">{{ item.status|capitalize }}</span>
+        <div class="feedback-meta"><span class="feedback-badge">{{ 'Bug report' if item.kind == 'bug' else 'Suggestion' }}</span><span class="feedback-badge">{{ item.status.replace("_"," ")|capitalize }}</span>
           <small>{{ item.date }}{% if admin %} · {{ item.label }}{% endif %}</small></div>
         <h3>{{ item.summary }}</h3>
         <p class="feedback-text">{{ item.description }}</p>
