@@ -3,6 +3,7 @@
 No score is a probability of safety. A corporate registration is a cross-check,
 not evidence that a seller fulfils orders or that a marketplace seller is safe.
 """
+import re
 from .threat_feeds import LABELS
 
 
@@ -23,6 +24,23 @@ def assessment(evidence, merchant, customer_experience):
     elif identity.get("status")=="reported":
         business={"status":"reported","label":"Business details reported",
                   "detail":"A source names the business or reports a relationship. We could not independently confirm the operator."}
+    elif any(row.get("source")=="Unverified merchant identity lead" for row in evidence):
+        leads=[]
+        for row in evidence:
+            if row.get("source")!="Unverified merchant identity lead" or not row.get("id"):
+                continue
+            for fact in row.get("facts",[]):
+                if not isinstance(fact,str):
+                    continue
+                found=re.fullmatch(r"A search index suggests a possible relationship with ([a-z0-9.-]{3,120})\. The underlying page was not verified\.",fact)
+                if found and "." in found[1]:
+                    leads.append((found[1],row["id"]))
+        names={host for host,_ in leads}
+        business={"status":"unknown","label":"Possible business connection" if len(names)==1 else "Current business not confirmed",
+                  "detail":("A search index suggests a connection with "+next(iter(names))+
+                            ", but we could not independently confirm the current operator. Check the actual seller before paying."
+                            if len(names)==1 else "Search leads were not verified. We cannot confirm who operates this shop.")}
+        identity_ids.extend(ident for _,ident in leads)
     elif merchant.get("history",{}).get("status")=="reported":
         business={"status":"unknown","label":"Current business not confirmed",
                   "detail":"Historical operating information was found; we could not confirm the current operator."}

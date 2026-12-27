@@ -32,3 +32,13 @@ class TrustDimensionsTests(TestCase):
         rows=[{"id":"E1","source":"urlscan.io previous scan records","signals":[]},
               {"id":"E2","source":"Public DNS context","signals":[]}]
         self.assertEqual(trust.assessment(rows,{},{} )["link_safety"]["status"],"unavailable")
+
+    def test_indexed_operator_is_useful_but_never_identity_confirmation(self):
+        rows=[{"id":"E4","source":"Unverified merchant identity lead","signals":[],
+               "facts":["A search index suggests a possible relationship with operator.example. The underlying page was not verified."]}]
+        r=trust.assessment(rows,{"identity":{"status":"unknown"}},{})
+        self.assertEqual(r["identity"]["status"],"unknown")
+        self.assertEqual(r["identity"]["label"],"Possible business connection")
+        self.assertIn("operator.example",r["identity"]["detail"])
+        self.assertIn("not independently confirm",r["identity"]["detail"])
+        self.assertEqual(r["identity"]["evidence_ids"],["E4"])
