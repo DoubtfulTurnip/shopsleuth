@@ -11,6 +11,8 @@
 
 [Container image](https://github.com/users/DoubtfulTurnip/packages/container/package/shopsleuth-public) | [Release notes](https://github.com/DoubtfulTurnip/shopsleuth/releases/latest)
 
+I build and maintain this project primarily for my own use, with substantial help from AI. I share it in the hope it may be useful to others; feedback is welcome.
+
 **Contents:** [Overview](#overview) | [Quick start](#quick-start) | [Integrations](#integrations) | [Administration](#administration) | [Privacy and security](#privacy-and-security) | [Storage, updates and recovery](#storage-updates-and-recovery) | [Development](#development) | [Licence](#licence)
 
 ![ShopSleuth at-a-glance evidence report with a fictional desk lamp example](docs/images/shopsleuth-example.png)
