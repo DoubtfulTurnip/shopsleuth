@@ -94,7 +94,17 @@ def run(browser, base, output):
     show(rated)
     expect(page.locator(".review-card").get_by_text("Retailer-reported rating",exact=True)).to_be_visible()
     expect(page.locator(".review-card").get_by_text("4.3/5",exact=True)).to_be_visible()
-    expect(page.locator(".review-card").get_by_text("40 ratings on the shop page. Not independently verified.",exact=True)).to_be_visible()
+    expect(page.locator(".review-card").get_by_text("40 shop ratings; not independently verified.",exact=True)).to_be_visible()
+    single = copy.deepcopy(merchant)
+    single["summary"]="Evidence-based fallback summary."
+    single["ai_explanation"]={"summary":"One actionable explanation.","evidence_ids":["E1"]}
+    single["ai_status"]="available"
+    show(single)
+    expect(page.locator(".decision-summary")).to_have_text("One actionable explanation.")
+    expect(page.get_by_text("Evidence-based assessment: Evidence-based fallback summary.",exact=True)).to_be_hidden()
+    expect(page.locator(".report-summary .trust-detail")).to_have_count(0)
+    page.get_by_text("See all sources and checks",exact=True).click()
+    expect(page.get_by_text("Evidence-based assessment: Evidence-based fallback summary.",exact=True)).to_be_visible()
     # Positive identity evidence and threat findings remain independent.
     show(merchant)
     expect(page.get_by_text("Business relationship reported",exact=True)).to_be_visible()
@@ -110,8 +120,21 @@ def run(browser, base, output):
     show(threat)
     expect(page.get_by_role("heading",name="Avoid this link")).to_be_visible()
     expect(page.get_by_text("Threat reported",exact=True)).to_be_visible()
+    expect(page.get_by_text("2.6/5",exact=True)).to_be_hidden()
+    expect(page.get_by_text("Do not open this link or pay.",exact=False)).to_be_visible()
+    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("2.6/5",exact=True)).to_be_visible()
     assert page.locator("#report").get_attribute("data-outcome") == "avoid"
+    risky_product = copy.deepcopy(REPORT)
+    risky_product["recommendation"]="Avoid"
+    risky_product["ai_explanation"]={"summary":"A shopping suggestion must not override the threat.", "evidence_ids":["E1"]}
+    show(risky_product)
+    expect(page.get_by_text("Do not open this link or pay.",exact=False)).to_be_visible()
+    expect(page.locator(".best-alternative")).to_be_hidden()
+    expect(page.get_by_text("A shopping suggestion must not override the threat.",exact=True)).to_be_hidden()
+    page.get_by_text("See all sources and checks",exact=True).click()
+    expect(page.locator(".best-alternative")).to_be_visible()
+    expect(page.get_by_text("A shopping suggestion must not override the threat.",exact=True)).to_be_visible()
 
     for width in (320, 390, 1440):
         page.set_viewport_size({"width":width,"height":844})
@@ -124,11 +147,12 @@ def run(browser, base, output):
                 }""",[mode,palette])
                 show(candidate)
                 expect(page.get_by_role("heading", name="Possible product matches")).to_be_visible()
-                expect(page.locator(".candidate-products").get_by_text("Blink Mini 2K black 2 pack",exact=True)).to_be_visible()
+                expect(page.locator(".candidate-products").get_by_text("Blink Mini 2K black two-pack",exact=True)).to_be_visible()
                 expect(page.locator(".candidate-products").get_by_text("Original item not confirmed",exact=False).first).to_be_visible()
                 expect(page.locator(".candidate-products").get_by_text("NZD 49.90",exact=False).first).to_be_visible()
-                expect(page.locator(".candidate-products").get_by_text("USD 29.99",exact=False).first).to_be_visible()
-                expect(page.locator(".candidate-preview").get_by_text("Estimated listing market: New Zealand; seller country not confirmed")).to_be_visible()
+                expect(page.locator(".candidate-products").get_by_text("USD 29.99",exact=False)).to_have_count(0)
+                expect(page.locator(".candidate-preview .shopping-row")).to_have_count(1)
+                expect(page.locator(".candidate-preview").get_by_text("New Zealand · estimated market",exact=True)).to_be_visible()
                 expect(page.get_by_role("heading", name="Price comparison")).to_have_count(0)
                 expect(page.get_by_role("heading", name="Product reviews")).to_have_count(0)
                 expect(page.get_by_text("Listed saving",exact=False)).to_have_count(0)
@@ -137,8 +161,19 @@ def run(browser, base, output):
                 assert not page.locator(".report-disclosure").evaluate("element => element.open")
                 assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth"), (width, mode, palette)
                 expect(page.get_by_role("link", name="View at alternative.example")).to_have_attribute("href","https://alternative.example/black-pack")
+                if width==390:
+                    assert page.locator("#report").bounding_box()["height"] < 840
                 if output and mode=="dark" and palette=="sage":
                     page.locator("#report").screenshot(path=str(output / f"candidate-{width}.png"),animations="disabled")
+                # Full alternative listing remains available after opening details.
+                page.get_by_text("See all sources and checks",exact=True).click()
+                page.get_by_text("See all possible product references",exact=True).click()
+                expect(page.get_by_text("Possible product reference · USD 29.99",exact=True)).to_be_visible()
+                expect(page.get_by_text("Estimated listing market: New Zealand; seller country not confirmed",exact=True)).to_be_visible()
+                expect(page.get_by_text("Blink Mini 2K black 2 pack",exact=True)).to_be_visible()
+                if output and mode=="dark" and palette=="sage":
+                    show(rated)
+                    page.locator("#report").screenshot(path=str(output / f"rated-{width}.png"),animations="disabled")
     assert not errors, errors
     context.close()
     print("Report identity, link checks, review scores and unverified candidates passed 320/390/1440, all palettes, dark/light.")

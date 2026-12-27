@@ -829,3 +829,45 @@ body {
   .trust-detail { font-size:.9rem; }
   .candidate-preview .shopping-row { padding:.65rem; }
 }
+
+/* Decision-first report: one explanation and one action, then quiet key facts.
+   Detailed review reasons, evidence, comparisons and diagnostics stay folded. */
+.report-summary { gap:.65rem; padding-bottom:.65rem; }
+.decision-summary { font-size:1.05rem; line-height:1.5; text-wrap:pretty; }
+.summary-attribution { font-size:.8rem; color:var(--muted); margin-top:-.5rem; }
+.report-summary .shopping-next { padding:.65rem .85rem; gap:.2rem; background:var(--field); }
+.report-summary .shopping-next h3 { font-size:.9rem; }
+.report-summary .trust-overview { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.4rem .8rem; padding:.45rem 0; border-bottom:1px solid var(--line); }
+.report-summary .trust-check { border:0; border-radius:0; padding:.15rem 0; background:none; gap:.15rem; }
+.report-summary .trust-label { font-size:.95rem; overflow-wrap:anywhere; }
+.report-summary .trust-check[data-status="known_threat"], .report-summary .trust-check[data-status="possible_concern"], .report-summary .trust-check[data-status="conflicting"] { border-left:3px solid var(--waiting-dot); padding-left:.55rem; }
+.report-summary .trust-check[data-status="known_threat"] { border-color:var(--failure-dot); }
+.report-summary .shopping-cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.45rem 1rem; }
+.report-summary .shopping-cards[data-mode="merchant"] { grid-template-columns:minmax(0,1fr); }
+.report-summary .shopping-card { background:none; border:0; border-radius:0; box-shadow:none; padding:.2rem 0; gap:.15rem; min-width:0; }
+.report-summary .shopping-card h3 { font-size:.9rem; color:var(--muted); }
+.report-summary .shopping-score { font-size:1.5rem; line-height:1.2; }
+.report-summary .review-unrated { font-size:1rem; }
+.report-summary .shopping-card p,.report-summary .shopping-card small { font-size:.9rem; }
+.report-summary .shopping-cards[data-mode="product"] > :last-child { grid-column:1 / -1; border-top:1px solid var(--line); padding-top:.6rem; }
+.report-summary .candidate-products { padding:.65rem 0; background:none; border:0; border-top:1px solid var(--line); border-radius:0; gap:.3rem; }
+.report-summary .candidate-preview { grid-template-columns:minmax(0,1fr); }
+.report-summary .candidate-preview .shopping-row { padding:.5rem .7rem; gap:.2rem; }
+@media (min-width:50rem) {
+  .report-summary .shopping-cards[data-mode="product"] { grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr); }
+  .report-summary .shopping-cards[data-mode="product"] > :last-child { grid-column:auto; border-top:0; padding-top:.2rem; }
+}
+
+.report-summary .candidate-inline { display:flex; align-items:baseline; gap:.4rem .8rem; flex-wrap:wrap; }
+.report-summary .candidate-inline .candidate-price { font-size:1.1rem; }
+.report-summary .candidate-inline a { font-size:.9rem; }
+
+@media (max-width:45rem) {
+  .report-summary { gap:.45rem; }
+  .report-summary .shopping-next { padding:.5rem .7rem; }
+  .report-summary .trust-overview { padding:.3rem 0; }
+  .report-summary .shopping-overview { gap:.45rem; }
+  .report-summary .shopping-cards { gap:.35rem .75rem; }
+  .report-summary .shopping-card { padding:.1rem 0; }
+  .report-summary .candidate-products { padding:.45rem 0; }
+}
