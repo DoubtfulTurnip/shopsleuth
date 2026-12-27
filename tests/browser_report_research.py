@@ -88,6 +88,13 @@ def run(browser, base, output):
     expect(page.get_by_role("heading", name="Product reviews")).to_have_count(0)
     expect(page.get_by_role("heading", name="Price comparison")).to_have_count(0)
     assert page.locator("#report").get_attribute("data-outcome") != "avoid"
+    rated = copy.deepcopy(REPORT)
+    rated["shopping"]["product"].update(score=None, sources=0)
+    rated["shopping"]["product"]["listing"]["published_rating"]={"rating":4.3,"count":40}
+    show(rated)
+    expect(page.locator(".review-card").get_by_text("Retailer-reported rating",exact=True)).to_be_visible()
+    expect(page.locator(".review-card").get_by_text("4.3/5",exact=True)).to_be_visible()
+    expect(page.locator(".review-card").get_by_text("40 ratings on the shop page. Not independently verified.",exact=True)).to_be_visible()
     # Positive identity evidence and threat findings remain independent.
     show(merchant)
     expect(page.get_by_text("Business relationship reported",exact=True)).to_be_visible()

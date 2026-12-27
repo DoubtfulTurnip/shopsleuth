@@ -207,3 +207,39 @@ class MerchantV018Tests(TestCase):
         self.assertEqual(results[0]["url"],"https://operator.example/about/")
         self.assertIn("merchant_identity",results[0]["signals"])
         self.assertNotIn("merchant_domain_corroborated",results[0]["signals"])
+
+    def test_visible_legal_terms_define_reported_contracting_entity(self):
+        url=HOME+"terms-conditions/online-orders"
+        item=evidence("<p>Fixture Trading Limited (Fixture, we, us, our) is pleased to offer you goods through our website.</p>",url,own=True)
+        self.assertIn("merchant_identity",item["signals"])
+        self.assertIn(NAME,item["_registry_claims"]["names"])
+        self.assertNotIn("merchant_domain_corroborated",item["signals"])
+        for html, location in [
+            ("<p hidden>Fixture Trading Limited (Fixture, we, us, our) sells goods.</p>",url),
+            ("<p>Fixture Trading Limited (Fixture, we, us, our) sells goods.</p>",HOME+"product/thing"),
+            ("<p>Third Party Limited (we, us, our) supplies a warranty.</p>",HOME+"returns")]:
+            candidate=evidence(html,location,own=True)
+            self.assertNotIn("merchant_identity",(candidate or {}).get("signals",[]))
+
+    def test_legal_terms_with_operator_name_rank_ahead_of_generic_policies(self):
+        terms=HOME+"terms-conditions/online-orders"
+        hits=[row(POLICY,"Returns policy"),row(ABOUT,"About us"),
+              row(terms,"Terms of sale","Fixture Trading Limited (Fixture, we, us, our) offers goods.")]
+        urls=[link for link,own in merchant.candidate_rows(hits,DOMAIN,(),True)]
+        self.assertIn(terms,urls[:2])
+
+    def test_unreadable_legal_page_not_treated_as_identity(self):
+        with patch.object(merchant,"fetch",side_effect=ValueError("HTTP 403")):
+            self.assertIsNone(merchant._read(HOME+"terms-conditions/online-orders",True,DOMAIN,()))
+
+    def test_unreadable_legal_terms_are_an_unverified_lead_only(self):
+        legal=HOME+"terms-conditions/online-sale"
+        hits=[row(legal,"Terms of sale")]
+        with patch.object(research,"query_links",return_value=hits), patch.object(merchant,"fetch",side_effect=ValueError("HTTP 403")):
+            result=merchant.collect(HOME,(),SETTINGS,["identity","policies"],True)
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0]["source"],"Unverified merchant legal terms lead")
+        self.assertEqual(result[0]["url"],legal)
+        self.assertEqual(result[0]["signals"],[])
+        with patch.object(research,"query_links",return_value=hits), patch.object(merchant,"fetch",side_effect=ValueError("HTTP 403")):
+            self.assertEqual(merchant.collect(HOME,(),SETTINGS,["identity","policies"],False),[])

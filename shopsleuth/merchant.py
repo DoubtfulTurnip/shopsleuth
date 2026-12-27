@@ -21,6 +21,7 @@ NOISE_HOSTS = frozenset({"chromewebstore.google.com","addons.mozilla.org","apps.
 NOISE_PATH = re.compile(r"(?:^|/)(?:reviews?|ratings?|ratings-and-reviews|extensions?|add-ons?|plugins?|browser-extensions?|apps?|products?|collections?|cart|shop)(?:/|$)",re.I)
 IDENTITY_PATH = re.compile(r"(?:^|/)(?:about(?:[-_]us)?|contact(?:[-_]us)?|company|corporate|legal(?:[-_][a-z-]+)?|terms(?:[-_][a-z-]+)?|impressum|mentions[-_]legales)(?:[./]|$)",re.I)
 POLICY_PATH = re.compile(r"(?:^|/)(?:returns?(?:[-_][a-z-]+)?|refunds?(?:[-_][a-z-]+)?|warranty(?:[-_][a-z-]+)?|guarantee(?:[-_][a-z-]+)?|marketplace(?:[-_][a-z-]+)?|terms(?:[-_][a-z-]+)?)(?:[./]|$)",re.I)
+LEGAL_TERMS = re.compile(r"(?:^|/)(?:terms(?:[-_][a-z-]+)?|legal(?:[-_][a-z-]+)?)(?:[./]|$)",re.I)
 CORPORATE_OPERATOR = r"([A-Z0-9][A-Za-z0-9 .,&\x27()/-]{1,106}?\s+(?:Pty\s+Ltd|Limited|Ltd\.?|LLC|Inc\.?|PLC|Corporation|Corp\.?|GmbH|Sarl|SAS|B\.?V\.?|N\.?V\.?))(?![A-Za-z0-9])"
 PERSONAL_DETAIL = re.compile(r"\b(?:directors?|shareholders?|founders?|chief executive|chief financial officer|ceo|cfo|registered office address|residential address|personal details|contact details|phone number|mobile number)\b",re.I)
 
@@ -153,6 +154,13 @@ def _corporate_operators(soup,domain,own,page_url):
             # publication; company suffix required, no personal trader name.
             if IDENTITY_PATH.search(urlsplit(page_url or "/").path):
                 matches.extend(re.findall(r"^"+CORPORATE_OPERATOR+r"\s+(?:T\s*/\s*A|trading as)\s+[A-Za-z0-9]",value,re.I))
+            # First-party online sale terms may explicitly define the legal
+            # contracting entity using "(Brand, we, us, our)". That is a
+            # reported declaration, not independent proof of ownership.
+            if page_url and research.hostname(page_url)==domain and LEGAL_TERMS.search(urlsplit(page_url).path):
+                definition=r'\s*\(\s*(?:[A-Za-z0-9& .-]{1,45},\s*)?[\x27"“”]?we[\x27"“”]?\s*,\s*[\x27"“”]?us[\x27"“”]?\s*,\s*[\x27"“”]?our[\x27"“”]?\s*\)'
+                matches.extend(re.findall(r"^"+CORPORATE_OPERATOR+definition,value,re.I))
+
         else:
             matches=[]
         if exact.search(value):
@@ -334,6 +342,9 @@ def candidate_rows(rows,domain,blocked,allow_own,operator=None,*,existing=()):
             # refusal. Only a reachable retailer may contribute own policy.
             continue
         family=_source_family(url)
+        legal_lead=bool(own and host==domain and LEGAL_TERMS.search(path))
+        if legal_lead:
+            family="identity"
         if own and (family not in ("identity","policies") or path in ("","/") or NOISE_PATH.search(path)):
             continue
         related=bool(operator and host==operator)
@@ -349,6 +360,12 @@ def candidate_rows(rows,domain,blocked,allow_own,operator=None,*,existing=()):
         score=(90 if _official_record(url) and attributed else 75 if _official(url) and attributed
                else 65 if own else 60 if related else 48 if _official_record(url)
                else 35 if family!="context" else 12)
+        if legal_lead:
+            score+=10
+            if re.search(r"(?:online|sale|order)",path,re.I):
+                score+=5
+            if re.search(r"\b(?:limited|ltd|llc|gmbh|inc)\b",hay,re.I):
+                score+=7
         if related and family=="identity":
             score+=12
             if IDENTITY_PATH.search(path):
@@ -507,10 +524,13 @@ def collect(url,blocked,settings,focus,allow_own,*,existing=(),actions_done=None
                 mark(chosen[2])
             except Exception:
                 pass
-        elif len(queries)<3 and "identity" in chosen and not any(_source_family(link)=="identity"
-                for link,_ in candidate_rows(rows,domain,blocked,allow_own,existing=existing)):
+        elif len(queries)<3 and "identity" in chosen and not any(
+                (LEGAL_TERMS.search(urlsplit(link).path) and own if allow_own else _source_family(link)=="identity")
+                for link,own in candidate_rows(rows,domain,blocked,allow_own,existing=existing)):
             try:
-                narrowed=research.query_links('"'+domain+'" corporate company register official website',blocked,settings)
+                query=("site:"+domain+" terms conditions online sale company" if allow_own
+                       else '"'+domain+'" corporate company register official website')
+                narrowed=research.query_links(query,blocked,settings)
                 mark("identity")
             except Exception:
                 pass
@@ -548,6 +568,17 @@ def collect(url,blocked,settings,focus,allow_own,*,existing=(),actions_done=None
                                   "facts":["A search index suggests a possible relationship with "+operator+". The underlying page was not verified."],
                                   "signals":[]})
                     break
+        # A reachable original site can still serve legal pages that our
+        # fetcher cannot read. Preserve one exact-site indexed terms link as a
+        # useful manual check, never as evidence of identity or legitimacy.
+        if allow_own and not any("merchant_identity" in row.get("signals",[]) for row in found):
+            seen_urls={row.get("url") for row in found}
+            legal=next((link for link,own in leads if own and research.hostname(link)==domain
+                        and LEGAL_TERMS.search(urlsplit(link).path) and link not in seen_urls),None)
+            if legal:
+                found.append({"source":"Unverified merchant legal terms lead","url":legal,
+                              "facts":["A search index lists a possible legal terms page on this shop's website. We could not read and verify the page; check its operator and terms yourself."],
+                              "signals":[]})
         return found
 
 
