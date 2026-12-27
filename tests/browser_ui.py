@@ -231,11 +231,11 @@ def exercise(browser, base, width, height, output, database):
         page.screenshot(path=str(output / f"report-ready-{width}.png"), full_page=True, animations="disabled")
     expect(page.get_by_role("heading",name="Shop reputation")).to_be_visible()
     expect(page.get_by_text("80/100",exact=True)).to_be_visible()
-    expect(page.get_by_text("Not rated",exact=True)).to_be_visible()
+    expect(page.get_by_text("Not enough information",exact=True)).to_be_visible()
     expect(page.get_by_role("heading",name="Price comparison")).to_be_visible()
     expect(page.get_by_role("heading", name="Lowest matching local price we found")).to_be_visible()
     expect(page.get_by_role("link", name="View listing at alternative.example")).to_be_visible()
-    assert page.locator(".shopping-next").bounding_box()["y"] < page.locator(".best-alternative").bounding_box()["y"] < page.locator(".shopping-cards").bounding_box()["y"]
+    assert page.locator(".shopping-next").bounding_box()["y"] < page.locator(".shopping-cards").bounding_box()["y"] <= page.locator(".best-alternative").bounding_box()["y"]
     expect(page.get_by_text("Compare all alternative listings", exact=True)).to_be_visible()
     expect(page.locator(".report-disclosure").filter(has_text="Compare all alternative listings")).not_to_have_attribute("open","")
     page.get_by_text("Compare all alternative listings",exact=True).click()
@@ -291,6 +291,8 @@ def exercise(browser, base, width, height, output, database):
     }
     page.evaluate("(report) => showReport(report, null)", merchant_report)
     expect(page.get_by_text("Shop investigation", exact=True)).to_be_visible()
+    expect(page.get_by_text("Business registration record found. We could not confirm the website belongs to that business.")).to_be_hidden()
+    page.get_by_text("Shop details and checks",exact=True).click()
     expect(page.get_by_text("Business registration record found. We could not confirm the website belongs to that business.")).to_be_visible()
     expect(page.get_by_role("link",name="View source E2")).to_be_visible()
     expect(page.get_by_role("heading", name="Some useful evidence")).to_be_visible()
@@ -300,7 +302,10 @@ def exercise(browser, base, width, height, output, database):
     expect(page.get_by_role("heading", name="Alternative listings by country")).to_have_count(0)
     expect(page.get_by_text("Published business name: Example Retail Ltd.")).to_be_visible()
     expect(page.get_by_text("Third-party selling is reported.", exact=False)).to_be_visible()
-    expect(page.get_by_role("heading", name="AI-assisted assessment")).to_be_visible()
+    expect(page.get_by_text("AI-assisted assessment",exact=True)).to_be_visible()
+    expect(page.get_by_text("Check the individual marketplace seller.",exact=True)).to_be_hidden()
+    page.get_by_text("AI-assisted assessment",exact=True).click()
+    expect(page.get_by_text("Check the individual marketplace seller.",exact=True)).to_be_visible()
     expect(page.get_by_role("link", name="View source E99")).to_have_count(0)
     page.get_by_role("link", name="View source E1").first.click()
     expect(page.locator("#evidence-E1")).to_be_visible()
@@ -312,18 +317,42 @@ def exercise(browser, base, width, height, output, database):
             {"price": "77.95", "currency": "NZD", "observed_at": 1797811200, "retailer": "shop.example.com", "kind": "listed price"}]},
         "evidence": [{**REPORT["evidence"][0], "signals": ["possible_product_recall"]}]}
     page.evaluate("(report) => showReport(report, null)", product_report)
+    expect(page.get_by_role("heading", name="Your observed prices")).to_be_hidden()
+    page.get_by_text("Shop details and checks",exact=True).click()
     expect(page.get_by_role("heading", name="Your observed prices")).to_be_visible()
     expect(page.get_by_text("NZD 77.95", exact=True)).to_be_visible()
     expect(page.get_by_role("heading", name="Possible product recall")).to_be_visible()
     fallback_report = {**product_report, "shopping": {**product_report["shopping"], "price_applicable": False,
         "product": {**product_report["shopping"]["product"], "listing": None, "hint": {"name": "Desk lamp", "brand": "Example", "mpn": "L1"}}}}
     page.evaluate("(report) => showReport(report, null)", fallback_report)
+    expect(page.get_by_role("heading", name="Product details you supplied")).to_be_hidden()
+    page.get_by_text("Shop details and checks",exact=True).click()
     expect(page.get_by_role("heading", name="Product details you supplied")).to_be_visible()
     expect(page.get_by_text("These details are a research lead", exact=False)).to_be_visible()
     expect(page.get_by_role("heading", name="Price comparison")).to_have_count(0)
     page.get_by_text("Compare all alternative listings",exact=True).click()
     expect(page.get_by_role("heading", name="Possible product references by country")).to_be_visible()
     expect(page.get_by_text("Listed item price lower by NZD 20.00 (not including shipping)")).to_have_count(0)
+    unavailable = {**REPORT, "decision":{"label":"More verification needed","confidence":"Low"},
+        "summary":"We could not open the shop page or find enough independent information to rate it.",
+        "ai_status":"unavailable","shopping":{**REPORT["shopping"],"mode":"product",
+        "website":{"score":None,"label":"Not rated","detail":"No published shop ratings found.","sources":0,"confidence":"Low"},
+        "product":{"score":None,"label":"Not rated","detail":"The product could not be confirmed.","sources":0,"confidence":"Low"},
+        "price_applicable":False,"offers":[],"listings":[],"possible_matches":[],"reviews":[],"coverage":{},
+        "merchant":{"identity":{"status":"unknown"},"registration":{"status":"not_enabled"}}}}
+    page.evaluate("(report) => showReport(report, null)", unavailable)
+    expect(page.get_by_role("heading",name="More verification needed")).to_be_visible()
+    expect(page.get_by_text("Limited evidence",exact=True)).to_be_visible()
+    expect(page.get_by_text("AI analysis was unavailable.",exact=False)).to_be_visible()
+    expect(page.get_by_role("heading",name="What should I do?")).to_be_visible()
+    expect(page.get_by_role("heading",name="Price comparison")).to_have_count(0)
+    expect(page.get_by_text("Compare all alternative listings",exact=True)).to_have_count(0)
+    expect(page.get_by_text("Business register checks are not enabled.")).to_be_hidden()
+    if output:
+        page.locator("#report").screenshot(path=str(output / f"limited-evidence-{width}.png"), animations="disabled")
+    page.get_by_text("Shop details and checks",exact=True).click()
+    expect(page.get_by_text("Business register checks are not enabled.")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     region.select_option("AUTO")
     page.unroute("**/api/jobs", post_job)
     page.unroute("**/api/jobs/local-preview")

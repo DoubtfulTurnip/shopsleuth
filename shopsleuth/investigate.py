@@ -220,7 +220,7 @@ def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classi
             pass
     row={"source": source, "url": public_link(final), "facts": facts + notes, "signals":signals}
     if research.safe_public_url(url) and research.safe_public_url(final) and research.hostname(url)==research.hostname(final):
-        disclosures,merchant_signals,names,numbers=merchant.inspect(soup,research.hostname(url),True)
+        disclosures,merchant_signals,names,numbers=merchant.inspect(soup,research.hostname(url),True,page_url=final)
         row["facts"].extend(disclosures)
         row["signals"].extend(merchant_signals)
         row["merchant_names"]=names
@@ -302,6 +302,8 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
             checks.append(("Retailer website", pool.submit(site, url, blocked, settings=settings, reserve=reserve, record_fetch=record_fetch, classify=classify, product_capture=capture)))
         if provider_setting("URLSCAN_API_KEY",settings):
             checks.append((urlscan.LABEL,pool.submit(urlscan.lookup,url,blocked,settings, **({"reserve_security": reserve_security} if reserve_security is not None else {}))))
+        else:
+            gaps.append(urlscan.LABEL + " is not enabled or has no configured key.")
         for name, label in domain_context.NAMES.items():
             if (settings or {}).get(name) is True:
                 checks.append((label, pool.submit(domain_context.lookup, name, url, blocked)))
@@ -313,7 +315,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                 evidence.extend(items)
                 if label == "Independent search" and search_configured and not items:
                     gaps.append("Independent search returned no usable references.")
-                if label in domain_context.NAMES.values() and not items:
+                if label in (*domain_context.NAMES.values(), urlscan.LABEL) and not items:
                     gaps.append(label + " returned no usable records or was outside supported coverage.")
             except SecurityAllowance:
                 gaps.append(label + ": ShopSleuth allowance used; no request was sent.")
@@ -454,7 +456,10 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     # Registry identity is independent of the shopper's selected shopping market.
     # Only exact public own-site claims collected during direct reads are used.
     from . import business_registry
+    registry_enabled = bool(registry_key or business_registry.enabled_registers(settings))
     if not matched and safe:
+        if not registry_enabled:
+            gaps.append("Business register checks are not enabled.")
         registry_rows, registry_gaps=business_registry.collect(evidence,settings,reserve_security)
         evidence.extend(registry_rows)
         gaps.extend(registry_gaps)
@@ -502,7 +507,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         else:
             ai_diagnostics.append("provider_unavailable")
         gaps.append("AI-assisted explanation is unavailable.")
-    ai_status="available" if commentary else ("unavailable" if sources.ai_configured(settings) and not matched else "not_configured")
+    ai_status="available" if commentary else ("skipped" if matched else "unavailable" if sources.ai_configured(settings) else "not_configured")
     ai_reason=ai_diagnostics[0] if ai_status=="unavailable" and ai_diagnostics else None
     if record_fetch and ai_status in ("available", "unavailable"):
         record_fetch("ai", "success" if ai_status=="available" else ai_reason or "unavailable")
@@ -525,13 +530,24 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     shopping["mode"]="merchant" if homepage and not identified and not hint else "product"
     shopping["product"]["applicable"]=shopping["mode"]=="product"
     shopping["price_applicable"]=shopping["mode"]=="product" and bool(identified)
+    if not identified and not hint:
+        lead = next((row for row in evidence if row.get("source")=="Unverified product listing lead"),None)
+        if lead:
+            shopping["product"]["detail"]="An indexed listing title was found, but the original product page could not be confirmed."
+            shopping["product"]["lead"]={"title":lead["facts"][0].removeprefix("Search index title: "), "evidence_ids":[lead["id"]]}
     if hint:
         shopping["product"]["hint"]=redact_credentials(hint,settings)
         shopping["product"]["detail"]="The product details were supplied by the shopper; the original listing could not be verified."
     merchant_details=merchant.assessment(evidence)
     merchant_details["coverage"]["independent_sources"]=shopping["website"]["sources"]
     merchant_details["coverage"]["registry_verified"]=any("registry_domain_match" in row.get("signals",[]) for row in evidence)
-    merchant_details["registration"]={"evidence_ids":[row["id"] for row in evidence if "registry_record_found" in row.get("signals",[]) or "registry_domain_match" in row.get("signals",[])]}
+    merchant_details["registration"]={"evidence_ids":[row["id"] for row in evidence if "registry_record_found" in row.get("signals",[]) or "registry_domain_match" in row.get("signals",[])],
+        "status":"not_enabled" if not registry_enabled else "not_checked" if matched or not safe else
+        "found" if any(set(row.get("signals",[])).intersection({"registry_record_found","registry_domain_match"}) for row in evidence) else
+        "unavailable" if any("register" in gap.lower() and "unavailable" in gap.lower() for gap in gaps) else
+        "limited" if any("register" in gap.lower() and "allowance" in gap.lower() for gap in gaps) else
+        "conflicting" if any("conflicting published business details" in gap.lower() for gap in gaps) else
+        "no_match" if any("matching record" in gap.lower() or "could not be confirmed" in gap.lower() for gap in gaps) else "no_eligible_details"}
     shopping["coverage"]["registry_identity_verified"]=merchant_details["coverage"]["registry_verified"]
     registration_concern=any("registry_registration_concern" in row.get("signals",[]) for row in evidence)
     if registration_concern:
@@ -557,9 +573,10 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     elif recall_signals.intersection({"verified_product_recall","possible_product_recall"}):
         summary="An official product recall notice may apply. Verify the exact product details before buying or using it."
     elif evidence:
-        summary = "We found some information, but could not establish whether this shop is reliable."
+        summary = ("We could not open the shop page, and did not find enough independent information to rate it."
+                   if not page_read else "We found some information, but not enough to rate this shop.")
         if merchant_details["identity"]["status"]=="reported":
-            summary="Published sources give some information about who operates the shop. Its identity and reliability are not independently confirmed."
+            summary="A source reports a relationship with the shop, but the operator and its reliability are not independently confirmed."
         elif merchant_details["history"]["status"]=="reported":
             summary="A directly read source provides historical operating or ownership information; the current operator remains unconfirmed."
         if shopping["website"]["score"] is not None:
@@ -574,7 +591,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     elif concern or conflict or registration_concern or decision_ids or (shopping["website"]["score"] is not None and shopping["website"]["score"]<75):
         decision={"label":"Check carefully","confidence":"Moderate" if concern or conflict or registration_concern else "Low",
                   "detail":"There are concerns or conflicting signals. Check the actual seller and buyer protection before paying."}
-    elif merchant_details["identity"]["status"]=="reported" or merchant_details["history"]["status"]=="reported" or shopping["website"]["sources"] or shopping["product"]["sources"]:
+    elif (merchant_details["identity"]["status"]=="reported" and (merchant_details["identity"]["names"] or merchant_details["coverage"]["registry_verified"])) or merchant_details["history"]["status"]=="reported" or shopping["website"]["sources"] or shopping["product"]["sources"]:
         decision={"label":"Some useful evidence","confidence":"Moderate" if shopping["website"]["confidence"]=="Moderate" else "Low",
                   "detail":"Published information helps you investigate further but does not establish a safe purchase."}
     else:

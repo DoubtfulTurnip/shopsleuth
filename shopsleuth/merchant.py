@@ -7,7 +7,7 @@ from bs4 import BeautifulSoup
 from . import business_registry, research, renderers, searx
 from .fetch import fetch, normalise
 
-IDENTITY = re.compile(r"\b(?:operated by|owned by|operator of|owns and operates|owns and runs|portfolio of|subsidiary of|trading as|part of|retail (?:businesses|brands|websites))\b",re.I)
+IDENTITY = re.compile(r"\b(?:operated by|owned by|operator of|owns and operates|owns and runs|portfolio of|subsidiary of|trading as)\b",re.I)
 HISTORY = re.compile(r"\b(?:acquired|acquisition|relaunched|took over|began operating|begin operating|began trading)\b",re.I)
 MARKETPLACE = re.compile(r"\b(?:marketplace|third.party (?:retailers?|sellers?))\b",re.I)
 POLICY = re.compile(r"\b(?:refunds?|returns? policy|return(?:ing)? (?:a |an |your |the )?(?:product|item|purchase)|warranty|guarantee|buyer protection|dispute escalation|change of mind)\b",re.I)
@@ -40,11 +40,12 @@ def _domain_link(tag,domain):
     except (TypeError,ValueError):
         return False
 
-def inspect(soup,domain,own):
+def inspect(soup,domain,own,*,page_url=None):
     names=set()
     numbers=set()
     facts=[]
     signals=set()
+    exact=re.compile(r"(?<![A-Za-z0-9.-])(?:www\.)?"+re.escape(domain)+r"(?![A-Za-z0-9.-])",re.I)
     for row in research.records(soup):
         if not research.types(row)&{"Organization","LocalBusiness","Store","OnlineStore","Corporation"}:
             continue
@@ -57,6 +58,12 @@ def inspect(soup,domain,own):
         name=research.clean(row.get("legalName") or row.get("name"),80)
         if name:
             names.add(name)
+    if not own and names:
+        # A third party may describe the merchant, but cannot publish the
+        # merchant's own declared legal name. Treat this as an attributed claim.
+        facts.append("Third-party organization name claim: "+", ".join(sorted(names))+".")
+        signals.add("merchant_identity")
+        names.clear()
     if len(names)==1:
         facts.append("Page publishes merchant organization name: "+next(iter(names))+".")
         signals.add("merchant_identity")
@@ -67,14 +74,18 @@ def inspect(soup,domain,own):
     # not that the publisher is independent or the assertion is true.
     paras=[]
     if own:
-        paras=[" ".join(x.stripped_strings) for x in soup.find_all(("p","li"),limit=200)
+        # Product copy ("part of a range", "includes a warranty") is not
+        # merchant identity or a shop-wide policy. On individual listings
+        # accept only the exactly attributed structured organization above.
+        path=urlsplit(page_url).path if page_url else "/"
+        disclosure=path in ("", "/") or bool(re.search(r"(?:^|/)(?:about|contact|terms|returns?|refunds?|warranty|marketplace|company)(?:[-_./]|$)",path,re.I))
+        paras=[" ".join(x.stripped_strings) for x in soup.find_all(("p","li"),limit=200) if disclosure
                if not x.find_parent(("script","style","noscript","svg","footer","nav"))]
     else:
         paras=[_context(a) for a in soup.find_all("a",href=True,limit=600) if _domain_link(a,domain)]
         # Some legitimate publisher pages spell out the exact merchant domain
         # instead of linking it. Require the literal complete domain in the
         # same substantive visible paragraph; name similarity alone is not enough.
-        exact=re.compile(r"(?<![A-Za-z0-9.-])(?:www\.)?"+re.escape(domain)+r"(?![A-Za-z0-9.-])",re.I)
         paras.extend(t for x in soup.find_all(("p","li"),limit=150)
                      if not x.find_parent(("script","style","noscript","svg","footer","nav"))
                      and exact.search(t:=" ".join(x.stripped_strings)))
@@ -92,13 +103,17 @@ def inspect(soup,domain,own):
             # Historical ownership/relaunch prose cannot establish today's
             # marketplace, returns terms, identity or operating company.
             continue
-        if "merchant_identity" not in signals and IDENTITY.search(value):
+        own_relationship = bool(exact.search(value) or re.search(
+            r"\b(?:this|our|the) (?:website|site|shop|store|business|company) (?:is |was )?(?:operated|owned|run|trading)\b",value,re.I))
+        if "merchant_identity" not in signals and IDENTITY.search(value) and (not own or own_relationship):
             facts.append("Published relationship claim: "+value)
             signals.add("merchant_identity")
         if "merchant_marketplace" not in signals and MARKETPLACE.search(value):
             facts.append("Published marketplace/seller information: "+value)
             signals.add("merchant_marketplace")
-        if "merchant_policies" not in signals and POLICY.search(value):
+        own_policy = bool(re.search(r"(?:^|/)(?:terms|returns?|refunds?|warranty|marketplace)(?:[-_./]|$)",path,re.I) or
+                          re.search(r"\b(?:return(?:s)? policy|refund policy|buyer protection|change of mind)\b",value,re.I)) if own else False
+        if "merchant_policies" not in signals and POLICY.search(value) and (not own or own_policy):
             facts.append("Published buyer-protection or returns information: "+value)
             signals.add("merchant_policies")
     return facts,sorted(signals),sorted(names),sorted(numbers)
@@ -143,9 +158,10 @@ def candidate_rows(rows,domain,blocked,allow_own,operator=None):
         except (TypeError,ValueError):
             continue
         if (not research.safe_public_url(url) or url in seen or host in research.GENERIC
-                or any(host.endswith("."+g) for g in research.GENERIC) or hosts.get(host,0)>=2):
+                or any(host.endswith("."+g) for g in research.GENERIC) or research.deceptive_host(host,domain)
+                or hosts.get(research.publisher(host),0)>=2):
             continue
-        own=host==domain or host.endswith("."+domain) or domain.endswith("."+host)
+        own=host==domain or host.endswith("."+domain)
         if own and not allow_own:
             continue
         path=urlsplit(url).path
@@ -158,7 +174,8 @@ def candidate_rows(rows,domain,blocked,allow_own,operator=None):
         if not own and not (related and corporate_path) and not re.search(r"(?<![a-z0-9.-])"+re.escape(domain)+r"(?![a-z0-9.-])",hay,re.I):
             continue
         seen.add(url)
-        hosts[host]=hosts.get(host,0)+1
+        publisher=research.publisher(host)
+        hosts[publisher]=hosts.get(publisher,0)+1
         found.append((url,own))
         if len(found)>=4:
             break
@@ -172,7 +189,7 @@ def _read(url,own,domain,blocked,*,follow=False):
         soup=BeautifulSoup(data,"html.parser")
         if renderers.is_challenge(soup):
             return None
-        facts,signals,names,numbers=inspect(soup,domain,own)
+        facts,signals,names,numbers=inspect(soup,domain,own,page_url=final)
         registry_claims=business_registry.claims(soup,final) if own and research.hostname(final)==domain else {}
         if facts and "merchant_history" in signals:
             date=soup.find("meta",property="article:published_time")
@@ -218,6 +235,8 @@ def collect(url,blocked,settings,focus,allow_own):
                 batches.append(task.result())
             except Exception:
                 pass
+        if not batches and chosen:
+            raise ValueError("Merchant search unavailable.")
         rows=[row for group in zip_longest(*batches) for row in group if row is not None]
         operator=operator_hypothesis(rows,domain,blocked)
         narrowed=[]

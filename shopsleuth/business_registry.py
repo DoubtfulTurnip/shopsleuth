@@ -253,6 +253,11 @@ def lookup(name,number,advertised_name,key=None,reserve_security=None):
             "facts":[fact,"The register does not establish that this website belongs to the business. Registration alone does not establish shopping reliability."]}
 
 
+def enabled_registers(settings):
+    return {name for name in LABELS if (provider_setting(KEYS[name],settings)
+            if name in KEYS else (settings or {}).get(name))}
+
+
 def collect(evidence,settings,reserve_security):
     """One capped lookup per enabled register. Claims are never persisted."""
     claimed=[row.pop("_registry_claims",{}) for row in evidence]

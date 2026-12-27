@@ -22,10 +22,28 @@ TEXT = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .&_/+()'-]{0,119}")
 IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{1,47}")
 GENERIC = {"wikipedia.org","britannica.com","wiktionary.org"}
 MAX_LINKS = 5
+# Discovery preference only; not an endorsement or evidence that reviews
+# are authentic. Other relevant sources remain eligible.
+REVIEW_PUBLISHERS = {"trustpilot.com","reviews.io","sitejabber.com",
+                     "productreview.com.au","consumer.org.nz","bbb.org"}
 
 
 def hostname(url):
     return (urlsplit(url).hostname or "").removeprefix("www.")
+
+
+def publisher(host):
+    # The bundled public suffix list also covers multi-part country suffixes
+    # and hosted sites; a locale or www subdomain is not a new publisher.
+    from .domain_context import suffix_rules, suffix_length
+    icann, private = suffix_rules()
+    parts = host.split(".")
+    length = max(suffix_length(host, icann | private), 1)
+    return ".".join(parts[-(length+1):])
+
+
+def deceptive_host(host, domain):
+    return host.startswith(domain + ".") or ("." + domain + ".") in host
 
 
 def safe_public_url(url):
@@ -228,8 +246,8 @@ def _relevant(rows,scope,p,domain,blocked):
         except (ValueError,KeyError,TypeError):
             continue
         host=hostname(url)
-        if (not safe_public_url(url) or host in seen or host==domain or host.endswith("."+domain)
-                or domain.endswith("."+host) or host in GENERIC or any(host.endswith("."+g) for g in GENERIC)):
+        if (not safe_public_url(url) or deceptive_host(host, domain) or publisher(host) == publisher(domain)
+                or host in GENERIC or any(host.endswith("."+g) for g in GENERIC)):
             continue
         title=row.get("title","")[:160]; snippet=row.get("snippet","")[:220]
         hay=title+" "+snippet
@@ -246,11 +264,23 @@ def _relevant(rows,scope,p,domain,blocked):
             relevant=id_match or title_match
         if not relevant:
             continue
-        seen.add(host)
-        result.append({"url":url,"title":title,"snippet":snippet,"identifier_match":bool(id_match) if scope=="product" else False})
-        if len(result)>=MAX_LINKS:
+        # Specific review pages and exact identifiers outrank vague mentions.
+        route = urlsplit(url).path.casefold()
+        score = (2 if re.search(r"(?:review|rating|ratings|complaint)", route+" "+title,re.I) else 0)
+        score += 3 if scope=="product" and id_match else 0
+        score += 1 if domain in route else 0
+        score += 4 if scope=="domain" and publisher(host) in REVIEW_PUBLISHERS else 0
+        result.append((score, {"url":url,"title":title,"snippet":snippet,"identifier_match":bool(id_match) if scope=="product" else False}))
+    chosen=[]
+    for _, row in sorted(result, key=lambda pair:-pair[0]):
+        site=publisher(hostname(row["url"]))
+        if site in seen:
+            continue
+        seen.add(site)
+        chosen.append(row)
+        if len(chosen)>=MAX_LINKS:
             break
-    return result
+    return chosen
 
 
 def _merchant_rating(soup,domain):
@@ -317,30 +347,62 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
         scopes=scopes[-1:]
         scopes=[(a,b,c[:1]) for a,b,c in scopes]
     leads=[]
+    listing_leads=[]
     cache_keys={}
+    available=False
     with ThreadPoolExecutor(max_workers=3) as pool:
         for scope,key,queries in scopes:
             key=f"{region}:{key}" if key else None
             cached=cache.get(scope,key) if cache and key else None
             if cached:
-                cached=[row for row in cached if safe_public_url(row.get("url",""))
-                        and hostname(row["url"])!=domain and not hostname(row["url"]).endswith("."+domain)]
+                seen=set()
+                filtered=[]
+                for row in cached:
+                    if not safe_public_url(row.get("url","")):
+                        continue
+                    host=hostname(row["url"])
+                    key_host=publisher(host)
+                    if key_host in seen or key_host==publisher(domain) or deceptive_host(host,domain):
+                        continue
+                    seen.add(key_host)
+                    filtered.append(row)
+                cached=filtered
             if not cached:
                 batches=[]
                 jobs=[pool.submit(query_links,q,blocked,settings) for q in queries]
                 for task in jobs:
                     try:
                         batches.append(task.result())
+                        available=True
                     except Exception:
                         pass
                 rows=[row for group in zip_longest(*batches) for row in group if row is not None]
+                if scope=="domain" and not p and urlsplit(url).path not in ("", "/"):
+                    # If the already-permitted domain search happens to return
+                    # the exact submitted product page, preserve its indexed
+                    # title as a lead only. Do not request the refused page,
+                    # send the submitted path as a new query, or claim a match.
+                    for row in rows[:30]:
+                        try:
+                            if normalise(row.get("url"),blocked)!=url:
+                                continue
+                        except (TypeError,ValueError):
+                            continue
+                        title=clean(row.get("title"))
+                        if title:
+                            listing_leads.append({"source":"Unverified product listing lead","url":url,
+                                "facts":["Search index title: "+title, "The original listing could not be confirmed. No product rating or price is inferred."]})
+                            break
                 rows=_relevant(rows,scope,p,domain,blocked)
                 if cache and key:
                     cache_keys[scope]=key
             else:
                 rows=cached
+                available=True
             for row in rows:
                 leads.append((scope,row))
+        if not available:
+            raise ValueError("Independent search unavailable.")
         # At most six direct reads, three per evidence family, no renderers,
         # bypass or retries. Prioritize exact identifier results.
         jobs=[]
@@ -363,7 +425,7 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
             verified=[row for row in verified if redact_credentials(row,settings)==row]
             if verified:
                 cache.put(scope,key,verified)
-    evidence=[]; reviews=[]; offers=[]; possible=[]; listings=[]
+    evidence=listing_leads; reviews=[]; offers=[]; possible=[]; listings=[]
     for scope,row in leads[:8]:
         check=next((x for x in checks if hostname(x["url"])==hostname(row["url"]) and x["kind"]==("website" if scope=="domain" else "product")),None)
         facts=[row["title"] or hostname(row["url"])]
@@ -408,9 +470,7 @@ def _rating(votes,kind):
             host=row["source_host"]
             # Group subdomains rather than treating each as an independent
             # publisher. Common multi-part country suffixes are handled.
-            parts=host.split(".")
-            root=".".join(parts[-3:]) if len(parts)>=3 and parts[-2] in ("co","com","org","net","ac","gov") and len(parts[-1])==2 else ".".join(parts[-2:])
-            unique.setdefault(root,row)
+            unique.setdefault(publisher(host),row)
     rows=[]
     seen_votes=set()
     for row in unique.values():

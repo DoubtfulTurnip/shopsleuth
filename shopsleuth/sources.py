@@ -223,10 +223,29 @@ def synthesis(evidence, deadline=15, *, settings=None, budget_fraction=1, diagno
         for item in selected
     )
     messages = research_playbook.summary_messages(data)
-    content = _inference(messages, settings, deadline, budget_fraction, diagnostics=diagnostics) if diagnostics is not None else _inference(messages, settings, deadline, budget_fraction)
+    # Reserve a bounded share of the existing cost and time allowance for one
+    # schema-repair request. Never retry authentication, refusal or transport
+    # errors, switch providers, or send malformed model output back upstream.
+    started = time.monotonic()
+    first_budget = budget_fraction * 2 / 3
+    first_diagnostics = []
+    content = _inference(messages, settings, deadline, first_budget, diagnostics=first_diagnostics)
+    if not content and first_diagnostics == ["budget"]:
+        # The first budget check occurs before a request is sent. Tight caps
+        # should still permit a single fully funded request, but no repair.
+        first_budget = budget_fraction
+        first_diagnostics.clear()
+        content = _inference(messages, settings, deadline, first_budget, diagnostics=first_diagnostics)
     if not content:
+        if diagnostics is not None:
+            diagnostics.extend(first_diagnostics)
         return None
     result = _validated_explanation(content, selected)
+    remaining = deadline - (time.monotonic() - started)
+    if not result and remaining >= 2 and first_budget < budget_fraction:
+        repaired = research_playbook.summary_messages(data, repair=True)
+        content = _inference(repaired, settings, remaining, budget_fraction-first_budget)
+        result = _validated_explanation(content, selected) if content else None
     if not result and diagnostics is not None:
         diagnostics.append("invalid_response")
     return result
@@ -319,8 +338,20 @@ def _inference(messages, settings, deadline, budget_fraction, diagnostics=None):
 
 def _validated_explanation(content, evidence):
     try:
-        answer = json.loads(content)
-    except (ValueError, TypeError):
+        if not isinstance(content, str) or len(content) > 4096:
+            return None
+        # A single fenced JSON object is a common formatting mistake. Do not
+        # fish JSON out of prose or repair unknown citations locally.
+        fenced = re.fullmatch(r"\s*```(?:json)?\s*(\{.*\})\s*```\s*", content, re.I | re.S)
+        def strict_object(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("Duplicate JSON key")
+                result[key] = value
+            return result
+        answer = json.loads(fenced.group(1) if fenced else content, object_pairs_hook=strict_object)
+    except (ValueError, TypeError, RecursionError):
         return None
     if not isinstance(answer, dict) or set(answer)!={"summary","evidence_ids"}:
         return None
@@ -328,10 +359,13 @@ def _validated_explanation(content, evidence):
     summary = answer.get("summary")
     allowed = {item["id"] for item in evidence[:8]}
     if (
-        isinstance(summary, str) and 1 <= len(summary) <= 260
+        isinstance(summary, str) and bool(summary.strip()) and 1 <= len(summary) <= 260
         and isinstance(references, list) and references
+        and len(references) <= len(allowed)
         and all(isinstance(ref, str) and ref in allowed for ref in references)
-        and not re.search(r"https?://", summary, re.I)
+        and len(set(references)) == len(references)
+        and all(ref in references for ref in re.findall(r"\bE[0-9]+\b", summary))
+        and not re.search(r"https?://|[\x00-\x1f]", summary, re.I)
     ):
         return {"summary": summary, "evidence_ids": references}
     return None

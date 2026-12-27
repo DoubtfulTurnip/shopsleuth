@@ -149,9 +149,12 @@ def render(name, config, url, blocked, reserve):
         if is_challenge(BeautifulSoup(data, "html.parser")):
             raise RenderingRefused
         return data
+    except urllib3.exceptions.NewConnectionError:
+        # NewConnectionError (including DNS failure) inherits TimeoutError.
+        raise RenderingUnavailable(outcome="network") from None
     except urllib3.exceptions.TimeoutError:
         raise RenderingUnavailable(outcome="timeout") from None
-    except (urllib3.exceptions.NewConnectionError, OSError):
+    except OSError:
         raise RenderingUnavailable(outcome="network") from None
     except (urllib3.exceptions.HTTPError, KeyError, TypeError, AttributeError, UnicodeError, json.JSONDecodeError):
         raise RenderingUnavailable from None

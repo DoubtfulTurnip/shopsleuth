@@ -37,12 +37,14 @@ def validate_plan(content):
         return None
     return focus
 
-def summary_messages(data):
+def summary_messages(data, *, repair=False):
     return [
         {"role":"system","content":PLAYBOOK + " Explain the most decision-relevant observations and contradictions in "
          "plain language in at most two short sentences. Tie each claim to the supplied evidence IDs. "
          "If insufficient, say what to check next, and distinguish direct observations, published party claims and "
          "unverified references. Never treat model memory as a source. Do not assign a numeric score or definitive "
-         "verdict. Output JSON with only summary and evidence_ids."},
+         'verdict. Output exactly one JSON object, for example {"summary":"The source reports information, but it is not independently confirmed.","evidence_ids":["E1"]}. '
+         "Use only IDs actually listed below, without duplicates. Do not add fields, markdown or code fences."
+         + (" Your prior response failed validation. Rebuild the object only from the supplied evidence." if repair else "")},
         {"role":"user","content":data},
     ]
