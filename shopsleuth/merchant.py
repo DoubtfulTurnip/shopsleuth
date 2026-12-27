@@ -494,8 +494,7 @@ def collect(url,blocked,settings,focus,allow_own,*,existing=(),actions_done=None
             try:
                 # Public, exact-domain hypothesis from the retailer's own
                 # indexed legal page only; never treated as a verified claim.
-                label=operator.split(".")[0]
-                narrowed=research.query_links('"'+domain+'" "'+label+'" about',blocked,settings)
+                narrowed=research.query_links("site:"+operator+' "'+domain+'" about company',blocked,settings)
                 mark("identity")
             except Exception:
                 pass

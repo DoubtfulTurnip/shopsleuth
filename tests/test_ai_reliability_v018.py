@@ -54,6 +54,7 @@ class AIResearchV018Tests(TestCase):
         self.assertEqual(body["reasoning"], {"effort": "low", "exclude": True})
         schema = body["response_format"]["json_schema"]
         self.assertTrue(schema["strict"])
+        self.assertEqual(schema["schema"]["properties"]["summary"]["maxLength"],260)
         self.assertEqual(set(schema["schema"]["properties"]["evidence_ids"]["items"]["enum"]), {"E3", "E9"})
         receipt, = usage["attempts"]
         self.assertEqual(receipt, {"phase": "summary", "finish": "stop", "prompt_tokens": 50,
@@ -142,3 +143,14 @@ class AIResearchV018Tests(TestCase):
             with patch.object(sources, "provider_json") as remote:
                 self.assertIsNone(sources.synthesis(EVIDENCE, settings={**SETTINGS, "OPENROUTER_MODEL": model}))
                 remote.assert_not_called()
+
+    def test_valid_citations_with_overlong_summary_require_concise_repair(self):
+        # Actual live responses had valid citations but 279-312 characters.
+        long_answer={"summary":"Published operational context. "*12,"evidence_ids":["E3","E9"]}
+        self.assertIsNone(sources._validated_explanation(json.dumps(long_answer),EVIDENCE))
+        with patch.object(sources,"provider_json",side_effect=[META,response(long_answer),response(ANSWER)]) as remote:
+            self.assertEqual(sources.synthesis(EVIDENCE,settings=SETTINGS),ANSWER)
+        bodies=[call.kwargs["body"] for call in remote.call_args_list if "body" in call.kwargs]
+        self.assertIn("120-180 characters",bodies[0]["messages"][0]["content"])
+        self.assertIn("no more than 150 characters",bodies[1]["messages"][0]["content"])
+        self.assertNotIn(long_answer["summary"],str(bodies[1]))

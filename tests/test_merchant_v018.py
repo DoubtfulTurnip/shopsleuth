@@ -167,12 +167,12 @@ class MerchantV018Tests(TestCase):
             merchant.collect(HOME,(),SETTINGS,["identity","policies","complaints"],False,actions_done=actions)
         self.assertEqual(q.call_count,3)
         self.assertEqual(actions,["identity","policies"])
-        self.assertIn('"operator" about',q.call_args_list[-1].args[0])
+        self.assertIn('site:operator.example "shopfixture.co.nz" about',q.call_args_list[-1].args[0])
 
     def test_discovered_direct_operator_about_preferred_without_duplicate_homepage(self):
         about_index=row(ABOUT,DOMAIN+" About","operator.example acquired the brand.")
         def query(q,*args):
-            if '"operator"' in q:
+            if 'site:operator.example' in q:
                 return [row("https://operator.example/","Corporate homepage"),
                         row(OWNER,"Corporate About",DOMAIN+" website")]
             return [about_index]
