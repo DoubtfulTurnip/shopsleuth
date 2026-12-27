@@ -247,7 +247,7 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(links, [("https://review.example/shop", "Reviews")])
 
     ENV = {
-        "OPENROUTER_API_KEY": "k", "OPENROUTER_MODEL": "m", "OPENROUTER_INPUT_USD_PER_MILLION": "1",
+        "OPENROUTER_API_KEY": "k", "OPENROUTER_MODEL": "fixture/model", "OPENROUTER_INPUT_USD_PER_MILLION": "1",
         "OPENROUTER_OUTPUT_USD_PER_MILLION": "2", "OPENROUTER_MAX_ESTIMATED_USD": "0.01",
     }
     EVIDENCE = [{"id": "E1", "facts": ["Page title: Shop"]}]

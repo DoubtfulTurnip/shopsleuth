@@ -5,6 +5,7 @@ import hmac
 import secrets
 from collections import OrderedDict
 import math
+from decimal import Decimal, InvalidOperation
 import os
 import re
 import time
@@ -12,6 +13,7 @@ from threading import Lock
 from urllib.parse import urlsplit
 
 import requests
+from urllib3.util import Timeout
 
 from . import ollama, research_playbook
 from .fetch import normalise, pinned_ip
@@ -26,15 +28,16 @@ class ProviderHTTPError(ValueError):
         super().__init__("Provider query failed.")
 
 
-def provider_json(url, *, params=None, headers=None, body=None, deadline=7, maximum=1024 * 1024, pending_status=None, jsonp_callback=None):
+def provider_json(url, *, params=None, headers=None, body=None, deadline=7, maximum=1024 * 1024, pending_status=None, jsonp_callback=None, strict_deadline=False):
     method = "POST" if body is not None else "GET"
-    expires = time.monotonic() + deadline + 3
+    expires = time.monotonic() + deadline + (0 if strict_deadline else 3)
+    timeout = Timeout(total=deadline, connect=min(3, deadline)) if strict_deadline else (3, deadline)
     with requests.Session() as session:
         session.trust_env = False
         request_headers = {"Accept-Encoding": "identity", **(headers or {})}
         with session.request(
             method, url, params=params, headers=request_headers, json=body,
-            timeout=(3, deadline), allow_redirects=False, stream=True,
+            timeout=timeout, allow_redirects=False, stream=True,
         ) as response:
             if pending_status is not None and response.status_code == pending_status:
                 return None
@@ -53,6 +56,8 @@ def provider_json(url, *, params=None, headers=None, body=None, deadline=7, maxi
                 if len(content) > maximum:
                     raise ValueError("Provider response exceeded its retrieval limits.")
             if time.monotonic() >= expires:
+                if strict_deadline:
+                    raise requests.Timeout("Provider deadline exceeded.")
                 raise ValueError("Provider response exceeded its retrieval limits.")
     # ABN Lookup's documented JSONP endpoint. Parse one exact wrapper as
     # JSON; never execute the provider's JavaScript or accept a different wrapper.
@@ -199,7 +204,7 @@ def search_links(query, blocked, *, settings=None,country="NZ"):
     return links
 
 
-def synthesis(evidence, deadline=15, *, settings=None, budget_fraction=1, diagnostics=None):
+def synthesis(evidence, deadline=15, *, settings=None, budget_fraction=1, diagnostics=None, usage=None):
     if not evidence:
         if diagnostics is not None: diagnostics.append("no_evidence")
         return None
@@ -222,33 +227,46 @@ def synthesis(evidence, deadline=15, *, settings=None, budget_fraction=1, diagno
                                   " ".join(item["facts"]), flags=re.I)[:280]
         for item in selected
     )
-    messages = research_playbook.summary_messages(data)
-    # Reserve a bounded share of the existing cost and time allowance for one
-    # schema-repair request. Never retry authentication, refusal or transport
-    # errors, switch providers, or send malformed model output back upstream.
+    # Share request accounting even without an admin statistics collector.
+    usage = {} if usage is None else usage
+    ids = [item["id"] for item in selected]
+    messages = research_playbook.summary_messages(data, allowed_ids=ids)
+    schema = research_playbook.explanation_schema(ids)
+    # Two attempts at most, sharing the original estimate and wall-clock
+    # allowance. Only schema/empty/output-limit outcomes are repairable.
     started = time.monotonic()
     first_budget = budget_fraction * 2 / 3
     first_diagnostics = []
-    content = _inference(messages, settings, deadline, first_budget, diagnostics=first_diagnostics)
-    if not content and first_diagnostics == ["budget"]:
-        # The first budget check occurs before a request is sent. Tight caps
-        # should still permit a single fully funded request, but no repair.
+    content = _inference(messages, settings, deadline, first_budget, diagnostics=first_diagnostics,
+                         schema=schema, usage=usage)
+    remaining = deadline - (time.monotonic() - started)
+    if not content and first_diagnostics == ["budget"] and remaining >= 2:
+        # A preflight budget refusal sent no generation request; allow a
+        # single fully funded request. Never retry a provider's rejection.
         first_budget = budget_fraction
         first_diagnostics.clear()
-        content = _inference(messages, settings, deadline, first_budget, diagnostics=first_diagnostics)
-    if not content:
-        if diagnostics is not None:
-            diagnostics.extend(first_diagnostics)
-        return None
-    result = _validated_explanation(content, selected)
+        content = _inference(messages, settings, remaining, first_budget, diagnostics=first_diagnostics,
+                             schema=schema, usage=usage)
+    result = _validated_explanation(content, selected) if content else None
+    if result:
+        return result
+    problem = first_diagnostics[0] if first_diagnostics else "invalid_response"
     remaining = deadline - (time.monotonic() - started)
-    if not result and remaining >= 2 and first_budget < budget_fraction:
-        repaired = research_playbook.summary_messages(data, repair=True)
-        content = _inference(repaired, settings, remaining, budget_fraction-first_budget)
+    if (problem in {"invalid_response", "output_limit", "empty_response"} and
+            remaining >= 2 and first_budget < budget_fraction):
+        repaired = research_playbook.summary_messages(data, repair=True, allowed_ids=ids)
+        repair_diagnostics = []
+        content = _inference(repaired, settings, remaining, budget_fraction-first_budget,
+                             diagnostics=repair_diagnostics, schema=schema, phase="repair", usage=usage)
         result = _validated_explanation(content, selected) if content else None
-    if not result and diagnostics is not None:
-        diagnostics.append("invalid_response")
-    return result
+        if result:
+            return result
+        # Preserve the terminal repair outcome, not an unconditional claim
+        # that the response was malformed when it ran out of tokens or funds.
+        problem = repair_diagnostics[0] if repair_diagnostics else "invalid_response"
+    if diagnostics is not None:
+        diagnostics.append(problem)
+    return None
 
 
 def ai_configured(settings):
@@ -258,22 +276,138 @@ def ai_configured(settings):
 
 
 def research_focus(domain, product, *, settings=None, deadline=8, clues=()):
-    """AI selects only known research families; it cannot issue a URL or query."""
-    content = _inference(research_playbook.plan_messages(domain, product, clues), settings, deadline, 0.25)
+    """Legacy restricted planner: keep its original API for callers."""
+    content = _inference(research_playbook.plan_messages(domain, product, clues), settings, deadline, 0.25,
+                         schema=research_playbook.choice_schema("focus", research_playbook.FOCUSES), phase="plan")
     return research_playbook.validate_plan(content) if content else None
 
 
-def _inference(messages, settings, deadline, budget_fraction, diagnostics=None):
+def research_actions(domain, product, *, settings=None, deadline=8, clues=(), allowed_actions=None,
+                     diagnostics=None, usage=None):
+    """One bounded plan selecting only caller-approved, predefined actions."""
+    allowed = research_playbook.available_actions(allowed_actions)
+    if not allowed or usage is not None and any(row.get("phase") == "plan" for row in usage.get("attempts", [])):
+        return None
+    messages = research_playbook.actions_messages(domain, product, clues, allowed)
+    content = _inference(messages, settings, deadline, 0.25, diagnostics=diagnostics,
+                         schema=research_playbook.choice_schema("actions", allowed), phase="plan", usage=usage)
+    plan = research_playbook.validate_actions(content, allowed) if content else None
+    if content and not plan and diagnostics is not None:
+        diagnostics.append("invalid_response")
+    return plan
+
+
+# Exact, public model capability metadata. No credential or evidence is sent
+# to the catalog. Cache only projected parameters, not raw provider data.
+_capability_cache = OrderedDict()
+_capability_lock = Lock()
+_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+
+
+def _openrouter_capabilities(model, deadline):
+    with _capability_lock:
+        now = time.monotonic()
+        cached = _capability_cache.get(model)
+        if cached and now - cached[1] < (MODEL_CATALOG_TTL if cached[0] else MODEL_CATALOG_REFRESH_MIN):
+            _capability_cache.move_to_end(model)
+            return cached[0]
+        _capability_cache[model] = ({}, now)
+        _capability_cache.move_to_end(model)
+        while len(_capability_cache) > 64:
+            _capability_cache.popitem(last=False)
+    try:
+        data = provider_json("https://openrouter.ai/api/v1/model/" + model,
+                             deadline=min(2, deadline), maximum=256 * 1024, strict_deadline=True)["data"]
+        if data["id"] != model:
+            return {}
+        supported = data.get("supported_parameters")
+        if not isinstance(supported, list):
+            return {}
+        reasoning = data.get("reasoning")
+        params = set(item for item in supported if isinstance(item, str))
+        capabilities = {"structured": "structured_outputs" in params,
+                        "reasoning": "reasoning" in params, "efforts": (), "max_reasoning": False, "mandatory": False}
+        if isinstance(reasoning, dict) and "reasoning" in params:
+            efforts = reasoning.get("supported_efforts")
+            capabilities.update(reasoning=True, mandatory=reasoning.get("mandatory") is True,
+                                max_reasoning=reasoning.get("supports_max_tokens") is True,
+                                efforts=tuple(e for e in _EFFORTS if efforts is None and "supported_efforts" in reasoning or
+                                              isinstance(efforts, list) and e in efforts))
+        prices = data.get("pricing")
+        if isinstance(prices, dict):
+            # Separate reasoning charges are not necessarily controlled by
+            # provider.max_price.completion. Do not assume a fixed-token
+            # estimate covers a model advertising another positive fee.
+            for extra in ("internal_reasoning", "request", "web_search"):
+                if extra in prices and Decimal(str(prices[extra])) != 0:
+                    capabilities["extra_pricing"] = True
+        top = data.get("top_provider")
+        if isinstance(top, dict):
+            limit = top.get("max_completion_tokens")
+            if isinstance(limit, int) and not isinstance(limit, bool) and 0 < limit <= 10_000_000:
+                capabilities["completion_limit"] = limit
+        with _capability_lock:
+            _capability_cache[model] = (capabilities, time.monotonic())
+            _capability_cache.move_to_end(model)
+            while len(_capability_cache) > 64:
+                _capability_cache.popitem(last=False)
+        return capabilities
+    except (ValueError, TypeError, KeyError, AttributeError, InvalidOperation, requests.RequestException):
+        # Catalog unavailable: do not make up capabilities or switch models.
+        return {}
+
+
+def _usage_attempt(usage, phase, reserve=None):
+    """One safe record per dispatched request; unknown fields stay absent."""
+    if usage is None:
+        return None
+    entries = usage.setdefault("attempts", [])
+    if not isinstance(entries, list) or len(entries) >= 3:
+        return None
+    row = {"phase": phase, "finish": "unknown"}
+    entries.append(row)
+    if reserve is not None:
+        # Internal conservative allocation, not a reported provider cost.
+        usage.setdefault("_reserved", []).append((len(entries) - 1, str(reserve)))
+    return row
+
+
+def _record_usage(row, result, finish):
+    if row is None:
+        return
+    if isinstance(finish, str) and finish in {"stop", "length", "content_filter", "tool_calls", "error"}:
+        row["finish"] = finish
+    counters = result.get("usage")
+    if isinstance(counters, dict):
+        for name in ("prompt_tokens", "completion_tokens"):
+            value = counters.get(name)
+            if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 10_000_000:
+                row[name] = value
+        details = counters.get("completion_tokens_details")
+        if isinstance(details, dict):
+            reasoning = details.get("reasoning_tokens")
+            if isinstance(reasoning, int) and not isinstance(reasoning, bool) and 0 <= reasoning <= row.get("completion_tokens", -1):
+                row["reasoning_tokens"] = reasoning
+                row["visible_tokens"] = row["completion_tokens"] - reasoning
+        amount = counters.get("cost")
+        if isinstance(amount, (int, float)) and not isinstance(amount, bool) and 0 <= amount <= 100 and math.isfinite(amount):
+            row["cost_usd"] = amount
+
+def _inference(messages, settings, deadline, budget_fraction, diagnostics=None, *,
+               schema=None, phase="summary", usage=None):
     def unavailable(code):
         if diagnostics is not None:
             diagnostics.append(code)
         return None
+    if usage is not None and len(usage.get("attempts", [])) >= 3:
+        return unavailable("budget")
     # Never fall back from local inference to a paid/external provider.
     if settings is not None and "ollama" in settings:
+        attempt = _usage_attempt(usage, phase)
         content = ollama.chat(settings["ollama"], messages, deadline=deadline)
+        if attempt is not None and content:
+            attempt["finish"] = "stop"
         return content or unavailable("empty_response")
-    # Worker snapshots contain only the one selected cloud backend. Never
-    # choose another on error, and fail closed if an ambiguous snapshot is supplied.
     names = ("openrouter",) if settings is None else CLOUD_AI_FIELDS
     active = [name for name in names if provider_setting(KEYS[name], settings)]
     if len(active) != 1:
@@ -282,29 +416,54 @@ def _inference(messages, settings, deadline, budget_fraction, diagnostics=None):
     fields = CLOUD_AI_FIELDS[name]
     key = provider_setting(KEYS[name], settings)
     model = provider_setting(fields["model"], settings)
-    budget = provider_setting(fields["max_estimated_usd"], settings)
     try:
-        input_price = float(provider_setting(fields["input_usd_per_million"], settings))
-        output_price = float(provider_setting(fields["output_usd_per_million"], settings))
-        cost_cap = float(budget or 0)
-    except (ValueError, TypeError):
+        raw = {f: str(provider_setting(fields[f], settings)) for f in ("input_usd_per_million", "output_usd_per_million", "max_estimated_usd")}
+        if not all(valid_model_field(f, v, name) for f, v in raw.items()):
+            return unavailable("configuration")
+        input_price = Decimal(raw["input_usd_per_million"])
+        output_price = Decimal(raw["output_usd_per_million"])
+        cost_cap = Decimal(raw["max_estimated_usd"])
+        fraction = Decimal(str(budget_fraction))
+    except (ValueError, TypeError, InvalidOperation):
         return unavailable("configuration")
-    if not all(math.isfinite(x) for x in (input_price, output_price, cost_cap)):
+    if (not all(x.is_finite() for x in (input_price, output_price, cost_cap, fraction))
+            or not 0 < cost_cap <= Decimal("0.02") or not 0 < fraction <= 1
+            or input_price < 0 or output_price < 0 or not isinstance(model, str) or not model
+            or not valid_model_field("model", model, name) or not isinstance(key, str) or key in model):
         return unavailable("configuration")
-    if not model or (name != "openrouter" and not valid_model_field("model", model, name)) or not 0 < cost_cap <= 0.02:
+    # A dynamic routing model or online search variant can select an
+    # unapproved model or charge outside the token budget.
+    if name == "openrouter" and (model.casefold() in {"openrouter/auto", "openrouter/free"} or
+                                  ":online" in model.casefold()):
         return unavailable("configuration")
-    # UTF-8 byte count is a conservative estimate for ordinary text tokenisation.
-    size = len(json.dumps(messages).encode("utf-8")) + 512
-    if input_price < 0 or output_price < 0:
-        return unavailable("configuration")
-    # Reasoning tokens count toward completion limits on reasoning models.
-    # Calculate an affordable cap before sending; never raise the total budget.
-    tokens = 256 if budget_fraction == 0.25 else 640
-    remaining=cost_cap*budget_fraction*1_000_000-size*input_price
-    if not math.isfinite(remaining) or remaining < 0:
+    # Conservatively count UTF-8 bytes (including a potential JSON schema),
+    # plus overhead; no partial reply or repair is given a new budget.
+    size = len(json.dumps({"messages": messages, "schema": schema}, ensure_ascii=True).encode("utf-8")) + 512
+    # If a provider receipt exceeds its allocation, do not spend that
+    # difference again. Unknown costs retain the original reservation.
+    allocation = cost_cap * fraction
+    if usage is not None:
+        reserved = sum((max(Decimal(reserve), Decimal(str(usage["attempts"][idx].get("cost_usd", 0))))
+                        for idx, reserve in usage.get("_reserved", [])), Decimal(0))
+        allocation = min(allocation, cost_cap - reserved)
+    remaining_money = allocation * 1_000_000 - size * input_price
+    if remaining_money < 0 or output_price > 0 and remaining_money < 160 * output_price:
         return unavailable("budget")
+    started = time.monotonic()
+    capabilities = _openrouter_capabilities(model, deadline) if name == "openrouter" and deadline >= 3 else {}
+    available_time = deadline - (time.monotonic() - started)
+    if available_time < 1:
+        return unavailable("timeout")
+    if capabilities.get("extra_pricing"):
+        return unavailable("configuration")
+    # Reasoning-enabled models need space for both thought and visible JSON.
+    # Unknown capabilities and non-reasoning direct providers retain the old
+    # conservative caps. Never enlarge the configured estimate.
+    planning = phase == "plan"
+    tokens = (1024 if planning else 2048) if capabilities.get("reasoning") else (256 if planning else 640)
+    tokens = min(tokens, capabilities.get("completion_limit", tokens))
     if output_price > 0:
-        tokens=min(tokens,int(remaining/output_price))
+        tokens = min(tokens, int(remaining_money / output_price))
     if tokens < 160:
         return unavailable("budget")
     endpoints = {
@@ -313,28 +472,56 @@ def _inference(messages, settings, deadline, budget_fraction, diagnostics=None):
         "groq": "https://api.groq.com/openai/v1/chat/completions",
     }
     body = {"model": model, "response_format": {"type": "json_object"}, "messages": messages}
-    # Direct APIs document completion token limits; don't send the
-    # deprecated max_tokens field to these providers.
     body["max_tokens" if name == "openrouter" else "max_completion_tokens"] = tokens
+    if name == "openrouter":
+        # The catalog's headline prices are not actual endpoint ceilings.
+        # Enforce the administrator's configured maximum price at routing.
+        body["provider"] = {"require_parameters": True, "max_price": {
+            "prompt": float(input_price), "completion": float(output_price), "request": 0}}
+        if capabilities.get("structured") and schema:
+            body["response_format"] = {"type": "json_schema", "json_schema": {
+                "name": "shopsleuth_plan" if planning else "shopsleuth_explanation",
+                "strict": True, "schema": schema}}
+        if capabilities.get("reasoning"):
+            efforts = capabilities["efforts"]
+            # Reserve visible output on supported endpoints; disable optional
+            # reasoning only for a tiny typed plan or a schema-only repair.
+            choices = ("none", "minimal", "low") if planning or phase == "repair" else ("minimal", "low")
+            effort = next((e for e in choices if e in efforts and (e != "none" or not capabilities["mandatory"])), None)
+            if effort:
+                body["reasoning"] = {"effort": effort, "exclude": True}
+            elif capabilities["max_reasoning"] and tokens >= 512:
+                body["reasoning"] = {"max_tokens": min(512, tokens - 256), "exclude": True}
+            else:
+                body["reasoning"] = {"exclude": True}
     if name == "openai":
         body["store"] = False
-    result = provider_json(endpoints[name], headers={"Authorization": "Bearer " + key},
-                           body=body, deadline=deadline)
+    attempt = _usage_attempt(usage, phase, reserve=allocation)
     try:
-        choice = result["choices"][0]
-        finish=choice.get("finish_reason")
-        message=choice["message"]
-        if finish=="length":
+        result = provider_json(endpoints[name], headers={"Authorization": "Bearer " + key},
+                               body=body, deadline=available_time, strict_deadline=True)
+    except json.JSONDecodeError:
+        return unavailable("invalid_response")
+    except ProviderHTTPError as exc:
+        if name == "openrouter" and exc.status == 404:
+            return unavailable("routing_unavailable")
+        raise
+    choices = result.get("choices")
+    choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+    finish = choice.get("finish_reason")
+    _record_usage(attempt, result, finish)
+    try:
+        message = choice["message"]
+        if finish == "length":
             return unavailable("output_limit")
-        if finish not in (None,"stop") or (name!="openrouter" and finish!="stop") or message.get("refusal"):
+        if finish not in (None, "stop") or (name != "openrouter" and finish != "stop") or message.get("refusal"):
             return unavailable("refused")
-        content=message.get("content")
-        if not isinstance(content,str) or not content.strip():
+        content = message.get("content")
+        if not isinstance(content, str) or not content.strip():
             return unavailable("empty_response")
         return content
-    except (KeyError,IndexError,TypeError,AttributeError):
+    except (KeyError, IndexError, TypeError, AttributeError):
         return unavailable("invalid_response")
-
 
 def _validated_explanation(content, evidence):
     try:
