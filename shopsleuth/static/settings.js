@@ -720,7 +720,7 @@ function drawTiers() {
     const badge = document.createElement("span");
     badge.className = "source-badge";
     badge.dataset.source = tierSources[name];
-    badge.textContent = "Environment · locked";
+    badge.textContent = "Environment Â· locked";
     if (tierSources[name] === "env") {
       li.append(badge);
       const explanation = document.createElement("p");
