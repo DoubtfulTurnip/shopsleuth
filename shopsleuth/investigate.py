@@ -387,7 +387,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     ai_focus=None
     actions_done=[]
     candidate=None
-    report_phase("research")
+    if not matched: report_phase("research")
     if not matched and safe:
         # Continue independent verification even when the target page refused
         # access. Never retry that URL through a different renderer.
@@ -506,7 +506,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                 gaps.append("Independent search returned no usable references.")
         except Exception:
             gaps.append("Independent search could not be checked.")
-    report_phase("business")
+    if not matched and safe: report_phase("business")
     # Optional official business registration lookup. Only one directly
     # published, exactly attributed NZBN is eligible; no guessing or name search.
     nzbns={n for row in evidence
