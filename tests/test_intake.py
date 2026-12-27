@@ -55,6 +55,34 @@ class IntakeTests(unittest.TestCase):
         client = client or self.alice
         return client.post("/api/jobs/"+job_id+"/intake", json={"field":field,"value":value,"action":action}, headers=headers)
 
+    def test_prefilled_source_or_product_details_are_private_and_not_scan_consent(self):
+        for idx,details in enumerate(({"source":"instagram"}, {"product_name":"Example lamp"}, {"notes":"Private reminder"})):
+            with self.subTest(details=details):
+                jid=self.create(url=URL+str(idx), intake=False, **details)
+                self.assertNotIn("intake", self.alice.get("/api/jobs/"+jid).json)
+                self.assertEqual(self.bob.get("/api/jobs/"+jid).status_code,404)
+                with db.connection(self.path) as conn:
+                    for table in ("community_eligibility","share_candidates","job_active_scans"):
+                        self.assertIsNone(conn.execute(f"SELECT 1 FROM {table} WHERE job_id=?", (jid,)).fetchone())
+        settings.save_settings(self.path,self.key,{"revision":0,"providers":{"checkphish":{"secret":"fixture-key","daily_limit":2,"enabled":True}}})
+        response=self.alice.post("/api/jobs", json={"url":URL+"-scan","source":"instagram","active_scans":["checkphish"]},headers=HEADERS)
+        self.assertEqual(response.status_code,400)
+
+    def test_prefilled_private_details_do_not_reuse_legacy_statistical_candidate(self):
+        jid=self.create(intake=False,source="instagram")
+        self.assertEqual(db.claim(self.path)["id"],jid)
+        revision,snapshot=settings.worker_settings(self.path,self.key,owner="alice")
+        scope=settings.evidence_scope(self.key,revision,snapshot,self.app.config["BLOCKED_SUFFIXES"],"alice")
+        db.finish(self.path,jid,{"evidence":[]},evidence_scope=scope)
+        # Older direct source-only submissions could have retained a candidate.
+        with db.connection(self.path) as conn:
+            conn.execute("INSERT INTO community_eligibility VALUES (?,1)",(jid,))
+        new=self.create(intake=False,source="instagram")
+        self.assertNotEqual(jid,new)
+        with db.connection(self.path) as conn:
+            self.assertIsNone(conn.execute("SELECT 1 FROM community_eligibility WHERE job_id=?",(new,)).fetchone())
+            self.assertIsNotNone(conn.execute("SELECT 1 FROM community_eligibility WHERE job_id=?",(jid,)).fetchone())
+
     def test_order_and_owner_scope_csrf_duplicate_and_skips(self):
         jid = self.create()
         state = self.alice.get("/api/jobs/"+jid).json["intake"]

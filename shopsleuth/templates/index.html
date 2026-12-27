@@ -90,7 +90,30 @@
               </fieldset>
             </details>
           {% endif %}
-          <p class="field-help optional-during-check">You can add optional clues or private notes while the early checks run. Questions close when research moves on.</p>
+          <details id="precheck-details" class="check-context">
+            <summary><span class="context-summary-title">Add details (optional)</span><span class="context-summary-hint">No time limit</span></summary>
+            <fieldset id="precheck-fields">
+              <legend>Help identify the product</legend>
+              <p class="field-help">Fill in only what you know. Public product details may help with research; notes and where you saw it stay private. Checks with answers cannot be shared or included in community statistics.</p>
+              <div class="precheck-grid">
+                <label for="precheck-product-name">Product name<input id="precheck-product-name" data-intake-field="product_name" type="text" maxlength="120" autocomplete="off"></label>
+                <label for="precheck-product-model">Model or SKU<input id="precheck-product-model" data-intake-field="product_model" type="text" maxlength="64" autocomplete="off"></label>
+                <label for="precheck-product-brand">Brand<input id="precheck-product-brand" data-intake-field="product_brand" type="text" maxlength="60" autocomplete="off"></label>
+                <label for="precheck-product-barcode">Barcode<input id="precheck-product-barcode" data-intake-field="product_barcode" type="text" maxlength="14" inputmode="numeric" autocomplete="off"></label>
+              </div>
+              <p class="field-help">A brand alone is not enough to identify an item; include its name, model or barcode if you know it.</p>
+              <label for="precheck-source">Where did you see it?
+                <select id="precheck-source" data-intake-field="source">
+                  {% for value, label in sources.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                </select>
+              </label>
+              <label for="precheck-notes">Private reminder
+                <textarea id="precheck-notes" data-intake-field="notes" rows="2" maxlength="600" placeholder="Optional reminder; do not enter sensitive information" autocomplete="off"></textarea>
+              </label>
+              <p id="precheck-conflict" class="field-help" role="status" hidden>Optional details cannot be used with external scans. Clear the details or turn off the scan before checking.</p>
+            </fieldset>
+          </details>
+          <p class="field-help optional-during-check">Start straight away, or add details at your own pace before checking. You do not need to answer the questions while we research.</p>
         </form>
         <button id="another-check" class="secondary" type="button" hidden>Check another link</button>
         <div id="progress-panel" class="progress-panel" data-state="idle" hidden>
@@ -112,10 +135,15 @@
             </div>
           </form>
           <p id="question-message" class="field-help" role="status" aria-live="polite"></p>
+          <div id="question-draft-actions" class="question-actions" hidden>
+            <button id="question-use-next" type="button" class="secondary" disabled>Use in another check</button>
+            <button id="question-dismiss-draft" type="button" class="secondary">Dismiss</button>
+          </div>
           <div id="question-late" hidden>
             <label for="question-draft">Your unsaved answer (not used)</label>
             <textarea id="question-draft" rows="2" readonly></textarea>
             <button id="question-copy" type="button" class="secondary">Copy answer</button>
+            <button id="question-reuse-copy" type="button" class="secondary" disabled>Use in another check</button>
             <button id="question-dismiss" type="button" class="secondary">Dismiss</button>
           </div>
           <p class="question-footnote"><strong id="question-saved"></strong> There's no need to answer. Your report will appear as soon as it's ready.</p>

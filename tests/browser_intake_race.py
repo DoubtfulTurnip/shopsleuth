@@ -79,6 +79,99 @@ def exercise(browser, base, viewport):
         context.close()
 
 
+def exercise_timing(browser, base, viewport):
+    context = browser.new_context(ignore_https_errors=True,
+                                  viewport={"width": viewport[0], "height": viewport[1]})
+    try:
+        context.route("**/*", lambda route: route.continue_()
+                      if route.request.url.startswith(base + "/") else route.abort())
+        context.add_cookies([{"name":"__Host-shopsleuth","value":SID,"url":base,"secure":True}])
+        page=context.new_page()
+        page.goto(base)
+        submitted=[]
+        intake_posts=[]
+        stage={"open":True,"done":False}
+        job_ids=iter(["synthetic-prefill","synthetic-slow","synthetic-retry","synthetic-idle"])
+        def create(route):
+            submitted.append(route.request.post_data_json)
+            route.fulfill(status=202,json={"id":next(job_ids)})
+        page.route("**/api/jobs",create)
+        page.route("**/api/jobs/synthetic-prefill",lambda route: route.fulfill(json={"status":"done","report":REPORT}))
+        def slow_poll(route):
+            state={"open":stage["open"],"question":"product_name" if stage["open"] else None,"completed":{}}
+            route.fulfill(json={"status":"done","report":REPORT,"intake":state} if stage["done"] else
+                               {"status":"running","phase":"research","intake":state})
+        page.route("**/api/jobs/synthetic-slow",slow_poll)
+        page.route("**/api/jobs/synthetic-idle",slow_poll)
+        page.route("**/api/jobs/synthetic-slow/intake",lambda route:
+                   (intake_posts.append(route.request.post_data_json),route.fulfill(status=409,json={"error":"closed"})))
+        page.route("**/api/jobs/synthetic-retry",lambda route: route.fulfill(json={"status":"done","report":REPORT}))
+        field=page.get_by_role("textbox",name="Website or product URL")
+        action=page.get_by_role("button",name="Check this link")
+        details=page.locator("#precheck-details")
+        panel=page.locator("#question-intake")
+        expect(details).not_to_have_attribute("open","")
+        details.get_by_text("Add details (optional)",exact=True).click()
+        expect(details.locator("#precheck-product-name")).to_be_visible()
+        details.locator("#precheck-product-name").fill("Synthetic lamp")
+        details.locator("#precheck-notes").fill("Check warranty")
+        assert not submitted
+        field.fill(URL)
+        action.click()
+        expect(page.locator("#status")).to_contain_text("Report ready")
+        assert submitted[0]["product_name"]=="Synthetic lamp"
+        assert submitted[0]["notes"]=="Check warranty"
+        assert submitted[0]["intake"] is False
+        expect(panel).to_be_hidden()
+        page.get_by_role("button",name="Check another link").click()
+        expect(details.locator("#precheck-product-name")).to_have_value("")
+        expect(details).not_to_have_attribute("open","")
+        field.fill(URL+"-slow")
+        action.click()
+        expect(panel.get_by_label("Public product name")).to_be_visible()
+        # Merely showing a question must not steal focus.
+        expect(panel.locator("#question-title")).not_to_be_focused()
+        # User hasn't answered yet when the worker seals its research snapshot.
+        stage["open"]=False
+        expect(panel.get_by_text("Optional draft",exact=True)).to_be_visible()
+        editor=panel.get_by_label("Public product name")
+        expect(editor).to_be_visible()
+        expect(editor).to_be_enabled()
+        editor.fill("Untimed answer")
+        expect(panel.get_by_role("button",name="Use in another check")).to_be_disabled()
+        assert len(submitted)==2 and not intake_posts
+        # Report arrives without waiting on the answer and must not erase it.
+        stage["done"]=True
+        expect(page.locator("#status")).to_contain_text("Report ready")
+        expect(editor).to_have_value("Untimed answer")
+        expect(panel.get_by_role("button",name="Use in another check")).to_be_enabled()
+        panel.get_by_role("button",name="Use in another check").click()
+        expect(details).to_have_attribute("open","")
+        expect(details.locator("#precheck-product-name")).to_have_value("Untimed answer")
+        assert len(submitted)==2 and not intake_posts
+        action.click()
+        expect(page.locator("#status")).to_contain_text("Report ready")
+        assert submitted[2]["product_name"]=="Untimed answer"
+        assert submitted[2]["intake"] is False
+        assert not intake_posts
+
+        # An empty question stays available during research, but disappears
+        # when the report is ready and the user has not interacted with it.
+        page.get_by_role("button",name="Check another link").click()
+        stage.update(open=True,done=False)
+        field.fill(URL+"-idle")
+        action.click()
+        expect(panel.get_by_label("Public product name")).to_be_visible()
+        stage["open"]=False
+        expect(panel.get_by_text("Optional draft",exact=True)).to_be_visible()
+        stage["done"]=True
+        expect(page.locator("#status")).to_contain_text("Report ready")
+        expect(panel).to_be_hidden()
+        assert len(submitted)==4 and not intake_posts
+    finally:
+        context.close()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         db_path = str(Path(temp) / "intake-race.db")
@@ -96,5 +189,6 @@ if __name__ == "__main__":
                 browser = p.chromium.launch(channel="msedge")
                 for viewport in ((390, 844), (1440, 900)):
                     exercise(browser, f"https://127.0.0.1:{server.server_port}", viewport)
+                    exercise_timing(browser, f"https://127.0.0.1:{server.server_port}", viewport)
         finally:
             server.shutdown()

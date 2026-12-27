@@ -29,8 +29,8 @@ ShopSleuth helps you investigate a public retailer or product link before making
 
 ### How it works
 
-1. **Paste a link.** Enter a public retailer or product URL and let the shopping country be detected automatically, choose a country or select worldwide, optionally adding where you found it and private notes. Sensitivity is classified automatically for statistics.
-2. **Gather evidence.** The background worker can retrieve the retailer's public page and query enabled independent sources.
+1. **Paste a link.** Enter a public retailer or product URL and let the shopping country be detected automatically, choose a country or select worldwide, optionally opening Add details to enter public product clues, where you found it or private notes at your own pace. Sensitivity is classified automatically for statistics.
+2. **Gather evidence.** The background worker can retrieve the retailer's public page and query enabled independent sources. Optional loading questions do not delay the report. When research locks in the submitted answers, an unfinished question can stay editable as a local draft for a follow-up check; no new investigation starts automatically.
 3. **Investigate the merchant and product.** Continue checking independent sources even if the shop refuses a direct request. Prioritise attributable corporate, official register and merchant policy sources; for product checks, use known identifiers to verify relevant alternatives and recall notices. When a retailer refuses access, clearly labelled independent product leads may still help, without retrying the blocked page or inventing original product details.
 4. **Review the report.** Get one concise explanation, a clear next step and the key findings at a glance. Shop-only checks focus on the retailer; product reports show relevant reviews and prices, with the best matching offer or possible product lead when available. Expand the detailed report for all alternatives, sources, checks and limitations.
 
