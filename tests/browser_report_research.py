@@ -1,0 +1,161 @@
+"""Responsive checks for customer experience, identity, safety and uncertain product leads."""
+import copy
+import json
+import os
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from cryptography.fernet import Fernet
+from playwright.sync_api import expect, sync_playwright
+from werkzeug.serving import make_server
+
+from browser_ui import REPORT, SID, CSRF
+from shopsleuth.db import connection
+from shopsleuth.web import create_app
+
+
+def merchant_report():
+    report = copy.deepcopy(REPORT)
+    report["decision"] = {"label": "Some useful evidence", "confidence": "Moderate"}
+    shopping = report["shopping"]
+    shopping.update(mode="merchant", price_applicable=False)
+    shopping["product"].update(applicable=False, listing=None)
+    shopping["website"].update(score=51, label="Mixed", sources=2)
+    shopping["trust"] = {
+        "identity": {"status": "reported", "label": "Business relationship reported",
+                     "detail": "The current operator is not independently confirmed.", "evidence_ids": ["E1"]},
+        "link_safety": {"status": "no_known_threat", "label": "No threat reported",
+                        "detail": "Not a guarantee of safety.", "evidence_ids": ["E1"]},
+        "customer_experience": shopping["website"],
+    }
+    return report
+
+
+def candidate_report():
+    report = merchant_report()
+    report["decision"] = {"label": "More verification needed", "confidence": "Low"}
+    report["summary"] = "The original product page was unavailable."
+    shopping = report["shopping"]
+    shopping.update(mode="product", price_applicable=False, offers=[], reviews=[], possible_matches=[])
+    shopping["website"].update(score=None, label="Not rated", sources=1,
+                               detail="One site lists 3.4/5 from 102 ratings or reviews. More evidence is needed.")
+    shopping["product"].update(applicable=True, listing=None, score=None,
+                               detail="No single identifiable product listing was confirmed.",
+                               lead={"title": "Blink Mini 2K black 2 pack", "basis": "public_url_slug", "evidence_ids": ["E1"]})
+    shopping["listings"] = [
+        {"url":"https://alternative.example/black-pack", "retailer":"alternative.example",
+         "name":"Blink Mini 2K black two-pack", "region":"local", "seller_country":"",
+         "listing_market":"New Zealand", "listing_market_source":"currency_domain",
+         "currency":"NZD", "price":"49.99", "listed_saving":None,"stock":"InStock",
+         "delivery_listed":False, "note":"Original item not confirmed.", "variants":{"color":"Black"}},
+        {"url":"https://world.example/black-pack", "retailer":"world.example",
+         "name":"Blink Mini 2K black two-pack", "region":"worldwide", "seller_country":"United States",
+         "currency":"USD", "price":"29.99", "listed_saving":None,"stock":"InStock",
+         "delivery_listed":False, "note":"Original item not confirmed."},
+    ]
+    return report
+
+
+def run(browser, base, output):
+    context = browser.new_context(ignore_https_errors=True)
+    context.add_cookies([{"name": "__Host-shopsleuth", "value": SID, "url": base, "secure": True}])
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(base)
+    # Fixture uses the same signed-in view as the real browser; no external calls.
+    expect(page.locator("#report")).to_have_count(1)
+    show = lambda report: page.evaluate("(data) => showReport(data, null)", report)
+    merchant = merchant_report()
+    candidate = candidate_report()
+    old = copy.deepcopy(merchant)
+    old["shopping"].pop("trust")
+    old["shopping"]["website"].update(score=None, label="Not rated", sources=0,
+                                      safety="Known-dangerous-link check unavailable")
+    old["shopping"]["coverage"]["threat_check"] = False
+    old["shopping"]["merchant"] = {
+        "identity":{"status":"unknown","names":[],"evidence_ids":[]},
+        "history":{"status":"reported","evidence_ids":["E1"]},
+        "coverage":{},
+    }
+    # Missing evidence does not imply unsafe; historical evidence isn't current ownership.
+    show(old)
+    expect(page.get_by_role("heading", name="Business identity")).to_be_visible()
+    expect(page.get_by_text("Historical information only", exact=True)).to_be_visible()
+    expect(page.get_by_text("Link check unavailable", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Product reviews")).to_have_count(0)
+    expect(page.get_by_role("heading", name="Price comparison")).to_have_count(0)
+    assert page.locator("#report").get_attribute("data-outcome") != "avoid"
+    # Positive identity evidence and threat findings remain independent.
+    show(merchant)
+    expect(page.get_by_text("Business relationship reported",exact=True)).to_be_visible()
+    expect(page.get_by_text("No threat reported",exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Customer experience")).to_be_visible()
+    expect(page.get_by_text("2.6/5",exact=True)).to_be_visible()
+    expect(page.get_by_text("2 published rating sources", exact=False)).to_be_visible()
+    assert page.get_by_text("51/100", exact=True).count() == 0
+    threat = copy.deepcopy(merchant)
+    threat["recommendation"] = "Avoid"
+    threat["decision"]["label"] = "Avoid this link"
+    threat["shopping"]["trust"]["link_safety"].update(status="known_threat", label="Threat reported",detail="Do not visit.")
+    show(threat)
+    expect(page.get_by_role("heading",name="Avoid this link")).to_be_visible()
+    expect(page.get_by_text("Threat reported",exact=True)).to_be_visible()
+    expect(page.get_by_text("2.6/5",exact=True)).to_be_visible()
+    assert page.locator("#report").get_attribute("data-outcome") == "avoid"
+
+    for width in (320, 390, 1440):
+        page.set_viewport_size({"width":width,"height":844})
+        for mode in ("light","dark"):
+            for palette in ("sage","blue","amber","evergreen","plum"):
+                page.evaluate("""([mode,palette]) => {
+                    document.documentElement.dataset.palette = palette;
+                    if (mode === "light") document.documentElement.dataset.theme = mode;
+                    else delete document.documentElement.dataset.theme;
+                }""",[mode,palette])
+                show(candidate)
+                expect(page.get_by_role("heading", name="Possible product matches")).to_be_visible()
+                expect(page.locator(".candidate-products").get_by_text("Blink Mini 2K black 2 pack",exact=True)).to_be_visible()
+                expect(page.locator(".candidate-products").get_by_text("Original item not confirmed",exact=False).first).to_be_visible()
+                expect(page.locator(".candidate-products").get_by_text("NZD 49.99",exact=False).first).to_be_visible()
+                expect(page.locator(".candidate-products").get_by_text("USD 29.99",exact=False).first).to_be_visible()
+                expect(page.locator(".candidate-preview").get_by_text("Estimated listing market: New Zealand; seller country not confirmed")).to_be_visible()
+                expect(page.get_by_role("heading", name="Price comparison")).to_have_count(0)
+                expect(page.get_by_role("heading", name="Product reviews")).to_have_count(0)
+                expect(page.get_by_text("Listed saving",exact=False)).to_have_count(0)
+                expect(page.get_by_role("heading",name="Lowest matching local price we found")).to_have_count(0)
+                assert not page.locator(".shopping-details").evaluate("element => element.open")
+                assert not page.locator(".report-disclosure").evaluate("element => element.open")
+                assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth"), (width, mode, palette)
+                expect(page.get_by_role("link", name="View at alternative.example")).to_have_attribute("href","https://alternative.example/black-pack")
+                if output and mode=="dark" and palette=="sage":
+                    page.locator("#report").screenshot(path=str(output / f"candidate-{width}.png"),animations="disabled")
+    assert not errors, errors
+    context.close()
+    print("Report identity, link checks, review scores and unverified candidates passed 320/390/1440, all palettes, dark/light.")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        database = str(Path(temp)/"preview.db")
+        app=create_app({"TESTING":True,"DATABASE":database,"APP_URL":"https://app.example",
+                        "OIDC_ISSUER":"https://auth.example/application/o/shop/",
+                        "OIDC_CLIENT_ID":"fixture","OIDC_CLIENT_SECRET":"fixture",
+                        "ALLOWED_GROUPS":None,"OIDC_ALLOWED_MEMBER_GROUPS":("users",),"OIDC_ADMIN_GROUPS":("admins",),
+                        "SECRET_KEY":"s"*40,"SHOPSLEUTH_SETTINGS_KEY":Fernet.generate_key().decode()})
+        with connection(database) as db:
+            db.execute("INSERT INTO sessions VALUES (?, ?, ?)",(SID,json.dumps({"owner":"fixture-user","csrf":CSRF,
+                       "admin_group":"admins","admin_until":int(time.time())+300}),int(time.time())+300))
+        server=make_server("127.0.0.1",0,app,ssl_context="adhoc")
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        output=Path(os.environ["SHOP_UI_SCREENSHOTS"]) if os.getenv("SHOP_UI_SCREENSHOTS") else None
+        if output:
+            output.mkdir(parents=True,exist_ok=True)
+        try:
+            with sync_playwright() as p:
+                browser=p.chromium.launch(channel="msedge")
+                run(browser,f"https://127.0.0.1:{server.server_port}",output)
+        finally:
+            server.shutdown()
