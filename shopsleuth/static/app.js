@@ -82,6 +82,7 @@ function regionalListings(parent, shopping, priceApplicable = true) {
   if (!priceApplicable) append(section, "p", "The original product was not verified. These are research leads, not confirmed cheaper or identical items.");
   const marketMessages = {
     seller: "Shopping country detected from the seller's listed country: ",
+    candidate_domain: "Search market inferred from the original public website country domain; product not confirmed: ",
     currency_domain: "Shopping country estimated from the listed currency and website: ",
     currency: "Shopping country estimated from the listed currency: ",
     domain: "Shopping country estimated from the website's country domain: "

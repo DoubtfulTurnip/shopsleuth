@@ -459,7 +459,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                 if product_focus:
                     try:
                         more,new_reviews,new_offers,new_possible,new_listings=research.followup_identified(
-                            url,identified,blocked,settings,region=region,focus=product_focus,existing=evidence)
+                            url,identified,blocked,settings,region=region,focus=(product_focus,),existing=evidence)
                         if more or new_reviews or new_offers or new_possible or new_listings: actions_done.append(product_focus)
                         for current,extra in ((evidence,more),(reviews,new_reviews),(offers,new_offers),(possible,new_possible),(listings,new_listings)):
                             seen={row.get("url") for row in current}
@@ -614,8 +614,11 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         if candidate_rows:
             shopping["product"]["lead"]={**redact_credentials(candidate,settings),"evidence_ids":[row["id"] for row in candidate_rows]}
             shopping["product"]["detail"]="A possible product was identified from a public description, but the original listing could not be verified."
-            if candidate.get("market_hint"):
+            if requested_region=="AUTO" and candidate.get("market_hint") in regions.REGIONS and candidate["market_hint"] not in ("AUTO","WORLD"):
                 shopping["candidate_market_hint"]=candidate["market_hint"]
+                shopping["region"]=candidate["market_hint"]
+                shopping["region_name"]=regions.REGIONS[candidate["market_hint"]]
+                shopping["region_source"]="candidate_domain"
     elif not identified and not hint:
         lead = next((row for row in evidence if row.get("source")=="Unverified product listing lead"),None)
         if lead:

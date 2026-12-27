@@ -37,6 +37,8 @@ class InvestigationV018Tests(TestCase):
         self.assertIsNone(product["score"])
         self.assertFalse(result["shopping"]["price_applicable"])
         self.assertEqual(product["lead"]["basis"],"public_url_slug")
+        self.assertEqual(result["shopping"]["region"],"NZ")
+        self.assertEqual(result["shopping"]["region_source"],"candidate_domain")
         self.assertEqual(result["shopping"]["listings"][0]["listed_saving"],None)
         self.assertEqual(result["shopping"]["trust"]["identity"]["status"],"unknown")
         self.assertEqual(result["research_plan_status"],"available")
