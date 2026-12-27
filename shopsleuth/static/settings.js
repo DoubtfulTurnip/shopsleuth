@@ -823,6 +823,7 @@ const diagnosticLabels = {
   empty_response: ["No AI answer", "The model returned no visible explanation.", "The report uses verified evidence without that AI explanation.", "Review the configured model and test it only if necessary."],
   invalid_response: ["AI answer not usable", "The answer did not pass format or citation validation.", "An unsupported AI explanation was discarded.", "Review the selected model; try a compatible model if this happens repeatedly."],
   configuration: ["Configuration incomplete", "Required settings were missing or inconsistent.", "The operation was skipped.", "Open the provider settings and resolve missing fields."],
+  routing_unavailable: ["AI route unavailable", "No route met the configured model, supported response controls or price ceiling.", "No higher-priced fallback was selected.", "Check model capability, price limits and provider availability."],
   provider_unavailable: ["AI provider unavailable", "The model request could not complete.", "The report uses verified evidence instead.", "Check the provider status and saved settings."],
   no_evidence: ["No evidence to summarize", "There was no usable evidence for the AI to explain.", "No unsupported recommendation was generated.", "Review the fetch and research sources."],
   connection_only: ["Connection test passed", "The readiness endpoint responded successfully.", "No retailer page was read or rendered by this test.", "Keep rendering disabled until network isolation is verified."],
@@ -907,6 +908,17 @@ async function loadFetchMetrics() {
     for (const [key,label] of [["openrouter","OpenRouter"],["openai","OpenAI"],["groq","Groq"],["ollama","Ollama"]]) {
       const info=data.providers[key];
       if (info) ai.append(diagElement("p",label + ": " + (!data.settings_available ? "Unknown" : info.conflict ? "Conflicting selections" : !info.enabled ? "Off" : !info.configured ? "Incomplete settings" : info.active ? "Selected (not tested)" : "Not selected") + (info.env_locked ? " · Environment controlled" : "")));
+    }
+    const usage=data.ai_usage;
+    if (usage && usage.requests) {
+      const totals=document.createElement("details");
+      totals.append(diagElement("summary","AI usage (last seven UTC days)"));
+      totals.append(diagElement("p",usage.requests+" requests · "+usage.responses+" completed model responses. Aggregated only, with no user or search details."));
+      if (usage.token_reports) totals.append(diagElement("p",usage.prompt_tokens.toLocaleString()+" input · "+usage.completion_tokens.toLocaleString()+" completion tokens from "+usage.token_reports+" provider receipts."));
+      if (usage.reasoning_reports) totals.append(diagElement("p",usage.reasoning_tokens.toLocaleString()+" reasoning · "+usage.visible_tokens.toLocaleString()+" visible tokens from "+usage.reasoning_reports+" receipts."));
+      if (usage.cost_reports) totals.append(diagElement("p","Provider-reported cost: US$"+usage.known_cost_usd.toFixed(6)+" ("+usage.cost_reports+" of "+usage.requests+" receipts). This is "+(usage.cost_reports===usage.requests?"the reported total.":"a partial total; unavailable receipts are not assumed free.")));
+      else totals.append(diagElement("p","Providers have not supplied charge records for these requests. Actual cost is unknown."));
+      ai.append(totals);
     }
     list.append(ai);
     const cap = data.cloud_cap === 0 ? "Cloud requests are disabled by the zero cap." : data.cloud_requests >= data.cloud_cap ?

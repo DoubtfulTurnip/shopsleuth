@@ -7,6 +7,24 @@ from bs4 import BeautifulSoup
 from . import business_registry, research, renderers, searx
 from .fetch import fetch, normalise
 
+# Discovery ranking only; these exact official hosts do not automatically make
+# a claim true. A company-record path and a direct corporate/domain association
+# are still required for corroboration. Do not trust arbitrary .gov-like names.
+OFFICIAL_HOSTS = frozenset({
+    "nzx.com","new.nzx.com","beta.nzx.com","asx.com.au","sec.gov",
+    "nzbn.govt.nz","companies-register.companiesoffice.govt.nz",
+    "find-and-update.company-information.service.gov.uk",
+    "abr.business.gov.au","annuaire-entreprises.data.gouv.fr",
+})
+OFFICIAL_RECORD = re.compile(r"^/(?:companies|company|company-profile|issuers|instruments|business|entreprise|entity)/[^/]+(?:/|$)",re.I)
+NOISE_HOSTS = frozenset({"chromewebstore.google.com","addons.mozilla.org","apps.apple.com","play.google.com","microsoftedge.microsoft.com","web.archive.org","github.com","gitlab.com","reddit.com","facebook.com","instagram.com","tiktok.com"})
+NOISE_PATH = re.compile(r"(?:^|/)(?:reviews?|ratings?|ratings-and-reviews|extensions?|add-ons?|plugins?|browser-extensions?|apps?|products?|collections?|cart|shop)(?:/|$)",re.I)
+IDENTITY_PATH = re.compile(r"(?:^|/)(?:about(?:[-_]us)?|contact(?:[-_]us)?|company|corporate|legal(?:[-_][a-z-]+)?|terms(?:[-_][a-z-]+)?|impressum|mentions[-_]legales)(?:[./]|$)",re.I)
+POLICY_PATH = re.compile(r"(?:^|/)(?:returns?(?:[-_][a-z-]+)?|refunds?(?:[-_][a-z-]+)?|warranty(?:[-_][a-z-]+)?|guarantee(?:[-_][a-z-]+)?|marketplace(?:[-_][a-z-]+)?|terms(?:[-_][a-z-]+)?)(?:[./]|$)",re.I)
+CORPORATE_OPERATOR = r"([A-Z0-9][A-Za-z0-9 .,&\x27()/-]{1,106}?\s+(?:Pty\s+Ltd|Limited|Ltd\.?|LLC|Inc\.?|PLC|Corporation|Corp\.?|GmbH|Sarl|SAS|B\.?V\.?|N\.?V\.?))(?![A-Za-z0-9])"
+PERSONAL_DETAIL = re.compile(r"\b(?:directors?|shareholders?|founders?|chief executive|chief financial officer|ceo|cfo|registered office address|residential address|personal details|contact details|phone number|mobile number)\b",re.I)
+
+
 IDENTITY = re.compile(r"\b(?:operated by|owned by|operator of|owns and operates|owns and runs|portfolio of|subsidiary of|trading as)\b",re.I)
 HISTORY = re.compile(r"\b(?:acquired|acquisition|relaunched|took over|began operating|begin operating|began trading)\b",re.I)
 MARKETPLACE = re.compile(r"\b(?:marketplace|third.party (?:retailers?|sellers?))\b",re.I)
@@ -15,19 +33,36 @@ NZBN = re.compile(r"\b(?:NZBN|New Zealand Business Number)\s*[:#-]?\s*(\d{13})(?
 # Do not retain contact details, raw page text or arbitrary hidden fields.
 CONTACT = re.compile(r"(?:[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?:\+?\d[ .()-]?){8,}\d|https?://\S+)",re.I)
 QUERIES = {
-    "identity": "company owner operator business registration marketplace returns about",
-    "policies": "marketplace seller returns policy",
-    "complaints": "customer complaints consumer protection",
+    "identity": "about company operator corporate",
+    "policies": "returns policy terms marketplace",
+    "complaints": "consumer protection complaints",
 }
 
+def _visible(tag):
+    return not any(
+        parent.name in ("script","style","noscript","svg","footer","nav")
+        or (hasattr(parent,"has_attr") and (
+            parent.has_attr("hidden") or parent.get("aria-hidden")=="true"
+            or re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",str(parent.get("style","")),re.I)))
+        for parent in (tag,*tag.parents))
+
+
+def _paragraph(tag):
+    # Do not let hidden child nodes establish a relationship/visible claim.
+    return " ".join(t.strip() for t in tag.find_all(string=True,limit=250)
+                    if t.strip() and t.parent and _visible(t.parent)) if _visible(tag) else ""
+
+
 def _context(tag):
-    # Limit retained source text to short actual visible paragraphs / list items.
+    if not _visible(tag):
+        return ""
     for p in tag.find_parents(("p","li"),limit=1):
-        if not p.find_parent(("script","style","noscript","svg","footer","nav")):
-            return " ".join(p.stripped_strings)
+        return _paragraph(p)
     return ""
 
 def _safe_text(value):
+    if PERSONAL_DETAIL.search(value):
+        return ""
     value=CONTACT.sub("[contact omitted]",value)
     value=" ".join(value.split())
     return value[:240] if len(value)>=25 else ""
@@ -40,12 +75,108 @@ def _domain_link(tag,domain):
     except (TypeError,ValueError):
         return False
 
+def _exact_domain(domain):
+    return re.compile(r"(?<![A-Za-z0-9.@-])(?:www\.)?"+re.escape(domain)+r"(?![A-Za-z0-9.@-])",re.I)
+
+
+def _official(url):
+    return research.hostname(url) in OFFICIAL_HOSTS
+
+
+def _official_record(url):
+    return urlsplit(url).scheme=="https" and _official(url) and bool(OFFICIAL_RECORD.search(urlsplit(url).path))
+
+
+def _structured_legal_names(soup,domain):
+    names=set()
+    for row in research.records(soup):
+        if not research.types(row)&{"Corporation","Organization","OnlineStore","Store"}:
+            continue
+        target=row.get("url")
+        name=row.get("legalName")
+        try:
+            if (not isinstance(target,str) or not research.safe_public_url(target) or research.hostname(target)!=domain
+                    or urlsplit(target).path not in ("","/") or not business_registry.corporate_name(name)):
+                continue
+        except (TypeError,ValueError):
+            continue
+        names.add(" ".join(name.split()))
+    return names
+
+
+def _official_mapped_names(soup,domain):
+    """Recognise an explicit Website field on an official corporate record.
+
+    A bare hyperlink, navigation menu, news story, or similarly named company
+    is insufficient. One unambiguous corporate heading plus an exact public
+    website field is a source-level association, not a legitimacy verdict.
+    """
+    names=set()
+    for heading in soup.find_all("h1",limit=4):
+        name=re.sub(r"\s+\([A-Z0-9]{1,6}\)$","",_paragraph(heading))
+        if business_registry.corporate_name(name):
+            names.add(name)
+    if len({business_registry.normal_name(n) for n in names})!=1:
+        return set()
+    label=re.compile(r"^(?:official |company |business |corporate )?website(?: url)?\s*:?$",re.I)
+    def exact_link(node):
+        return bool(node and _visible(node) and any(
+            _visible(a) and _domain_link(a,domain) and urlsplit(a["href"]).path in ("","/")
+            for a in node.find_all("a",href=True,limit=8)))
+    for row in soup.find_all("tr",limit=150):
+        cells=row.find_all(("th","td"),recursive=False,limit=3)
+        if len(cells)==2 and label.fullmatch(_paragraph(cells[0])) and exact_link(cells[1]):
+            return names
+    for term in soup.find_all("dt",limit=80):
+        if label.fullmatch(_paragraph(term)) and exact_link(term.find_next_sibling("dd")):
+            return names
+    return set()
+
+
+def _corporate_operators(soup,domain,own,page_url):
+    """Extract only explicit current corporate operators, not parent or brand names."""
+    exact=_exact_domain(domain)
+    direct=bool(own and (urlsplit(page_url or "/").path in ("","/") or IDENTITY_PATH.search(urlsplit(page_url).path)))
+    if own and not direct:
+        return set()
+    claims=set()
+    for node in soup.find_all(("p","li"),limit=150):
+        value=_paragraph(node)
+        if not value or len(value)>600 or PERSONAL_DETAIL.search(value) or HISTORY.search(value):
+            continue
+        # A same-page explicit "this website is operated by..." statement is
+        # eligible only on the actual retailer's legal/contact/home page.
+        if direct:
+            pattern=r"\b(?:this|the|our) (?:website|site|shop|store|online shop) (?:is )?(?:operated|run) by\s+"+CORPORATE_OPERATOR
+            matches=re.findall(pattern,value,re.I)
+            # Explicit trading operator line on a retailer's own legal/contact
+            # publication; company suffix required, no personal trader name.
+            if IDENTITY_PATH.search(urlsplit(page_url or "/").path):
+                matches.extend(re.findall(r"^"+CORPORATE_OPERATOR+r"\s+(?:T\s*/\s*A|trading as)\s+[A-Za-z0-9]",value,re.I))
+        else:
+            matches=[]
+        if exact.search(value):
+            pattern=exact.pattern+r"(?:\s+(?:website|site|shop))?\s+(?:is\s+)?(?:currently\s+)?(?:operated|run) by\s+"+CORPORATE_OPERATOR
+            matches.extend(re.findall(pattern,value,re.I))
+            # A reverse-direction name may contain a quoted attribution or a
+            # prose prefix. Accept it only when a visible corporate heading
+            # supplies the same legal name, rather than guessing from prose.
+            prefix=r"^"+CORPORATE_OPERATOR+r"\s+(?:currently\s+)?(?:operates|runs)\s+(?:the\s+)?(?:website\s+)?"+exact.pattern
+            heading_names={business_registry.normal_name(_paragraph(h)) for h in soup.find_all("h1",limit=4)}
+            matches.extend(n for n in re.findall(prefix,value,re.I) if business_registry.normal_name(n) in heading_names)
+        for name in matches:
+            ambiguous=re.search(r"\b(?:pretending|impersonating|alleged|reportedly|formerly|never|not|might|maybe|our|their|the company|according to|for example)\b",name,re.I)
+            if business_registry.corporate_name(name) and not ambiguous:
+                claims.add(" ".join(name.split()))
+    return claims
+
+
 def inspect(soup,domain,own,*,page_url=None):
     names=set()
     numbers=set()
     facts=[]
     signals=set()
-    exact=re.compile(r"(?<![A-Za-z0-9.-])(?:www\.)?"+re.escape(domain)+r"(?![A-Za-z0-9.-])",re.I)
+    exact=_exact_domain(domain)
     for row in research.records(soup):
         if not research.types(row)&{"Organization","LocalBusiness","Store","OnlineStore","Corporation"}:
             continue
@@ -78,37 +209,43 @@ def inspect(soup,domain,own,*,page_url=None):
         # merchant identity or a shop-wide policy. On individual listings
         # accept only the exactly attributed structured organization above.
         path=urlsplit(page_url).path if page_url else "/"
-        disclosure=path in ("", "/") or bool(re.search(r"(?:^|/)(?:about|contact|terms|returns?|refunds?|warranty|marketplace|company)(?:[-_./]|$)",path,re.I))
-        paras=[" ".join(x.stripped_strings) for x in soup.find_all(("p","li"),limit=200) if disclosure
-               if not x.find_parent(("script","style","noscript","svg","footer","nav"))]
+        disclosure=path in ("", "/") or bool(IDENTITY_PATH.search(path) or POLICY_PATH.search(path))
+        paras=[_paragraph(x) for x in soup.find_all(("p","li"),limit=200) if disclosure]
     else:
         paras=[_context(a) for a in soup.find_all("a",href=True,limit=600) if _domain_link(a,domain)]
         # Some legitimate publisher pages spell out the exact merchant domain
         # instead of linking it. Require the literal complete domain in the
         # same substantive visible paragraph; name similarity alone is not enough.
         paras.extend(t for x in soup.find_all(("p","li"),limit=150)
-                     if not x.find_parent(("script","style","noscript","svg","footer","nav"))
-                     and exact.search(t:=" ".join(x.stripped_strings)))
+                     if exact.search(t:=_paragraph(x)))
     for value in paras:
         if not value or len(value)>1000:
             continue
-        numbers.update(NZBN.findall(value))
+        if own:
+            numbers.update(NZBN.findall(value))
+        attributed=bool(exact.search(value))
         value=_safe_text(value)
         if not value:
             continue
-        if HISTORY.search(value):
+        historical_relationship=HISTORY.search(value) and (
+            (attributed and re.search(r"\b(?:acquired|acquisition|relaunched|took over|operating|trading|company|brand|website|retailer)\b",value,re.I))
+            or (own and re.search(r"\b(?:company|business|shop|store|website|brand|retailer)\b.{0,35}\b(?:acquired|relaunched|began operating|began trading)\b",value,re.I)))
+        if historical_relationship:
             if "merchant_history" not in signals:
                 facts.append("Published historical relationship claim (current operator not established): "+value)
                 signals.add("merchant_history")
             # Historical ownership/relaunch prose cannot establish today's
             # marketplace, returns terms, identity or operating company.
             continue
-        own_relationship = bool(exact.search(value) or re.search(
+        own_relationship = bool(attributed or re.search(
             r"\b(?:this|our|the) (?:website|site|shop|store|business|company) (?:is |was )?(?:operated|owned|run|trading)\b",value,re.I))
-        if "merchant_identity" not in signals and IDENTITY.search(value) and (not own or own_relationship):
+        denied_relationship=re.search(r"\b(?:not|never|formerly|previously|no longer)\s+(?:owned|operated|run|part|associated|a subsidiary)\b",value,re.I)
+        if ("merchant_identity" not in signals and IDENTITY.search(value) and not denied_relationship
+                and (not own or own_relationship)):
             facts.append("Published relationship claim: "+value)
             signals.add("merchant_identity")
-        if "merchant_marketplace" not in signals and MARKETPLACE.search(value):
+        no_marketplace=re.search(r"\b(?:not|never|no longer)\s+(?:an?\s+)?(?:marketplace|third.party seller)",value,re.I)
+        if "merchant_marketplace" not in signals and MARKETPLACE.search(value) and not no_marketplace:
             facts.append("Published marketplace/seller information: "+value)
             signals.add("merchant_marketplace")
         own_policy = bool(re.search(r"(?:^|/)(?:terms|returns?|refunds?|warranty|marketplace)(?:[-_./]|$)",path,re.I) or
@@ -116,6 +253,21 @@ def inspect(soup,domain,own,*,page_url=None):
         if "merchant_policies" not in signals and POLICY.search(value) and (not own or own_policy):
             facts.append("Published buyer-protection or returns information: "+value)
             signals.add("merchant_policies")
+    if own:
+        corporate=_corporate_operators(soup,domain,True,page_url or "/")
+        if len(corporate)==1:
+            # The explicitly declared legal operator supersedes a mere brand
+            # label, but conflicts between multiple legal claims stay visible.
+            legal=_structured_legal_names(soup,domain)
+            candidates=legal|corporate
+            if len({business_registry.normal_name(n) for n in candidates})==1:
+                names=corporate
+                facts.append("The retailer explicitly names its corporate operator: "+next(iter(corporate))+".")
+                signals.add("merchant_identity")
+            else:
+                signals.add("merchant_identity_conflict")
+        elif len(corporate)>1:
+            signals.add("merchant_identity_conflict")
     return facts,sorted(signals),sorted(names),sorted(numbers)
 
 # An indexed own-site About excerpt can guide discovery of an operator's
@@ -134,7 +286,7 @@ def operator_hypothesis(rows,domain,blocked):
             continue
         # Only a result attributed to the submitted site itself, on an
         # explicit About/terms page, can supply an operator-domain hypothesis.
-        if research.hostname(url)!=domain or not research.safe_public_url(url) or not re.search(r"(?:/about(?:[-/]|$)|/terms(?:[-/]|$)|/company(?:[-/]|$))",urlsplit(url).path,re.I):
+        if research.hostname(url)!=domain or not research.safe_public_url(url) or not IDENTITY_PATH.search(urlsplit(url).path):
             continue
         snippet=str(row.get("snippet",""))[:220]
         for pattern in (REL_AFTER,REL_BEFORE):
@@ -144,42 +296,87 @@ def operator_hypothesis(rows,domain,blocked):
                     normalise("https://"+host+"/",blocked)
                 except (TypeError,ValueError):
                     continue
-                if host!=domain and not host.endswith("."+domain) and not domain.endswith("."+host) and not any(host==g or host.endswith("."+g) for g in research.GENERIC):
+                if (research.publisher(host)!=research.publisher(domain) and not research.deceptive_host(host,domain)
+                        and not any(host==g or host.endswith("."+g) for g in research.GENERIC|NOISE_HOSTS)):
                     candidates.add(host)
     return next(iter(candidates)) if len(candidates)==1 else None
 
 
-def candidate_rows(rows,domain,blocked,allow_own,operator=None):
-    found=[]; seen=set(); hosts={}
-    for row in rows[:30]:
+def _source_family(url):
+    path=urlsplit(url).path
+    if _official(url):
+        return "identity"
+    if POLICY_PATH.search(path):
+        return "policies"
+    if IDENTITY_PATH.search(path) or path in ("","/"):
+        return "identity"
+    return "context"
+
+
+def candidate_rows(rows,domain,blocked,allow_own,operator=None,*,existing=()):
+    """Rank actual public source leads before reads, instead of first four results."""
+    seen={row.get("url") for row in existing}
+    choices=[]; own_publisher=research.publisher(domain)
+    for index,row in enumerate(rows[:45]):
         try:
             url=normalise(row.get("url"),blocked)
             host=research.hostname(url)
+            publisher=research.publisher(host)
         except (TypeError,ValueError):
             continue
-        if (not research.safe_public_url(url) or url in seen or host in research.GENERIC
-                or any(host.endswith("."+g) for g in research.GENERIC) or research.deceptive_host(host,domain)
-                or hosts.get(research.publisher(host),0)>=2):
+        path=urlsplit(url).path
+        if (not research.safe_public_url(url) or url in seen or research.deceptive_host(host,domain)
+                or any(host==g or host.endswith("."+g) for g in research.GENERIC|NOISE_HOSTS|research.REVIEW_PUBLISHERS)):
             continue
         own=host==domain or host.endswith("."+domain)
-        if own and not allow_own:
+        if publisher==own_publisher and (not own or not allow_own):
+            # Never use a sibling subdomain as an alternate route around a
+            # refusal. Only a reachable retailer may contribute own policy.
             continue
-        path=urlsplit(url).path
-        # Do not re-open submitted homepage or catalogue listings here.
-        if own and not re.search(r"(?:about|returns?|guarantee|terms|warranty|marketplace|contact|refund)",path,re.I):
+        family=_source_family(url)
+        if own and (family not in ("identity","policies") or path in ("","/") or NOISE_PATH.search(path)):
             continue
+        related=bool(operator and host==operator)
         hay=str(row.get("title",""))[:160]+" "+str(row.get("snippet",""))[:220]
-        related=operator and host==operator
-        corporate_path=path in ("","/") or bool(re.fullmatch(r"/[a-z]{2}/?",path,re.I)) or bool(re.search(r"(?:about|corporate|company|terms|guarantee|marketplace)",path,re.I))
-        if not own and not (related and corporate_path) and not re.search(r"(?<![a-z0-9.-])"+re.escape(domain)+r"(?![a-z0-9.-])",hay,re.I):
+        attributed=bool(_exact_domain(domain).search(hay))
+        if not own and not _official_record(url) and not (related and family in ("identity","policies")) and not attributed:
             continue
+        # Reviews, directory pages and plugin stores are not reliable sources
+        # of operator or buyer-protection claims. Normal retailer About/terms
+        # pages, actual corporate disclosures, and official records rank first.
+        if not own and NOISE_PATH.search(path) and family=="context":
+            continue
+        score=(90 if _official_record(url) and attributed else 75 if _official(url) and attributed
+               else 65 if own else 60 if related else 48 if _official_record(url)
+               else 35 if family!="context" else 12)
+        if related and family=="identity":
+            score+=12
+            if IDENTITY_PATH.search(path):
+                score+=8
+        if HISTORY.search(hay) or re.search(r"\b20(?:0\d|1\d|2[0-3])\b",hay):
+            score-=10
+        if re.search(r"\b(?:legal|company|corporate|operator|terms|refund|returns)\b",hay,re.I):
+            score+=4
         seen.add(url)
-        publisher=research.publisher(host)
-        hosts[publisher]=hosts.get(publisher,0)+1
-        found.append((url,own))
-        if len(found)>=4:
-            break
-    return found
+        choices.append((-score,index,url,own,publisher,family))
+    choices.sort()
+    # Preserve both identity and policy opportunities; then fill by rank.
+    selected=[]; counts={}; used=set()
+    def take(row):
+        _,_,url,own,publisher,_=row
+        if url in used or counts.get(publisher,0)>=2 or len(selected)>=4:
+            return
+        counts[publisher]=counts.get(publisher,0)+1
+        used.add(url)
+        selected.append((url,own))
+    for family in ("identity","policies"):
+        first=next((row for row in choices if row[-1]==family and counts.get(row[-2],0)<2),None)
+        if first:
+            take(first)
+    for row in choices:
+        take(row)
+    return selected
+
 
 def _read(url,own,domain,blocked,*,follow=False):
     try:
@@ -191,6 +388,32 @@ def _read(url,own,domain,blocked,*,follow=False):
             return None
         facts,signals,names,numbers=inspect(soup,domain,own,page_url=final)
         registry_claims=business_registry.claims(soup,final) if own and research.hostname(final)==domain else {}
+        authority_names=set()
+        if not own and _official_record(final):
+            legal=_structured_legal_names(soup,domain)|_official_mapped_names(soup,domain)
+            operators=_corporate_operators(soup,domain,False,final)
+            # Require an explicit corporate entity matched to the exact domain
+            # on a company record. Mere news articles, index snippets, other
+            # names, expired/historical relationships, and registration with no
+            # website match may not create this signal.
+            if not any("merchant_history"==flag for flag in signals):
+                authority_names=legal|operators
+            if len({business_registry.normal_name(n) for n in authority_names})==1:
+                name=sorted(authority_names)[0]
+                facts.append("An official company record associates "+name+" with this exact website.")
+                signals=sorted(set(signals)|{"merchant_identity","merchant_domain_corroborated"})
+                # The existing GLEIF exact-name lookup can cross-check this
+                # corporate entity. No private address, personal records or
+                # register identifiers are extracted from third-party pages.
+                registry_claims={"ids":{},"names":[name]}
+            elif len(authority_names)>1:
+                signals=sorted(set(signals)|{"merchant_identity_conflict"})
+                facts.append("The official company record reports conflicting corporate identities.")
+                authority_names=set()
+        if own and research.hostname(final)==domain and not registry_claims.get("names"):
+            operator_names=_corporate_operators(soup,domain,True,final)
+            if len({business_registry.normal_name(n) for n in operator_names})==1:
+                registry_claims={**registry_claims,"names":[sorted(operator_names)[0]]}
         if facts and "merchant_history" in signals:
             date=soup.find("meta",property="article:published_time")
             stamp=date.get("content","") if date else ""
@@ -200,6 +423,9 @@ def _read(url,own,domain,blocked,*,follow=False):
         # model-produced URL. Caller reserves its read in the global limit.
         if follow and not facts:
             for a in soup.find_all("a",href=True,limit=800):
+                # Footer About navigation is allowed, but hidden links are not.
+                if any(x.has_attr("hidden") or x.get("aria-hidden")=="true" or re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",str(x.get("style","")),re.I) for x in (a,*a.parents) if hasattr(x,"has_attr")):
+                    continue
                 label=" ".join(a.stripped_strings).casefold()
                 if not re.fullmatch(r"about(?: us| the company| [a-z0-9 &.'-]{2,35})?",label):
                     continue
@@ -213,64 +439,108 @@ def _read(url,own,domain,blocked,*,follow=False):
     except Exception:
         return None
     if not facts and (numbers or registry_claims.get("ids") or registry_claims.get("names")):
-        facts=["A business registration number is published on the page; it has not yet been independently confirmed."]
+        facts=["The page publishes a business name or registration identifier; it has not yet been independently confirmed."]
     if not facts:
         return None
     return {"source":"Merchant website disclosure" if own else "External merchant disclosure",
             "url":final,"facts":facts+["Published claims, not independent confirmation of ownership or reliability."],
-            "signals":signals,"merchant_names":names,"merchant_nzbns":numbers,"_registry_claims":registry_claims}
+            "signals":signals,"merchant_names":names,"merchant_nzbns":numbers,"_registry_claims":registry_claims,
+            "merchant_source_level":"official_record" if authority_names else "retailer_disclosure" if own else "external_disclosure",
+            "merchant_authority_names":sorted(authority_names)}
 
-def collect(url,blocked,settings,focus,allow_own):
-    # Only the configured SearXNG transport. Never increase paid Brave calls.
+def collect(url,blocked,settings,focus,allow_own,*,existing=(),actions_done=None):
+    # Only configured fixed SearXNG. Never use paid Brave for additional
+    # queries, send private paths/clues, or follow an AI-produced URL.
     if not searx.enabled(settings) or not research.safe_public_url(url):
         return []
+    try:
+        url=normalise(url,blocked)
+    except (TypeError,ValueError):
+        return []
     domain=research.hostname(url)
-    chosen=[name for name in focus if name in QUERIES][:2]
-    # Two initial searches, optionally one operator-specific follow-up.
+    aliases={"merchant_identity":"identity","merchant_policies":"policies","merchant_complaints":"complaints"}
+    chosen=list(dict.fromkeys(aliases.get(name,name) for name in focus if isinstance(name,str)))
+    chosen=[name for name in chosen if name in QUERIES][:3]
+    if not chosen:
+        return []
+    # Include a mandatory refused-retailer publisher suffix in every external
+    # fetch, so even a redirect cannot contact the rejected merchant or sibling
+    # host. The public DNS-pinning fetcher enforces this on every hop.
+    read_blocked=tuple(dict.fromkeys((*blocked,research.publisher(domain)))) if not allow_own else blocked
     batches=[]
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futures=[pool.submit(research.query_links,'"'+domain+'" '+QUERIES[name],blocked,settings) for name in chosen]
-        for task in futures:
+        def query_text(name):
+            if allow_own and name=="policies":
+                return "site:"+domain+" "+QUERIES[name]
+            return '"'+domain+'" '+QUERIES[name]
+        def mark(name):
+            if actions_done is not None and name not in actions_done:
+                actions_done.append(name)
+        initial=chosen[:2]
+        queries=[query_text(name) for name in initial]
+        futures=[pool.submit(research.query_links,q,blocked,settings) for q in queries]
+        for name,task in zip(initial,futures):
             try:
                 batches.append(task.result())
+                mark(name)
             except Exception:
                 pass
-        if not batches and chosen:
+        if not batches:
             raise ValueError("Merchant search unavailable.")
         rows=[row for group in zip_longest(*batches) for row in group if row is not None]
         operator=operator_hypothesis(rows,domain,blocked)
         narrowed=[]
         if operator:
             try:
-                # Use the public operator label only in a fixed quoted
-                # search; this can find independent historical disclosures too.
-                label=operator.split(".")[0]
-                narrowed=research.query_links('"'+domain+'" "'+label+'" about',blocked,settings)
+                # Public, exact-domain hypothesis from the retailer's own
+                # indexed legal page only; never treated as a verified claim.
+                narrowed=research.query_links("site:"+operator+' "'+domain+'" about company',blocked,settings)
+                mark("identity")
             except Exception:
                 pass
-        # Prioritize a directly discovered corporate source on the operator
-        # hypothesis, which still must explicitly associate the original domain.
-        operator_rows=[]
-        if operator:
-            for row in narrowed:
-                try:
-                    if research.hostname(normalise(row.get("url"),blocked))==operator:
-                        operator_rows.append(row)
-                except (TypeError,ValueError):
-                    continue
-        leads=candidate_rows(operator_rows+narrowed+rows,domain,blocked,allow_own,operator)
-        special=next((link for link,own in leads if operator and research.hostname(link)==operator and not own),None)
+        elif len(chosen)>2:
+            # If an operator was not surfaced, use the one remaining query
+            # for the optional third typed action. Otherwise the operator
+            # follow-up is a higher-value use of the same bounded allowance.
+            try:
+                narrowed=research.query_links(query_text(chosen[2]),blocked,settings)
+                mark(chosen[2])
+            except Exception:
+                pass
+        elif len(queries)<3 and "identity" in chosen and not any(_source_family(link)=="identity"
+                for link,_ in candidate_rows(rows,domain,blocked,allow_own,existing=existing)):
+            try:
+                narrowed=research.query_links('"'+domain+'" corporate company register official website',blocked,settings)
+                mark("identity")
+            except Exception:
+                pass
+        # A public domain directly named in the original shop's indexed
+        # legal/about disclosure is itself a discovery lead. If the scoped
+        # search missed its corporate pages, try only that host's homepage,
+        # then an actual visible same-host About link within the read cap.
+        # The relationship remains tentative until real page evidence.
+        if operator and not any(research.hostname(link)==operator and not own
+                                for link,own in candidate_rows(narrowed+rows,domain,blocked,allow_own,operator,existing=existing)):
+            narrowed=[{"url":"https://"+operator+"/","title":"Possible corporate homepage",
+                       "snippet":"Operator domain identified in the retailer's public index."}]+narrowed
+        leads=candidate_rows(narrowed+rows,domain,blocked,allow_own,operator,existing=existing)
+        # Prefer a surfaced direct corporate About page over a homepage. Only
+        # if the homepage itself was discovered may we follow a same-host
+        # visible About anchor; count it against our four-read ceiling.
+        direct_about=any(operator and research.hostname(link)==operator and IDENTITY_PATH.search(urlsplit(link).path)
+                         for link,_ in leads)
+        if direct_about:
+            leads=[(link,own) for link,own in leads if not
+                   (research.hostname(link)==operator and urlsplit(link).path in ("","/"))]
+        special=next((link for link,own in leads if operator and research.hostname(link)==operator
+                      and not own and urlsplit(link).path in ("","/")),None)
         if special:
-            # Up to two ordinary sources plus one operator page and one actual
-            # same-host About link: never more than four page reads.
             ordinary=[(link,own) for link,own in leads if link!=special][:2]
-            reads=[pool.submit(_read,special,False,domain,blocked,follow=True)]
-            reads.extend(pool.submit(_read,link,own,domain,blocked) for link,own in ordinary)
+            reads=[pool.submit(_read,special,False,domain,read_blocked,follow=True)]
+            reads.extend(pool.submit(_read,link,own,domain,read_blocked) for link,own in ordinary)
         else:
-            reads=[pool.submit(_read,link,own,domain,blocked) for link,own in leads[:4]]
+            reads=[pool.submit(_read,link,own,domain,read_blocked) for link,own in leads[:4]]
         found=[result for task in reads if (result:=task.result())]
-        # Keep at most one distinctly labelled operator hypothesis only if no
-        # directly read identity evidence corroborated it. Never score it.
         if operator and not any("merchant_identity" in row.get("signals",[]) for row in found):
             for row in rows:
                 if operator_hypothesis([row],domain,blocked)==operator:
@@ -282,20 +552,26 @@ def collect(url,blocked,settings,focus,allow_own):
 
 
 def assessment(evidence):
-    identity=[]; marketplace=[]; policies=[]; history=[]; names=set(); conflict=False; read=set(); external=set()
+    identity=[]; marketplace=[]; policies=[]; history=[]; names=set(); authority_names=set()
+    corroborating=[]; registry=[]; conflict=False; read=set(); external=set()
     for row in evidence:
         signals=set(row.get("signals",[]))
         ident=row.get("id")
-        if not ident or not signals.intersection({"merchant_identity","merchant_identity_conflict","merchant_marketplace","merchant_policies","registry_domain_match","merchant_history"}):
+        if not ident or not signals.intersection({"merchant_identity","merchant_identity_conflict","merchant_marketplace","merchant_policies","registry_domain_match","merchant_history","merchant_domain_corroborated"}):
             continue
         host=research.hostname(row.get("url",""))
-        read.add(host)
+        read.add(research.publisher(host))
         if row.get("source")=="External merchant disclosure":
-            external.add(host)
-        if signals.intersection({"merchant_identity","merchant_identity_conflict","registry_domain_match"}):
+            external.add(research.publisher(host))
+        if signals.intersection({"merchant_identity","merchant_identity_conflict","registry_domain_match","merchant_domain_corroborated"}):
             identity.append(ident)
             names.update(row.get("merchant_names",[]))
             conflict |= "merchant_identity_conflict" in signals
+        if "merchant_domain_corroborated" in signals:
+            corroborating.append(ident)
+            authority_names.update(n for n in row.get("merchant_authority_names",[]) if business_registry.corporate_name(n))
+        if "registry_domain_match" in signals:
+            registry.append(ident)
         if "merchant_marketplace" in signals:
             marketplace.append(ident)
         if "merchant_policies" in signals:
@@ -303,7 +579,17 @@ def assessment(evidence):
         if "merchant_history" in signals:
             history.append(ident)
     conflict |= len({research.norm(n) for n in names})>1
-    return {"identity":{"status":"conflicting" if conflict else ("reported" if identity else "unknown"),"names":sorted(names),"evidence_ids":identity},
+    legal_names={business_registry.normal_name(n) for n in names|authority_names if business_registry.corporate_name(n)}
+    conflict |= len(legal_names)>1
+    source_level=("unknown" if conflict else "registry_linked" if registry else
+                  "corroborated" if corroborating and authority_names else "reported" if identity else "unknown")
+    # Keep the declared shop name visible. Where legal identity is independently
+    # linked, prefer that legal name over a mere shop/brand label.
+    if not conflict and authority_names:
+        names=authority_names
+    return {"identity":{"status":"conflicting" if conflict else ("reported" if identity else "unknown"),"names":sorted(names),"evidence_ids":identity,
+                        "source_level":source_level,"corroborated":source_level in ("registry_linked","corroborated"),
+                        "corroborating_evidence_ids":list(dict.fromkeys(registry+corroborating)) if not conflict else []},
             "marketplace":{"status":"reported" if marketplace else "unknown","evidence_ids":marketplace},
             "policies":{"status":"reported" if policies else "unknown","evidence_ids":policies},
             "history":{"status":"reported" if history else "unknown","evidence_ids":history},

@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from .config import Config
 from .policy import release
-from .db import claim, finish, initialise, reserve_render, worker_checkin, record_fetch, ScanAllowance
+from .db import claim, finish, initialise, reserve_render, worker_checkin, record_fetch, record_job_phase, record_ai_usage, ScanAllowance
 from .investigate import investigate
 from .settings import worker_settings, evidence_scope, FEED_PROVIDERS, KEYS
 from .redaction import redact_credentials
@@ -53,7 +53,15 @@ def run():
             from .settings import reserve_security, reserve_scan
             def security_reservation(name):
                 return reserve_security(path,Config.SHOPSLEUTH_SETTINGS_KEY,name)
+            def phase_update(phase):
+                try:
+                    record_job_phase(path, job["id"], phase)
+                except sqlite3.Error:
+                    logging.warning("Investigation phase unavailable")
+            usage={}
             options = {"settings": settings, "record_fetch": tally, "region": job["region"],
+                       "progress":phase_update,"ai_usage":usage,
+                       "allow_unconfirmed_discovery":not bool(job["private_context"] or job["product_hint"]),
                        "reserve_security":security_reservation}
             if job["product_hint"]:
                 hint = product_details.decode(Config.SECRET_KEY, job["product_hint"], url)
@@ -96,7 +104,13 @@ def run():
                 options.update(active_scans=consent,scan_lookup=scan_lookup)
             if settings.get("fetch_tools"):
                 options["reserve"] = lambda limit: reserve_render(path, limit)
-            report = redact_credentials(investigate(url, Config.BLOCKED_SUFFIXES, **options), settings)
+            try:
+                report = redact_credentials(investigate(url, Config.BLOCKED_SUFFIXES, **options), settings)
+            finally:
+                try:
+                    record_ai_usage(path, usage)
+                except sqlite3.Error:
+                    logging.warning("AI usage diagnostics unavailable")
             # Require actual retailer evidence in the finished report as well
             # as the in-memory classification; no search-only or cached result.
             community_eligible = not private_intake and community_eligible and any(

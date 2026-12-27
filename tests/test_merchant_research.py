@@ -45,7 +45,7 @@ class MerchantResearchTests(TestCase):
         self.assertIn("4.3/5"," ".join(x for row in report["evidence"] for x in row["facts"]))
         self.assertEqual(queries.call_count,3)
         reviews.assert_called_once()
-        disclosures.assert_called_once_with(PARENT,(),read_seconds=3)
+        disclosures.assert_called_once_with(PARENT,("shopfixture.co.nz",),read_seconds=3)
         self.assertEqual(report["decision"]["label"],"Some useful evidence")
         self.assertFalse(report["shopping"]["merchant"]["coverage"]["registry_verified"])
 

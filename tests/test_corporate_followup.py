@@ -20,7 +20,7 @@ class CorporateFollowupTests(TestCase):
 
     def test_one_operator_search_and_discovered_about_link_verify_public_relationship(self):
         def query(q,*args):
-            if q.startswith(' "shopfixture.co.nz" "operator"'.strip()):
+            if q.startswith('site:operator.example "shopfixture.co.nz"'):
                 return [{"url":OWNER,"title":"Operator homepage","snippet":"General company information"}]
             return [OWN_ROW]
         def read(url,*args,**kwargs):
@@ -64,7 +64,7 @@ class CorporateFollowupTests(TestCase):
 
     def test_failed_operator_read_only_returns_unverified_lead(self):
         def query(q,*args):
-            return [{"url":OWNER,"title":"Operator homepage","snippet":""}] if q.startswith('"shopfixture.co.nz" "operator"') else [OWN_ROW]
+            return [{"url":OWNER,"title":"Operator homepage","snippet":""}] if q.startswith('site:operator.example "shopfixture.co.nz"') else [OWN_ROW]
         with patch.object(research,"query_links",side_effect=query), patch.object(merchant,"fetch",side_effect=ValueError("refused")) as f:
             evidence=merchant.collect(HOME,(),{"SHOPSLEUTH_SEARXNG_ENABLED":"1"},["identity","policies"],False)
         f.assert_called_once()
