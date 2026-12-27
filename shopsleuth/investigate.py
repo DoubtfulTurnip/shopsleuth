@@ -15,7 +15,7 @@ from .redaction import redact_credentials
 from .fetch import FetchFailure, UnsafeURL, fetch
 from .sources import provider_setting, search_links, synthesis, threat
 
-SCOPE = "Independent business registration is not checked; retailer and review claims may be incomplete."
+SCOPE = "Business registration could not be confirmed from the available sources."
 
 
 def public_link(url):
@@ -225,6 +225,9 @@ def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classi
         row["signals"].extend(merchant_signals)
         row["merchant_names"]=names
         row["merchant_nzbns"]=numbers
+        if not rendered_by:
+            from . import business_registry
+            row["_registry_claims"]=business_registry.claims(soup,final)
     return [row]
 
 
@@ -421,9 +424,14 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
             gaps.append("Independent search could not be checked.")
     # Optional official business registration lookup. Only one directly
     # published, exactly attributed NZBN is eligible; no guessing or name search.
-    nzbns={n for row in evidence for n in row.get("merchant_nzbns",[]) if isinstance(n,str) and re.fullmatch(r"\d{13}",n)}
+    nzbns={n for row in evidence
+           if row.get("source") in {"Retailer website","Merchant website disclosure"}
+           and research.hostname(row.get("url",""))==research.hostname(url)
+           for n in (row["_registry_claims"].get("ids",{}).get("nzbn",[])
+                     if "_registry_claims" in row else row.get("merchant_nzbns",[]))
+           if isinstance(n,str) and re.fullmatch(r"\d{13}",n)}
     registry_key=provider_setting("NZBN_API_KEY",settings)
-    if not matched and safe and region=="NZ" and registry_key:
+    if not matched and safe and registry_key:
         if len(nzbns)==1:
             try:
                 from . import nzbn
@@ -443,6 +451,19 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
             gaps.append("Multiple business registration numbers were published; the exact operator needs verification.")
         else:
             gaps.append("No exactly attributed public NZBN was found for a register check.")
+    # Registry identity is independent of the shopper's selected shopping market.
+    # Only exact public own-site claims collected during direct reads are used.
+    from . import business_registry
+    if not matched and safe:
+        registry_rows, registry_gaps=business_registry.collect(evidence,settings,reserve_security)
+        evidence.extend(registry_rows)
+        gaps.extend(registry_gaps)
+        if any("registry_record_found" in row.get("signals",[]) for row in registry_rows):
+            gaps=[gap for gap in gaps if gap!=SCOPE]
+            gaps.append("Business register records were found, but they do not establish ownership of this shop website.")
+    else:
+        for row in evidence:
+            row.pop("_registry_claims",None)
     # Product recall searches may use only a freshly captured, ordinary public
     # listing's identifiers. No shopper hints or sensitive categories are sent.
     if not matched and safe and ordinary and identified:
@@ -453,7 +474,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
             gaps.append("Product recall information could not be checked.")
     # Provider responses can echo their credentials. Strip them before
     # forwarding any evidence to a separately configured AI provider.
-    evidence = redact_credentials(evidence, settings)
+    evidence = redact_credentials([{k:v for k,v in row.items() if k not in {"merchant_nzbns","_registry_claims"}} for row in evidence], settings)
     for index, item in enumerate(evidence, 1):
         item.update(id=f"E{index}", checked=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     ai_diagnostics=[]
@@ -510,6 +531,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     merchant_details=merchant.assessment(evidence)
     merchant_details["coverage"]["independent_sources"]=shopping["website"]["sources"]
     merchant_details["coverage"]["registry_verified"]=any("registry_domain_match" in row.get("signals",[]) for row in evidence)
+    merchant_details["registration"]={"evidence_ids":[row["id"] for row in evidence if "registry_record_found" in row.get("signals",[]) or "registry_domain_match" in row.get("signals",[])]}
     shopping["coverage"]["registry_identity_verified"]=merchant_details["coverage"]["registry_verified"]
     registration_concern=any("registry_registration_concern" in row.get("signals",[]) for row in evidence)
     if registration_concern:

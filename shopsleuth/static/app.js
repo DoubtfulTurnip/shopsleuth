@@ -165,9 +165,12 @@ function merchantContext(parent, merchant, evidence) {
       (coverage.external_sources ? " · " + coverage.external_sources + " external disclosure(s)" : "") +
       (coverage.independent_sources ? " · " + coverage.independent_sources + " independent rating publisher(s)" : ""));
   }
-  append(section, "small", coverage.registry_verified ?
-    "Business registry evidence matched. This is not a guarantee of reliability." :
-    "Business identity and policies are published claims unless independently corroborated. Registry verification not completed.");
+  const registration = merchant.registration?.evidence_ids || [];
+  const registryNote = append(section, "small", coverage.registry_verified ?
+    "Business register lists this website. Registration is not a guarantee of reliability." :
+    registration.length ? "Business registration record found. We could not confirm the website belongs to that business." :
+    "Business registration could not be confirmed. Not all businesses are covered by the available registers.");
+  evidenceCitations(registryNote, registration, evidence);
 }
 
 function shoppingOverview(parent, shopping, evidence) {

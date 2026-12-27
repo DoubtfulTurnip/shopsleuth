@@ -20,7 +20,7 @@ const healthStatus = document.querySelector("#health-status");
 const refreshHealth = document.querySelector("#refresh-health");
 
 const localProviders = new Set(["searxng", "ollama", "firecrawl", "browserless"]);
-const securityProviders = new Set(["web_risk", "urlscan", "urlscan_private", "checkphish", "phishtank", "urlhaus", "dns_context", "rdap_context", "nzbn"]);
+const securityProviders = new Set(["web_risk", "urlscan", "urlscan_private", "checkphish", "phishtank", "urlhaus", "dns_context", "rdap_context", "nzbn", "gleif", "companies_house", "abn", "siren"]);
 
 function lockField(control, variable, editable, hint = null, detail = "", source = "unset", credential = null) {
   if (!control) return;

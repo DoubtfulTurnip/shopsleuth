@@ -278,14 +278,21 @@ def exercise(browser, base, width, height, output, database):
                          "identity": {"status": "reported", "names": ["Example Retail Ltd"], "evidence_ids": ["E1"]},
                          "marketplace": {"status": "reported", "evidence_ids": ["E1"]},
                          "policies": {"status": "reported", "evidence_ids": ["E1"]},
-                         "coverage": {"read_sources": 1, "independent_sources": 0, "registry_verified": False}
+                         "coverage": {"read_sources": 1, "independent_sources": 0, "registry_verified": False},
+                         "registration": {"evidence_ids": ["E2"]}
                      }},
+        "evidence": [*REPORT["evidence"], {"id":"E2","source":"UK Companies House",
+            "url":"https://find-and-update.company-information.service.gov.uk/",
+            "facts":["A business register record was found. This does not prove website ownership."],
+            "signals":["registry_record_found"]}],
         "ai_explanation": {"summary": "Check the individual marketplace seller.", "evidence_ids": ["E1", "E99"]},
         "ai_status": "available",
         "decision": {"label": "Some useful evidence", "confidence": "Moderate", "evidence_ids": ["E1"], "detail": "Verify the seller before paying."}
     }
     page.evaluate("(report) => showReport(report, null)", merchant_report)
     expect(page.get_by_text("Shop investigation", exact=True)).to_be_visible()
+    expect(page.get_by_text("Business registration record found. We could not confirm the website belongs to that business.")).to_be_visible()
+    expect(page.get_by_role("link",name="View source E2")).to_be_visible()
     expect(page.get_by_role("heading", name="Some useful evidence")).to_be_visible()
     expect(page.get_by_role("heading", name="Shop reputation")).to_be_visible()
     expect(page.get_by_role("heading", name="Product reputation")).to_have_count(0)
