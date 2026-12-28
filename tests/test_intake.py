@@ -59,8 +59,11 @@ class IntakeTests(unittest.TestCase):
         jid=self.create()
         with db.connection(self.path) as conn:
             fields=json.loads(conn.execute("SELECT questions FROM job_intake WHERE job_id=?",(jid,)).fetchone()[0])
-        self.assertEqual(set(fields), {"source","notes"})
-        self.assertIn(self.alice.get("/api/jobs/"+jid).json["intake"]["question"],fields)
+        self.assertEqual(fields, ["source"])
+        self.assertEqual(self.alice.get("/api/jobs/"+jid).json["intake"]["question"], "source")
+        self.assertEqual(self.post(jid,"notes","Unexpected note").status_code,409)
+        self.assertEqual(self.post(jid,"source","instagram").status_code,200)
+        self.assertFalse(self.alice.get("/api/jobs/"+jid).json["intake"]["open"])
 
     def test_prefilled_source_or_product_details_are_private_and_not_scan_consent(self):
         for idx,details in enumerate(({"source":"instagram"}, {"product_name":"Example lamp"}, {"notes":"Private reminder"})):

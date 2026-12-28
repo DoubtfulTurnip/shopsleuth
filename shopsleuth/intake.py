@@ -8,8 +8,8 @@ from .db import connection
 
 QUESTION_FIELDS = ("product_name", "product_brand", "product_model", "product_barcode", "source", "notes")
 # Existing queued jobs and legacy API clients remain compatible, but new
-# optional questions never ask shoppers to identify products themselves.
-NEW_QUESTION_FIELDS = ("source", "notes")
+# browser checks ask only for the optional discovery source.
+NEW_QUESTION_FIELDS = ("source",)
 INTAKE_SECONDS = 90
 IDENTIFIERS = ("product_name", "product_model", "product_barcode")
 
