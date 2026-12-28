@@ -911,6 +911,8 @@ function diagnosticDetail(code, label, probe = false) {
   if (code === "success") return [detail[0], label === "AI explanations" ?
     "An AI explanation passed structure and citation validation." : "A live page returned recognizable product data.",
     "This is not proof that a retailer is reliable.", "No action unless other outcomes need attention."];
+  if (!probe && label === "Direct page reads" && code === "rate_limit")
+    return ["Request limit reached", "The retailer is limiting automated requests (HTTP 429).", "We may be unable to verify the original product or its price.", "Respect the limit. Use independent evidence and try later; do not force another renderer."];
   if (probe && code === "auth") return ["Access rejected", "The saved connection test was refused by the provider.", "This does not prove the credential or service is usable.", "Check the saved credential if required, and the account permissions or region."];
   if (probe && code === "network") return ["Connection test couldn't connect", "The service did not return a usable connection response. The recorded result cannot distinguish DNS, network or timeout.", "The test did not establish that the service is reachable.", "Check the configured address and allowed network route; check the service is running."];
   if (probe && code === "unavailable") return ["Connection test unsuccessful", "The service responded but did not pass its test; the exact response was not retained.", "The test did not establish that the service is ready.", "Check service health and the saved configuration before testing again."];

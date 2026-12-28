@@ -150,9 +150,9 @@ def run(browser, base, output):
                     else delete document.documentElement.dataset.theme;
                 }""",[mode,palette])
                 show(candidate)
-    expect(page.locator(".decision-summary")).to_contain_text("could not verify the original product or price")
-    expect(page.get_by_text("Listed by this retailer",exact=True)).to_be_visible()
-    expect(page.get_by_text(candidate["ai_explanation"]["summary"],exact=True)).to_have_count(0)
+                expect(page.locator(".decision-summary")).to_contain_text("could not verify the original product or price")
+                expect(page.get_by_text("Listed by this retailer",exact=True)).to_be_visible()
+                expect(page.get_by_text(candidate["ai_explanation"]["summary"],exact=True)).to_have_count(0)
 
                 expect(page.get_by_role("heading", name="Possible product matches")).to_be_visible()
                 expect(page.locator(".candidate-products").get_by_text("Blink Mini 2K black two-pack",exact=True)).to_be_visible()
