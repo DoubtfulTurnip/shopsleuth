@@ -55,6 +55,13 @@ class IntakeTests(unittest.TestCase):
         client = client or self.alice
         return client.post("/api/jobs/"+job_id+"/intake", json={"field":field,"value":value,"action":action}, headers=headers)
 
+    def test_new_jobs_only_ask_private_optional_context(self):
+        jid=self.create()
+        with db.connection(self.path) as conn:
+            fields=json.loads(conn.execute("SELECT questions FROM job_intake WHERE job_id=?",(jid,)).fetchone()[0])
+        self.assertEqual(set(fields), {"source","notes"})
+        self.assertIn(self.alice.get("/api/jobs/"+jid).json["intake"]["question"],fields)
+
     def test_prefilled_source_or_product_details_are_private_and_not_scan_consent(self):
         for idx,details in enumerate(({"source":"instagram"}, {"product_name":"Example lamp"}, {"notes":"Private reminder"})):
             with self.subTest(details=details):

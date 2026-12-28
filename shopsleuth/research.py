@@ -124,12 +124,12 @@ def offer_geography(offer):
     return {"seller_country":code,"delivery_countries":sorted(destinations)}
 
 
-def product(soup):
+def product(soup, url=None, *, selected=None):
     from .investigate import _gtin, _listed_price, _schema_name
-    rows=[row for row in records(soup) if "Product" in types(row)]
-    if len(rows)!=1:
+    from .listing_identity import select
+    row, basis = selected if selected is not None else select(soup,url)
+    if not row:
         return None
-    row=rows[0]
     name=clean(row.get("name"))
     if not name:
         return None
@@ -145,6 +145,31 @@ def product(soup):
     original_gtin=next((_gtin(row.get(key)) for key in ("gtin","gtin14","gtin13","gtin12","gtin8") if _gtin(row.get(key))),"")
     p={"name":name,"brand":brand,"mpn":mpn,"gtin":original_gtin if len(gtins)==1 else "",
        "variants":{key:clean(row.get(key),60) for key in ("color","size","material","model") if clean(row.get(key),60)}}
+    p["identity_basis"]=basis
+    sku=row.get("sku","")
+    if isinstance(sku,str) and IDENTIFIER.fullmatch(sku) and not PRIVATE.search(sku):
+        p["sku"]=sku
+    # Schema/Open Graph locale is an estimated listing market, not a
+    # user location, stock location, or guarantee of delivery.
+    locales=set()
+    html=soup.find("html")
+    tags=soup.find_all("meta",attrs={"property":"og:locale"},limit=4)
+    for locale in [html.get("lang","") if html else "",*(tag.get("content","") for tag in tags)]:
+        if isinstance(locale,str) and re.fullmatch(r"[A-Za-z]{2,3}[-_][A-Za-z]{2}",locale):
+            code=regions.country_code(locale[-2:])
+            if code: locales.add(code)
+    if len(locales)==1:
+        p["locale_country"]=next(iter(locales))
+    elif len(locales)>1:
+        p["locale_conflict"]=True
+    # Never submit sensitive, potentially personalised or private labels as
+    # search terms. Full structured record is considered for this boundary.
+    from .classification import SENSITIVE
+    try:
+        if SENSITIVE.search(json.dumps(row,ensure_ascii=False)):
+            p["no_external_product_research"]=True
+    except (ValueError,TypeError,RecursionError):
+        p["no_external_product_research"]=True
     offers=row.get("offers")
     if isinstance(offers,list):
         offers=offers[0] if len(offers)==1 else None
@@ -162,18 +187,26 @@ def product(soup):
 
 
 def product_queries(p):
-    if not p:
+    if not p or p.get("no_external_product_research"):
         return []
     name=p["name"]
+    from .classification import SENSITIVE
+    from .product_details import TOKEN
+    if any(SENSITIVE.search(str(p.get(k,""))) or PRIVATE.search(str(p.get(k,""))) or
+           (k!="gtin" and TOKEN.search(str(p.get(k,"")))) for k in ("name","brand","mpn","gtin")):
+        return []
     queries=[]
     if p.get("gtin"):
         queries.append(f'"{p["gtin"]}"')
     if p.get("mpn"):
         # Broad model-family provenance research, not a declaration of identity.
         queries.append('"'+p["mpn"]+'" '+ " ".join(name.split()[-2:]))
-    if not queries and ((p.get("brand") and len(name.split())>=3) or
-                        (p.get("hint_only") and name and len(name.split())>=2)):
-        queries.append('"'+name+'" reviews price')
+    if not queries:
+        from .product_discovery import _public_description
+        if ((p.get("brand") and len(name.split())>=3) or
+                (p.get("hint_only") and name and len(name.split())>=2) or
+                (p.get("identity_basis") and _public_description(name,None))):
+            queries.append('"'+name+'" reviews price')
     return queries[:2]
 
 
@@ -209,7 +242,10 @@ def match(a,b):
     ):
         return "exact"
     name_match=bool(a["brand"] and b["brand"] and norm(a["brand"])==norm(b["brand"]) and norm(a["name"])==norm(b["name"]))
-    return "possible" if model or gtin or name_match else "unrelated"
+    from .product_discovery import _public_description
+    name_only=(not brand_conflict and not variant_conflict and norm(a["name"])==norm(b["name"])
+               and bool(_public_description(a["name"],None)))
+    return "possible" if model or gtin or name_match or name_only else "unrelated"
 
 
 def comparable_offer(a,b,url):
@@ -330,7 +366,7 @@ def _verify(row,p,domain,blocked,scope):
         if r:
             return {"kind":"website","source_host":hostname(final),"url":final,**r}
         return None
-    found=product(soup)
+    found=product(soup, final)
     if not found:
         return None
     level=match(p,found)
@@ -348,7 +384,7 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
         return [],[],[],[],[]
     domain=hostname(url)
     scopes=[("domain",domain,['"'+domain+'" customer reviews retailer check'])]
-    if p and product_queries(p):
+    if p and redact_credentials(p,settings)==p and product_queries(p):
         identity = ("gtin:"+p["gtin"].zfill(14) if p.get("gtin") else
                     "model:"+norm(p["brand"])+":"+norm(p["mpn"])+":"+norm(p["name"]) if p.get("brand") else None)
         if identity:
@@ -516,7 +552,7 @@ def assessment(evidence,p,reviews,offers=None,possible=None,listings=None,region
     product_rating=_rating(reviews,"product")
     if not p:
         product_rating["detail"]="No single identifiable product listing was confirmed."
-    product_rating["listing"]=({k:p[k] for k in ("name","brand","mpn","gtin","price","currency","stock","published_rating","variants","condition") if k in p} if p else None)
+    product_rating["listing"]=({k:p[k] for k in ("name","brand","mpn","gtin","sku","identity_basis","price","currency","stock","published_rating","variants","condition") if k in p} if p else None)
     signals={signal for row in evidence for signal in row.get("signals",[])}
     warnings=[]
     if "active_scan_concern" in signals:

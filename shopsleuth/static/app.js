@@ -97,7 +97,9 @@ function regionalListings(parent, shopping, priceApplicable = true) {
     candidate_domain: "Search market inferred from the original public website country domain; product not confirmed: ",
     currency_domain: "Shopping country estimated from the listed currency and website: ",
     currency: "Shopping country estimated from the listed currency: ",
-    domain: "Shopping country estimated from the website's country domain: "
+    domain: "Shopping country estimated from the website's country domain: ",
+    locale: "Shopping country estimated from the listing's declared locale: ",
+    domain_unverified: "Shopping market estimated from the website country domain; listing not verified: "
   };
   const worldwideMessage = shopping.region_source === "conflict" ?
     "The listing gives conflicting country clues. Searching worldwide instead." :
@@ -371,7 +373,10 @@ function shoppingOverview(parent, detailsParent, shopping, evidence) {
       append(price, "strong", money(listing.currency, listing.price), "shopping-score");
       append(price, "p", listing.name);
       if (listing.stock === "InStock") append(price, "small", "Listed in stock; checkout unverified.");
-    } else append(price, "strong", "Price not confirmed", "shopping-score");
+    } else {
+      append(price, "strong", "Price not confirmed", "shopping-score");
+      if (listing?.name) append(price, "p", listing.name);
+    }
     if (!bestAlternative(overview, shopping)) {
       append(price, "p", shopping.offers.length ? "Lower-priced listings found. Compare listings below." : "No cheaper identical product was verified.");
     }
@@ -461,9 +466,12 @@ function shoppingOverview(parent, detailsParent, shopping, evidence) {
     const checked = append(investigationDetails, "div", "", "research-coverage");
     for (const check of checks) append(checked, "span", check);
   } else append(investigationDetails, "p", "Too little information was available.");
+  if (listing?.identity_basis) append(investigationDetails, "p", "Product identified from " + listing.identity_basis + " on the returned listing. Retailer information is not independently verified.");
+  if (listing?.sku) append(investigationDetails, "p", "Retailer SKU: " + listing.sku);
   append(investigationDetails, "small", "Review scores are published ratings, not a probability of safety. More independent evidence can improve confidence.");
   if (productApplicable && Array.isArray(shopping.listings) &&
       (shopping.listings.length || shopping.possible_matches.length)) regionalListings(disclosure(detailsParent, priceApplicable ? "Compare all alternative listings" : "See all possible product references"), shopping, priceApplicable);
+
   else if (priceApplicable && shopping.offers.length) {
     const list = append(disclosure(detailsParent, "Compare all matching listings"), "section", "", "shopping-list");
     append(list, "h3", "Cheaper matching listings");
@@ -474,6 +482,16 @@ function shoppingOverview(parent, detailsParent, shopping, evidence) {
       append(row, "small", offer.note);
     }
   }
+  if (form) {
+    const change = append(detailsParent, "button", "Change shopping country for another check", "secondary");
+    change.type = "button";
+    change.addEventListener("click", () => {
+      revealSearch(false);
+      if (precheckDetails) precheckDetails.open = true;
+      regionSelect?.focus();
+    });
+  }
+
   if (listing?.published_rating || shopping.reviews.length) {
     const list = append(detailsParent, "section", "", "shopping-list");
     append(list, "h3", "Published ratings");
@@ -649,14 +667,9 @@ function updatePrecheckConflict() {
 const questionTitle = document.querySelector("#question-title");
 const questionHelp = document.querySelector("#question-help");
 const questionFields = {
-  product_name: ["What's the product called?", "Public product name", "e.g. Cordless desk lamp", 120],
-  product_brand: ["Do you know the brand?", "Public brand", "e.g. Example", 60],
-  product_model: ["Does it have a model number?", "Public model or SKU", "e.g. LAMP-01", 48],
-  product_barcode: ["Can you find a barcode?", "Public barcode (GTIN)", "8, 12, 13 or 14 digits", 14],
   source: ["Where did you discover it?", "", "", 0],
   notes: ["Anything you'd like to remember?", "Private notes", "e.g. Check their return policy", 600]
 };
-const productHelp = "Public product details only. We may search for them if the page can't be read. Answered checks are private: no guest links or community stats.";
 const storageKey = "shopsleuth.activeCheck";
 let activeJob = null;
 let currentQuestion = null;
@@ -806,9 +819,7 @@ function showQuestion(state, moveFocus = false) {
   questionTitle.textContent = title;
   questionHelp.textContent = currentQuestion === "source"
     ? "This answer never goes to search services. Answered checks are private: no guest links or community stats."
-    : currentQuestion === "notes"
-      ? "Add a private reminder, not sensitive details. Notes never go to search services. Answered checks are private: no guest links or community stats."
-      : productHelp;
+    : "Add a private reminder, not sensitive details. Notes never go to search services. Answered checks are private: no guest links or community stats.";
   questionInput.replaceChildren();
   if (currentQuestion === "source") {
     questionInput.append(document.querySelector("#question-sources").content.cloneNode(true));
@@ -824,7 +835,6 @@ function showQuestion(state, moveFocus = false) {
     field.autocomplete = "off";
     if (currentQuestion === "notes") field.rows = 3;
     else field.type = "text";
-    if (currentQuestion === "product_barcode") field.inputMode = "numeric";
   }
   questionForm.hidden = false;
   questionLate.hidden = true;
@@ -1038,7 +1048,7 @@ async function pollJob(id, hostname = "") {
       };
       const phase = phaseLabels[result.phase];
       showProgress("running", phase?.[0] || "Checking sources", result.intake?.open ?
-        "Gathering information. Optional questions can help identify your item." :
+        "Research is running. These questions are only for optional preferences and notes." :
         phase?.[1] || "The investigation is running. We'll show the report when the checks finish.", hostname);
     }
     showQuestion(result.intake);

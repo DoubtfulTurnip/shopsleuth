@@ -255,7 +255,7 @@ def _read(row,title,blocked,settings):
         soup=BeautifulSoup(data,"html.parser")
         if renderers.is_challenge(soup):
             return None
-        found=research.product(soup)
+        found=research.product(soup,final)
         if found:
             if redact_credentials(found,settings)!=found or SENSITIVE.search(found["name"]):
                 return None

@@ -206,6 +206,9 @@ def exercise(browser, base, width, height, output, database):
     field.fill(URL)
     region=page.get_by_label("Shopping country")
     expect(region).to_have_value("AUTO")
+    expect(region).to_be_hidden()
+    assert not page.locator("#precheck-product-name").count()
+    page.locator("#precheck-details summary").click()
     region.select_option("NZ")
     posted = []
     def post_job(route):
@@ -261,7 +264,9 @@ def exercise(browser, base, width, height, output, database):
     expect(page.locator("#headline")).to_be_focused()
     expect(action).to_be_hidden()
     expect(page.get_by_role("button",name="Check another link")).to_be_visible()
-    page.get_by_role("button",name="Check another link").click()
+    page.get_by_role("button",name="Change shopping country for another check").click()
+    expect(page.locator("#precheck-details")).to_have_attribute("open","")
+    expect(region).to_be_focused()
     expect(field).to_have_value(URL)
     expect(region).to_have_value("NZ")
     expect(action).to_be_enabled()
@@ -363,6 +368,8 @@ def exercise(browser, base, width, height, output, database):
     page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("Business register checks are not enabled.")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    if not page.locator("#precheck-details").evaluate("el => el.open"):
+        page.locator("#precheck-details summary").click()
     region.select_option("AUTO")
     page.unroute("**/api/jobs", post_job)
     page.unroute("**/api/jobs/local-preview")
@@ -377,6 +384,8 @@ def exercise(browser, base, width, height, output, database):
     page.get_by_text("Compare all alternative listings",exact=True).click()
     expect(page.get_by_text("Shopping country estimated from the listed currency and website: New Zealand.")).to_be_visible()
     page.get_by_role("button",name="Check another link").click()
+    if not page.locator("#precheck-details").evaluate("el => el.open"):
+        page.locator("#precheck-details summary").click()
     region.select_option("WORLD")
     page.unroute("**/api/jobs", post_auto)
     def post_worldwide(route):
@@ -409,10 +418,7 @@ def exercise(browser, base, width, height, output, database):
         payload = route.request.post_data_json
         selected.append(payload)
         if payload["field"] == "source":
-            question_state.update(question="product_name", completed={"source":"answer"})
-            route.fulfill(json={"intake":question_state})
-        elif payload["field"] == "product_name":
-            question_state.update(question="notes", completed={"source":"answer","product_name":"skip"})
+            question_state.update(question="notes", completed={"source":"answer"})
             route.fulfill(json={"intake":question_state})
         else:
             question_state.update(open=False, question=None)
@@ -439,15 +445,14 @@ def exercise(browser, base, width, height, output, database):
     expect(instagram).to_be_checked()
     set_mode("dark")
     panel.get_by_role("button",name="Save answer").click()
-    expect(panel.get_by_role("heading",name="What's the product called?")).to_be_visible()
+    expect(panel.get_by_role("heading",name="Anything you'd like to remember?")).to_be_visible()
     expect(panel.get_by_role("heading")).to_be_focused()
     # Reload while the job is running. Only opaque ID persisted; the same
     # server question resumes and no additional job is created.
     page.reload()
-    expect(panel.get_by_role("heading",name="What's the product called?")).to_be_visible()
+    expect(panel.get_by_role("heading",name="Anything you'd like to remember?")).to_be_visible()
     expect(page.locator("#url")).to_have_value(URL)
     page.emulate_media(reduced_motion="reduce")
-    panel.get_by_role("button",name="Skip",exact=True).click()
     expect(panel.get_by_role("heading",name="Anything you'd like to remember?")).to_be_visible()
     assert panel.get_by_role("heading").evaluate("el => getComputedStyle(el).animationName === 'none'")
     page.emulate_media(reduced_motion="no-preference")
@@ -461,8 +466,7 @@ def exercise(browser, base, width, height, output, database):
     page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("Seen on: Instagram")).to_be_visible()
     assert selected[0] == {"action":"answer","field":"source","value":"instagram"}
-    assert selected[1] == {"action":"skip","field":"product_name","value":""}
-    assert selected[2]["value"] == "Unsaved synthetic note"
+    assert selected[1]["value"] == "Unsaved synthetic note"
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     panel.get_by_role("button",name="Dismiss").click()
     expect(panel).to_be_hidden()
@@ -1024,6 +1028,8 @@ def responsive_new_controls(browser, base):
                             ("/profile", ".advanced-profile > summary"), ("/admin/settings", "#overview-summary"),
                             ("/admin/identity", "#identity-login-label"), ("/admin/notifications", ".notification-card > summary")]:
         page.goto(base + route)
+        if route == "/":
+            page.locator("#precheck-details summary").click()
         expect(page.locator(selector).first).to_be_visible()
         if route == "/":
             page.locator("#region-filter").fill("Zealand")

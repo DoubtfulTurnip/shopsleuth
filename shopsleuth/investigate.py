@@ -94,44 +94,11 @@ def _product_label(record):
     return " · ".join(parts)
 
 
-def _products(soup):
-    products = []
-    for tag in soup.find_all("script", type="application/ld+json", limit=12):
-        try:
-            records = json.loads(tag.get_text() or "")
-        except (ValueError, RecursionError):
-            continue
-        if isinstance(records, dict):
-            records = records.get("@graph", [records])
-        if not isinstance(records, list):
-            continue
-        for record in records[:30]:
-            if not isinstance(record, dict):
-                continue
-            types = record.get("@type")
-            types = types[:8] if isinstance(types, list) else [types]
-            if not any(_schema_name(kind) == "Product" for kind in types):
-                continue
-            label = _product_label(record)
-            if label and label not in products:
-                products.append(label)
-                if len(products) == 3:
-                    return products
-    if products:
-        return products
-
-    def meta(property_name):
-        tag = soup.find("meta", attrs={"property": property_name})
-        return tag.get("content") if tag else ""
-
-    if meta("og:type") == "product":
-        label = _product_label({
-            "name": meta("og:title"),
-            "offers": {"price": meta("product:price:amount"), "priceCurrency": meta("product:price:currency")},
-        })
-        if label:
-            return [label]
-    return []
+def _selected_product(soup,url):
+    from .listing_identity import select
+    selected=select(soup,url)
+    product=research.product(soup,url,selected=selected)
+    return selected[0], product
 
 
 def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classify=None, product_capture=None):
@@ -162,11 +129,11 @@ def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classi
         record("direct", "refused")
         record("overall", "failed")
         raise FetchFailure("The retailer presented a verification challenge.")
-    products = _products(soup)
-    record("direct", "success" if products else "no_product")
+    row, product = _selected_product(soup,final)
+    record("direct", "success" if product else "no_product")
     rendered_by = ""
     notes = []
-    if not products and renderers.product_url(url, blocked) and renderers.product_url(final, blocked):
+    if not product and renderers.product_url(url, blocked) and renderers.product_url(final, blocked):
         for name, config in (settings or {}).get("fetch_tools", {}).items():
             label = renderers.LABELS[name]
             try:
@@ -180,9 +147,13 @@ def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classi
                 notes.append(str(exc) or (label + " was unavailable."))
                 continue
             rendered_soup = BeautifulSoup(rendered, "html.parser")
-            products = _products(rendered_soup)
-            record(name, "success" if products else "no_product")
-            if products:
+            if renderers.is_challenge(rendered_soup):
+                record(name,"refused")
+                notes.append("The retailer did not permit rendering. No further renderers were used.")
+                break
+            row, product = _selected_product(rendered_soup,final)
+            record(name, "success" if product else "no_product")
+            if product:
                 soup, rendered_by = rendered_soup, label
                 break
     title = soup.title.get_text(" ", strip=True)[:150] if soup.title else ""
@@ -198,20 +169,25 @@ def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classi
     else:
         facts.append("The page used unencrypted HTTP. Do not enter payment or account details on it.")
         signals.append("unencrypted_page")
-    if products:
-        facts.append("Retailer-supplied product information: " + " / ".join(products))
+    from .listing_identity import same_listing
+    # Only the submitted listing, including a selected variant, is attributed.
+    if product and same_listing(url,final):
+        label=_product_label(row)
+        facts.append("Retailer-supplied product information: " + label)
+        facts.append("Identification source: " + product["identity_basis"] + ".")
         facts.append("Listed prices and availability were not verified at checkout.")
     else:
-        facts.append("No product listing was identified on the returned page.")
-    record("overall", "success" if products else "no_product")
+        facts.append("No single product listing was identified on the submitted page.")
+        product=None
+    record("overall", "success" if product else "no_product")
     source = "Retailer website" + (" via " + rendered_by if rendered_by else "")
-    if product_capture is not None and research.safe_public_url(url) and url == final:
+    if product_capture is not None and same_listing(url,final):
         try:
-            product_capture(research.product(soup) if products else None,
-                            bool(products and not rendered_by and ordinary_product(soup,url,final)))
+            product_capture(product,
+                            bool(product and not rendered_by and ordinary_product(soup,url,final)))
         except Exception:
             pass
-    if classify is not None and products and not rendered_by:
+    if classify is not None and product and not rendered_by:
         # Isolated, non-reporting classification of fresh direct evidence.
         # Failure never prevents a user's investigation and never contributes.
         try:
@@ -368,16 +344,18 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     concern=any("active_scan_concern" in row.get("signals",[]) for row in evidence)
     # Infer the market only from the successfully fetched, exact public
     # listing. Never infer a user's location, or trust an unvisited URL.
-    listing_url = url if research.safe_public_url(url) and not matched and any(
-        row.get("source","").startswith("Retailer website") and row.get("url") == url
+    from .listing_identity import page_key
+    listing_url = url if page_key(url) and not matched and any(
+        row.get("source","").startswith("Retailer website") and row.get("url") == public_link(url)
         and "redirected_host" not in row.get("signals",[]) for row in evidence) else ""
     # A public homepage's country domain is a market hint, even if its
     # server refused our fetch. Never infer the shopper's or seller's location.
     homepage = urlsplit(url).path in ("","/")
-    if not listing_url and homepage and research.safe_public_url(url) and not matched and not any(
-        "redirected_host" in row.get("signals",[]) for row in evidence):
-        listing_url=url
-    region, region_source = regions.resolve(region, identified, listing_url)
+    unverified_market = not listing_url and research.safe_public_url(url) and not matched and not any(
+        row.get("source","").startswith("Retailer website") for row in evidence)
+    region, region_source = regions.resolve(region, identified, listing_url or (url if unverified_market else ""))
+    if unverified_market and not homepage and region_source=="domain":
+        region_source="domain_unverified"
     reviews, offers, possible, listings = [], [], [], []
     page_read=any(row.get("source","").startswith("Retailer website") for row in evidence)
     safe=research.safe_public_url(url)
@@ -422,8 +400,8 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
             has_policy=any("merchant_policies" in row.get("signals",[]) for row in evidence)
             has_shop_reviews=any(row.get("kind")=="website" for row in reviews)
             has_product_reviews=any(row.get("kind")=="product" for row in reviews)
-            can_discover=(not homepage and not identified and not hint and not private_intake
-                          and allow_unconfirmed_discovery and not active_scans and not page_read)
+            can_discover=(not homepage and not identified and not hint and not private_intake and allow_unconfirmed_discovery
+                           and not active_scans)
             actions=[]
             if not has_identity: actions.append("identity")
             if not has_policy: actions.append("policies")
@@ -445,7 +423,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                            "Alternative listings found" if listings else "No verified alternative listings"]
                     opts={"settings":settings,"clues":clues,"allowed_actions":actions,"diagnostics":plan_diagnostics}
                     if ai_usage is not None: opts["usage"]=ai_usage
-                    ai_focus=sources.research_actions(research.hostname(url),identified,**opts)
+                    ai_focus=sources.research_actions(research.hostname(url),identified if not (identified or {}).get("no_external_product_research") else None,**opts)
                 except Exception as exc:
                     plan_diagnostics.append(_ai_failure(exc))
             # Validate even a local planner result before dispatch; never call

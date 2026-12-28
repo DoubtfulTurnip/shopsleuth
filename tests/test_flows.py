@@ -316,8 +316,10 @@ class ThreatMatchTests(unittest.TestCase):
         with patch.dict("os.environ", {"BRAVE_SEARCH_API_KEY": ""}):
             report = investigate.investigate("https://merchant.example/", ())
         facts = " ".join(report["evidence"][0]["facts"])
-        self.assertIn("Kettle · NZD 49.90", facts)
-        self.assertIn("Bad", facts)
+        self.assertIn("No single product listing was identified", facts)
+        self.assertNotIn("Kettle · NZD 49.90", facts)
+        self.assertFalse(report["shopping"]["coverage"]["product_identified"])
+        self.assertNotIn("Bad", facts)
         self.assertNotIn("<b>", facts)
 
 
