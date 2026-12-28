@@ -340,6 +340,7 @@ function uncertainProducts(parent, shopping) {
     const inline = append(row, "div", "", "candidate-inline");
     if (observed && item.currency && item.price) {
       append(inline, "strong", money(item.currency, item.price), "candidate-price");
+      append(inline, "small", "Listed by this retailer");
       if (item.stock === "OutOfStock") append(row, "small", "Listed out of stock.");
     } else append(inline, "small", "Price not confirmed");
     safeEvidenceLink(inline, "View at " + (item.retailer || "source"), item.url);
@@ -530,8 +531,18 @@ function showReport(result, context) {
     (result.shopping && ["possible_concern","known_threat"].includes(trustDimensions(result.shopping, result.evidence).link.status)) ||
     result.evidence.some(item => item.signals?.some(signal => ["verified_product_recall","possible_product_recall","unencrypted_page","redirected_host","registry_registration_concern"].includes(signal)));
   const aiSummary = result.ai_explanation?.summary;
-  const showAiSummary = Boolean(aiSummary && !safetyConcern);
-  append(summary, "p", showAiSummary ? aiSummary : result.summary, "decision-summary");
+  // The brief is based on deterministic evidence when the original product
+  // was not verified. Preserve this protection for historical saved reports.
+  const originalUnconfirmed = result.shopping && result.shopping.mode !== "merchant" &&
+    result.shopping.product?.applicable !== false && !result.shopping.product?.listing;
+  const candidatePrice = result.shopping?.listings?.some(item => item.price && item.currency);
+  const priceLanguage = typeof aiSummary === "string" && /[$£€¥]|\b(?:NZD|AUD|USD|GBP|EUR|CNY|CAD|JPY|dollars?|cents?|price[ds]?|costs?|cheaper|saving[s]?)\b/i.test(aiSummary);
+  const restrictAi = Boolean(originalUnconfirmed || priceLanguage);
+  const showAiSummary = Boolean(aiSummary && !safetyConcern && !restrictAi);
+  const safeSummary = originalUnconfirmed && !safetyConcern && (candidatePrice || aiSummary) ?
+    (candidatePrice ? "We could not verify the original product or price. We found a possible match at another retailer, but cannot confirm it is identical or cheaper."
+      : "We could not verify the original product or price. Check the exact product and seller before paying.") : result.summary;
+  append(summary, "p", showAiSummary ? aiSummary : safeSummary, "decision-summary");
   if (showAiSummary) append(summary, "small", "AI-assisted summary; check the sources if unsure.", "summary-attribution");
   if (result.decision?.detail && result.decision.detail !== result.summary && !result.shopping) {
     const reason = append(summary, "p", result.decision.detail);
@@ -546,7 +557,8 @@ function showReport(result, context) {
   if (result.ai_explanation) {
     const explanation = append(evidenceParent, "section", "", "report-explanation");
     append(explanation, "h3", "AI-assisted assessment");
-    if (!showAiSummary) append(explanation, "p", aiSummary);
+    if (restrictAi) append(explanation, "p", "The original listing and comparison prices are shown separately using the verified evidence above. AI helped interpret the sources; no unconfirmed price or match is stated here.");
+    else if (!showAiSummary) append(explanation, "p", aiSummary);
     else append(explanation, "p", "Evidence-based assessment: " + result.summary);
     append(explanation, "small", "AI interprets the sources and may be wrong. Supporting sources:");
     evidenceCitations(explanation, result.ai_explanation.evidence_ids, result.evidence);

@@ -87,6 +87,34 @@ def _official(url):
 def _official_record(url):
     return urlsplit(url).scheme=="https" and _official(url) and bool(OFFICIAL_RECORD.search(urlsplit(url).path))
 
+def _official_directory(url):
+    # Government-operated business programme, not legal registration.
+    # Exact host and detail path only, not arbitrary government-like pages.
+    return (urlsplit(url).scheme=="https" and research.hostname(url)=="supergold.govt.nz"
+            and bool(re.fullmatch(r"/offers/[0-9]{1,12}/?",urlsplit(url).path)))
+
+
+def _directory_match(soup,domain,url):
+    if not _official_directory(url):
+        return False
+    for anchor in soup.find_all("a",href=True,limit=600):
+        if not _visible(anchor) or not _domain_link(anchor,domain):
+            continue
+        if urlsplit(anchor["href"]).path not in ("","/"):
+            continue
+        # A dedicated visible "About [business]" section with the
+        # business website field, not navigation, promotional banners or text.
+        heading=anchor.find_previous("h2")
+        if not heading or not _visible(heading) or not heading.get_text(" ",strip=True).startswith("About "):
+            continue
+        parent=anchor.parent.parent
+        if not parent or not _visible(parent):
+            continue
+        if any(_visible(tag) and tag.get_text(" ",strip=True).casefold()=="website"
+               for tag in parent.find_all(("p","span","div","strong","label","dt"),limit=30)):
+            return True
+    return False
+
 
 def _structured_legal_names(soup,domain):
     names=set()
@@ -312,7 +340,7 @@ def operator_hypothesis(rows,domain,blocked):
 
 def _source_family(url):
     path=urlsplit(url).path
-    if _official(url):
+    if _official(url) or _official_directory(url):
         return "identity"
     if POLICY_PATH.search(path):
         return "policies"
@@ -350,14 +378,14 @@ def candidate_rows(rows,domain,blocked,allow_own,operator=None,*,existing=()):
         related=bool(operator and host==operator)
         hay=str(row.get("title",""))[:160]+" "+str(row.get("snippet",""))[:220]
         attributed=bool(_exact_domain(domain).search(hay))
-        if not own and not _official_record(url) and not (related and family in ("identity","policies")) and not attributed:
+        if not own and not _official_record(url) and not _official_directory(url) and not (related and family in ("identity","policies")) and not attributed:
             continue
         # Reviews, directory pages and plugin stores are not reliable sources
         # of operator or buyer-protection claims. Normal retailer About/terms
         # pages, actual corporate disclosures, and official records rank first.
         if not own and NOISE_PATH.search(path) and family=="context":
             continue
-        score=(90 if _official_record(url) and attributed else 75 if _official(url) and attributed
+        score=(94 if _official_directory(url) else 90 if _official_record(url) and attributed else 75 if _official(url) and attributed
                else 65 if own else 60 if related else 48 if _official_record(url)
                else 35 if family!="context" else 12)
         if legal_lead:
@@ -404,6 +432,14 @@ def _read(url,own,domain,blocked,*,follow=False):
         if renderers.is_challenge(soup):
             return None
         facts,signals,names,numbers=inspect(soup,domain,own,page_url=final)
+        if not own and _official_directory(final):
+            if not _directory_match(soup,domain,final):
+                return None
+            # The listed URL independently supports a website association,
+            # not the legal operator, registration, service or purchase safety.
+            return {"source":"Government business directory","url":final,
+                "facts":["The government-operated SuperGold directory lists this exact website as a business website. The listing does not verify the legal operator or guarantee shopping reliability."],
+                "signals":["merchant_directory_match"]}
         registry_claims=business_registry.claims(soup,final) if own and research.hostname(final)==domain else {}
         authority_names=set()
         if not own and _official_record(final):
@@ -512,6 +548,14 @@ def collect(url,blocked,settings,focus,allow_own,*,existing=(),actions_done=None
                 # Public, exact-domain hypothesis from the retailer's own
                 # indexed legal page only; never treated as a verified claim.
                 narrowed=research.query_links("site:"+operator+' "'+domain+'" about company',blocked,settings)
+                mark("identity")
+            except Exception:
+                pass
+        elif not allow_own and domain.endswith(".nz") and "identity" in chosen and not any(
+                _official_directory(row.get("url","")) for row in rows if isinstance(row.get("url"),str)) and not any(
+                    _source_family(link)=="identity" for link,own in candidate_rows(rows,domain,blocked,allow_own,existing=existing)):
+            try:
+                narrowed=research.query_links('"'+domain+'" site:supergold.govt.nz/offers',blocked,settings)
                 mark("identity")
             except Exception:
                 pass

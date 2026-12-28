@@ -54,3 +54,5 @@ Useful public references for maintainers:
 ## Regression scenarios
 
 Use synthetic fixtures wherever possible: an established marketplace homepage with a blocked fetch; an ambiguous similarly named merchant; a dangerous link; a known product with exact and merely similar alternatives; a product variant with incompatible pack size; a possible recall vs exact recall; contradictory or missing evidence; provider authentication, quota and model-format failures; user data isolation; mobile and desktop report display. Ensure test and production requests do not submit real shopper URLs to active scanning providers without consent.
+
+For refused NZ retailer pages, a bounded official SuperGold programme-directory lookup can independently confirm that the exact website is listed, without establishing legal registration or website ownership. Never retry the refusing publisher through a sibling. Unverified original prices and independent candidate prices remain separate; generated prose cannot replace the explicit candidate attribution or deterministic fallback summary.
