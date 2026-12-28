@@ -466,7 +466,13 @@ input:disabled, select:disabled, textarea:disabled { opacity: .68; cursor: not-a
 .app-limit-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
 .settings-jump { display: flex; flex-wrap: wrap; gap: .35rem .8rem; padding-bottom: .5rem; border-bottom: 1px solid var(--line); }
 .settings-jump a { display: inline-flex; align-items: center; min-height: 2.75rem; }
-.appearance-form { max-width: 46rem; margin-top: .8rem; }
+.appearance-panel { max-width: 46rem; }
+.appearance-form { margin-top: 1.25rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+.appearance-button-preview { display: inline-flex; align-items: center; gap: .45rem; min-height: 2.75rem;
+  max-width: 100%; padding: .55rem .88rem; border-radius: var(--control);
+  color: var(--action-ink); background: var(--action); font-weight: 690; overflow-wrap: anywhere; }
+.appearance-button-preview img { margin: 0; }
+.appearance-button-preview span { min-width: 0; }
 .appearance-form input { max-width: 33rem; }
 .provider-card { padding: .7rem .9rem; }
 .provider-card summary { cursor: pointer; min-height: 2.75rem; line-height: 2.6; font-weight: 680; }

@@ -146,13 +146,13 @@ The admin area includes:
 
 | Section | Configuration |
 | --- | --- |
-| **Appearance** | Login button label; dark/light theme remains a user choice. |
+| **Appearance** | Login button label, icon and saved preview; dark/light theme remains a user choice. |
 | **Search & AI** | Search sources and AI providers for analysis. |
 | **Security & reputation** | Look up known threats and past reports, request new scans with shopper consent, check downloaded unsafe-link lists, and look up domain or business registration. |
 | **Page fetching** | Enable/disable renderers, tier priorities, approved connection destinations. |
 | **Troubleshooting** | Aggregate tier outcomes and Browserless Cloud consumption, without submitted URLs or user identifiers. |
 | **App health & limits** | Queue capacity, per-account submission limit, retailer timeout, web/worker versions and health. |
-| **Users and sign-in** | Verified group and avatar sync, login icon, observed roles, permitted group bounds, and staged OIDC client rotation. |
+| **Users and sign-in** | Verified group and avatar sync, observed roles, permitted group bounds, and staged OIDC client rotation. |
 | **Notifications & feedback** | Gotify, stateful Apprise, SMTP and administrator responses to member reports. |
 
 Destructive settings actions require explicit confirmation; environment-owned controls cannot be edited through the WebUI.

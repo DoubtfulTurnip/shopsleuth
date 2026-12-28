@@ -48,18 +48,37 @@
     </section>
     <section class="admin-section" aria-labelledby="appearance-title" data-admin-section="appearance-title">
       <h2 id="appearance-title" tabindex="-1">Appearance</h2>
-      <p><a class="button secondary" href="/admin/identity">Manage login button icon and sign-in</a></p>
-      <form id="appearance-form" class="report integration-settings appearance-form" autocomplete="off" hidden>
-        <label for="login-button-text">Login button text</label>
-        <input id="login-button-text" name="login_button_text" maxlength="48" type="text" required aria-describedby="login-label-source">
-        <p id="login-label-source" class="field-help"></p>
-        <p>Changes the label on the signed-out page. Sign-in still uses your configured identity provider.</p>
-        <div class="app-limit-actions">
-          <button type="submit">Save appearance</button>
-          <button type="button" id="reset-login-label" class="secondary">Restore default label</button>
+      <p>Customise how people see the sign-in button. These changes do not affect the identity provider or permissions.</p>
+      <div class="report appearance-panel">
+        <h3>Sign-in button</h3>
+        <p class="field-help">Preview of the saved label and icon</p>
+        <div class="appearance-button-preview" aria-live="polite">
+          <img id="login-icon-preview" class="login-icon-preview" alt="" width="28" height="28" hidden>
+          <span id="login-label-preview">Sign in</span>
         </div>
-        <p id="appearance-status" role="status" aria-live="polite"></p>
-      </form>
+        <form id="appearance-form" class="integration-settings appearance-form" autocomplete="off" hidden>
+          <label for="login-button-text">Login button text</label>
+          <input id="login-button-text" name="login_button_text" maxlength="48" type="text" required aria-describedby="login-label-source">
+          <p id="login-label-source" class="field-help"></p>
+          <div class="app-limit-actions">
+            <button type="submit">Save label</button>
+            <button type="button" id="reset-login-label" class="secondary">Restore default label</button>
+          </div>
+          <p id="appearance-status" role="status" aria-live="polite"></p>
+        </form>
+        <form id="login-icon-form" class="integration-settings appearance-form" autocomplete="off" hidden>
+          <label for="login-icon-file">Login button icon</label>
+          <p class="field-help" id="login-icon-help">PNG, JPEG or WebP, up to 256 KB. A small, locally stored image is displayed.</p>
+          <input id="login-icon-file" name="icon" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="login-icon-source login-icon-help">
+          <p id="login-icon-source" class="field-help"></p>
+          <div class="app-limit-actions">
+            <button type="submit">Save icon</button>
+            <button type="button" class="danger" id="login-icon-remove">Remove icon</button>
+          </div>
+          <p id="login-icon-status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+      <p class="field-help">Theme colours and light/dark mode are personal preferences. Choose them using the appearance menu in the header.</p>
     </section>
     {% for section_id, section_title, providers in [
       ('search-tools', 'Search & AI', [('searxng', 'Local search (SearXNG)'), ('brave', 'Brave Search'), ('openrouter', 'OpenRouter'), ('openai', 'OpenAI (direct)'), ('groq', 'Groq (direct)'), ('ollama', 'Ollama (local)')]),

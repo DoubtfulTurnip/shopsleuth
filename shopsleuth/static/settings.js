@@ -160,9 +160,14 @@ function show(settings) {
   appearance.hidden = false;
   const login = settings.app.login_button_text;
   appearance.elements.login_button_text.value = login.value;
+  document.querySelector("#login-label-preview").textContent = login.value;
   const labelHint = document.querySelector("#login-label-source");
   lockField(appearance.elements.login_button_text, login.env, settings.editable, labelHint,
     login.env && login.invalid ? "The app is using a safe default because this value is invalid." : "", login.source);
+  if (!login.env && settings.editable) {
+    labelHint.hidden = false;
+    labelHint.textContent = login.source === "admin" ? "Saved in the admin panel." : "Using the built-in default label.";
+  }
   lockAppButtons(appearance, settings.editable && !login.env);
   for (const field of appFields) {
     const control = appForm.elements[field];
@@ -680,6 +685,69 @@ appearance.addEventListener("submit", event => {
 });
 document.querySelector("#reset-login-label").addEventListener("click", async () => {
   if (await confirmAction("Restore default label?", "The saved sign-in label will be removed.", "Restore default")) saveAppLimits({login_button_text: null}, appearance, appearanceStatus, "Default restored.", true);
+});
+
+async function iconRequest(body, confirmed = false) {
+  const response = await fetch("/api/admin/login-icon", body === undefined ? {} : {
+    method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrfToken,
+      ...(confirmed ? {"X-Confirm-Destructive": "yes"} : {})}, body: JSON.stringify(body)
+  });
+  const data = await response.json().catch(() => ({}));
+  if ([401, 403].includes(response.status)) throw new Error("Administrator permission is required. Sync your account or sign in again.");
+  if (!response.ok) throw new Error(data.error || "The icon could not be saved. Try again.");
+  return data;
+}
+
+const iconForm = document.getElementById("login-icon-form");
+const iconStatus = document.getElementById("login-icon-status");
+let iconSettings;
+function showIcon(data) {
+  iconSettings = data;
+  iconForm.hidden = false;
+  const locked = Boolean(data.env);
+  const file = document.getElementById("login-icon-file");
+  const hint = document.getElementById("login-icon-source");
+  lockField(file, data.env, true, hint, locked && !data.configured
+    ? "The configured image is unavailable." : "", data.source === "WebUI" ? "admin" : data.source);
+  if (!locked) {
+    hint.hidden = false;
+    hint.textContent = data.configured ? "Saved in the admin panel." : "No icon configured.";
+  }
+  document.getElementById("login-icon-preview").hidden = !data.configured;
+  if (data.configured) document.getElementById("login-icon-preview").src = "/login-icon?v=" + Date.now();
+  document.getElementById("login-icon-remove").disabled = locked || !data.configured;
+  iconForm.querySelector('button[type="submit"]').disabled = locked;
+}
+async function setIcon(image, confirmed=false) {
+  if (!iconSettings || iconSettings.env) return;
+  iconStatus.textContent = "Saving icon.";
+  try {
+    showIcon(await iconRequest({image}, confirmed));
+    document.getElementById("login-icon-file").value = "";
+    iconStatus.textContent = image === null ? "Icon removed." : "Icon saved.";
+  } catch (error) { iconStatus.textContent = error.message; }
+}
+iconForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const file = document.getElementById("login-icon-file").files[0];
+  if (!file || file.size > 256 * 1024) {
+    iconStatus.textContent = "Choose a PNG, JPEG or WebP image under 256 KB.";
+    return;
+  }
+  const replacing = Boolean(iconSettings?.configured);
+  if (replacing && !await confirmAction("Replace login icon?", "The current image will be replaced.", "Replace icon")) return;
+  const reader = new FileReader();
+  reader.onload = () => setIcon(String(reader.result).split(",")[1], replacing);
+  reader.onerror = () => {iconStatus.textContent = "Could not read the image.";};
+  reader.readAsDataURL(file);
+});
+document.getElementById("login-icon-remove").addEventListener("click", async () => {
+  if (await confirmAction("Remove login icon?", "The saved image will be removed.", "Remove icon")) await setIcon(null, true);
+});
+iconRequest().then(showIcon).catch(error => {
+  iconForm.hidden = false;
+  iconStatus.textContent = error.message;
+  for (const field of iconForm.elements) field.disabled = true;
 });
 
 const workerLabels = {

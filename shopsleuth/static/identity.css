@@ -39,11 +39,9 @@
 .identity-scope-options { border: 1px solid var(--line); border-radius: var(--control); padding: .65rem; min-width: 0; }
 .identity-scope-options legend { font-weight: 650; padding-inline: .25rem; }
 .identity-scope-options label { display: flex; align-items: center; gap: .45rem; min-height: 44px; overflow-wrap: anywhere; }
-.identity-login-preview { display: inline-flex; gap: .45rem; align-items: center; padding: .65rem 1rem; margin-block: .4rem; min-height: 44px; border-radius: var(--control); border: 1px solid var(--line); color: var(--ink); background: var(--surface); font-weight: 650; }
-.identity-login-preview img { margin: 0; }
 .identity-users details { grid-column: 1 / -1; color: var(--muted); }
 .identity-users summary { cursor: pointer; min-height: 36px; }
-#login-appearance, #groups-title { scroll-margin-top: 6rem; }
+#groups-title { scroll-margin-top: 6rem; }
 @media (max-width: 36rem) { .identity-copy-row { flex-direction: column; }.identity-copy-row input { flex: initial; } .identity-copy-row button { align-self: start; } }
 
 .identity-step { display: flex; align-items: center; gap: .6rem; margin-block: 1.25rem .65rem; font-size: 1rem; }

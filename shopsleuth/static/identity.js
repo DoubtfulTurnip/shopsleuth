@@ -1,3 +1,11 @@
+// Preserve bookmarks to the old login appearance section.
+function redirectAppearanceBookmark() {
+  if (["#login-appearance", "#appearance-title"].includes(location.hash)) {
+    location.replace("/admin/settings#appearance-title");
+  }
+}
+redirectAppearanceBookmark();
+addEventListener("hashchange", redirectAppearanceBookmark);
 const get = id => document.getElementById(id);
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
 const status = get("identity-status");
@@ -34,7 +42,6 @@ function show(data) {
   };
   get("oidc-active").textContent = "Active client: " + data.current_id + " (" + sources[data.source] + ")";
   get("oidc-source-chip").textContent = data.client_lock ? "Client editing locked" : "Client editing enabled";
-  get("login-label-preview").textContent = data.login_label || "Sign in";
   get("oidc-recovery").value = data.recovery_id || "Not configured";
   get("oidc-recovery-secret").placeholder = data.recovery_id ? "********" : "Not configured";
   let lock = "";
@@ -261,90 +268,3 @@ api(base).then(data => {
     trial === "failed" ? "Verification failed. The active configuration is unchanged." :
     "";
 }).catch(error => {status.textContent = error.message;});
-
-const iconForm = get("login-icon-form");
-const iconStatus = get("login-icon-status");
-let iconSettings;
-function showIcon(data) {
-  iconSettings = data;
-  iconForm.hidden = false;
-  const locked = Boolean(data.env);
-  get("login-icon-source").textContent = locked
-    ? "Managed by " + data.env + ". Remove it from deployment and redeploy to edit here."
-    : "Source: " + data.source + ". Upload an image; only a small, locally stored raster copy is displayed.";
-  get("login-icon-preview").hidden = !data.configured;
-  if (data.configured) get("login-icon-preview").src = "/login-icon?v=" + Date.now();
-  get("login-icon-remove").disabled = locked || !data.configured;
-  get("login-icon-file").disabled = locked;
-  iconForm.querySelector('button[type="submit"]').disabled = locked;
-}
-async function setIcon(image, confirmed=false) {
-  if (!iconSettings || iconSettings.env) return;
-  iconStatus.textContent = "Saving icon.";
-  try {
-    showIcon(await api("/api/admin/login-icon", {image}, confirmed));
-    get("login-icon-file").value = "";
-    iconStatus.textContent = image === null ? "Icon removed." : "Icon saved.";
-  } catch (error) { iconStatus.textContent = error.message; }
-}
-iconForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  const file = get("login-icon-file").files[0];
-  if (!file || file.size > 256 * 1024) {
-    iconStatus.textContent = "Choose a PNG, JPEG or WebP image under 256 KB.";
-    return;
-  }
-  const replacing = Boolean(iconSettings?.configured);
-  if (replacing && !await confirmAction("Replace login icon?", "The current image will be replaced.", "Replace icon")) return;
-  const reader = new FileReader();
-  reader.onload = () => setIcon(String(reader.result).split(",")[1], replacing);
-  reader.onerror = () => {iconStatus.textContent = "Could not read the image.";};
-  reader.readAsDataURL(file);
-});
-get("login-icon-remove").addEventListener("click", async () => {
-  if (await confirmAction("Remove login icon?", "The saved image will be removed.", "Remove icon")) await setIcon(null, true);
-});
-api("/api/admin/login-icon").then(showIcon).catch(error => {
-  iconForm.hidden = false;
-  iconStatus.textContent = error.message;
-  for (const field of iconForm.elements) field.disabled = true;
-});
-
-
-const loginLabelForm = get("identity-login-label-form");
-const loginLabel = get("identity-login-label");
-const loginLabelStatus = get("identity-login-label-status");
-let labelRevision = null;
-function showLoginLabel(data) {
-  const record = data.app.login_button_text;
-  labelRevision = data.revision;
-  loginLabelForm.hidden = false;
-  loginLabel.value = record.value;
-  get("login-label-preview").textContent = record.value;
-  const locked = !data.editable || Boolean(record.env);
-  loginLabel.disabled = locked;
-  loginLabelForm.querySelector("button").disabled = locked;
-  get("identity-login-label-source").textContent = record.env ?
-    "Environment locked: " + record.env + " in .env / Compose. Remove it and redeploy to edit here." :
-    !data.editable ? "Settings storage is unavailable." : "Changes the button text only. Sign-in still uses the configured provider.";
-}
-api("/api/admin/settings").then(showLoginLabel).catch(error => {
-  loginLabelForm.hidden = false;
-  loginLabel.disabled = true;
-  loginLabelForm.querySelector("button").disabled = true;
-  loginLabelStatus.textContent = error.message;
-});
-loginLabelForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  if (labelRevision === null || loginLabel.disabled) return;
-  const button = loginLabelForm.querySelector("button");
-  button.disabled = true;
-  loginLabelStatus.textContent = "Saving label.";
-  try {
-    showLoginLabel(await api("/api/admin/settings", {revision: labelRevision, app:{login_button_text: loginLabel.value}}));
-    loginLabelStatus.textContent = "Label saved.";
-  } catch(error) {
-    loginLabelStatus.textContent = error.message;
-    button.disabled = loginLabel.disabled;
-  }
-});
