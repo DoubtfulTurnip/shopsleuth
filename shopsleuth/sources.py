@@ -28,7 +28,7 @@ class ProviderHTTPError(ValueError):
         super().__init__("Provider query failed.")
 
 
-def provider_json(url, *, params=None, headers=None, body=None, deadline=7, maximum=1024 * 1024, pending_status=None, jsonp_callback=None, strict_deadline=False):
+def provider_json(url, *, params=None, headers=None, body=None, deadline=7, maximum=1024 * 1024, pending_status=None, jsonp_callback=None, strict_deadline=False, array_response=False):
     method = "POST" if body is not None else "GET"
     expires = time.monotonic() + deadline + (0 if strict_deadline else 3)
     timeout = Timeout(total=deadline, connect=min(3, deadline)) if strict_deadline else (3, deadline)
@@ -69,7 +69,7 @@ def provider_json(url, *, params=None, headers=None, body=None, deadline=7, maxi
             raise ValueError('Provider returned invalid JSONP.')
         content = raw[len(b'callback('):-1]
     data = json.loads(content)
-    if not isinstance(data, dict):
+    if not isinstance(data, list if array_response else dict):
         raise ValueError("Provider response had an unexpected shape.")
     return data
 

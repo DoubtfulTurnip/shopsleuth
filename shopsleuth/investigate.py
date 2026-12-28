@@ -532,7 +532,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
             gaps.append("Business register checks are not enabled.")
         registry_rows, registry_gaps=business_registry.collect(evidence,settings,reserve_security)
         evidence.extend(registry_rows)
-        registration_rows.extend(registry_rows)
+        registration_rows.extend(row for row in registry_rows if not row.pop("_reference_only",False))
         registration_gaps.extend(registry_gaps)
         gaps.extend(registration_gaps)
         if any("registry_record_found" in row.get("signals",[]) for row in registry_rows):
@@ -635,7 +635,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     shopping["coverage"]["registry_identity_verified"]=merchant_details["coverage"]["registry_verified"]
     registration_concern=any("registry_registration_concern" in row.get("signals",[]) for row in evidence)
     if registration_concern:
-        shopping["warnings"].append("The official register reports a company status other than Registered. Review the exact register record and buyer protection before paying.")
+        shopping["warnings"].append("The matching business record reports a possible concern with the company status. Confirm the record belongs to this shop before paying.")
     recall_signals={signal for row in evidence for signal in row.get("signals",[]) if "recall" in signal}
     shopping["coverage"]["recall_check"]=bool(recall_signals.intersection({"recall_lookup_completed","verified_product_recall","possible_product_recall"}))
     if recall_signals.intersection({"verified_product_recall","possible_product_recall"}):

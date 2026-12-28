@@ -11,19 +11,37 @@ GLEIF_API = "https://api.gleif.org/api/v1/lei-records"
 UK_API = "https://api.company-information.service.gov.uk/company/"
 AU_API = "https://abr.business.gov.au/json/AbnDetails.aspx"
 FR_API = "https://recherche-entreprises.api.gouv.fr/search"
+CHINA_REGISTER = "https://www.gsxt.gov.cn/index.html"
+US_STATE_DIRECTORY = "https://www.sba.gov/counseling/launch-your-business/state-registration-lookup"
+USCC_ALPHABET = "0123456789ABCDEFGHJKLMNPQRTUWXY"
+USCC_WEIGHTS = (1,3,9,27,19,26,16,17,20,29,25,13,8,24,10,30,28)
+STATE_APIS = {
+    "us_ny": ("https://data.ny.gov/resource/n9v6-gdp6.json", "dos_id", "current_entity_name",
+              "dos_id,current_entity_name,entity_type"),
+    "us_co": ("https://data.colorado.gov/resource/4ykn-tg5h.json", "entityid", "entityname",
+              "entityid,entityname,entitytype,entitystatus"),
+}
+STATE_APIS["us_tx"]=("https://data.texas.gov/resource/9cir-efmm.json",
+    "secretary_of_state_sos_or_coa_file_number","taxpayer_name",
+    "secretary_of_state_sos_or_coa_file_number,taxpayer_name,taxpayer_organizational_type,record_type_code,right_to_transact_business_code")
+STATE_LABELS = {"ny":"us_ny","new york":"us_ny","co":"us_co","colorado":"us_co","tx":"us_tx","texas":"us_tx"}
 LABELS = {"gleif": "Global LEI register", "companies_house": "UK Companies House",
-          "abn": "Australian Business Register", "siren": "French public business register"}
+          "abn": "Australian Business Register", "siren": "French public business register",
+          "us_ny": "New York Department of State", "us_co": "Colorado Secretary of State", "us_tx": "Texas Comptroller of Public Accounts"}
 LINKS = {"gleif": "https://www.gleif.org/en/lei-data/gleif-api/",
          "companies_house": "https://find-and-update.company-information.service.gov.uk/",
-         "abn": "https://abr.business.gov.au/", "siren": "https://annuaire-entreprises.data.gouv.fr/"}
+         "abn": "https://abr.business.gov.au/", "siren": "https://annuaire-entreprises.data.gouv.fr/",
+         "us_ny": "https://data.ny.gov/Economic-Development/Active-Corporations-Beginning-1800/n9v6-gdp6",
+         "us_co": "https://data.colorado.gov/Business/Business-Entities-in-Colorado/4ykn-tg5h",
+         "us_tx": "https://data.texas.gov/dataset/Active-Franchise-Taxpayers/9cir-efmm"}
 FIXTURES = {"gleif": "506700GE1G29325QX363", "companies_house": "00000006",
-            "abn": "74172177893", "siren": "356000000"}
+            "abn": "74172177893", "siren": "356000000", "us_ny":"4424185", "us_co":"19931114689", "us_tx":"0806762076"}
 KEYS = {"companies_house": "COMPANIES_HOUSE_API_KEY", "abn": "ABN_LOOKUP_GUID"}
 
 # Name queries use explicit corporate legal names, never arbitrary trading
 # names, brand names, shopper hints, AI guesses or search-result snippets.
 CORPORATE = re.compile(r"\b(?:limited|ltd[.]?|incorporated|inc[.]?|corporation|corp[.]?|"
-    r"llc|llp|plc|gmbh|ag|bv|nv|sarl|sas|sasu|s[.]?a[.]?|s[.]?l[.]?|spa|srl|ab|oy|aps|"
+    r"llc|l[.]l[.]c[.]?|llp|plc|gmbh|ag|bv|nv|sarl|sas|sasu|s[.]?a[.]?|s[.]?l[.]?|spa|srl|ab|oy|aps|"
     r"as|a/s|kabushiki kaisha)$|(?:株式会社|有限公司|有限会社|股份有限公司)$", re.I)
 ORG_TYPES = {"Organization","LocalBusiness","Store","OnlineStore","Corporation"}
 LEGAL_PATH = re.compile(r"(?:^|/)(?:about(?:[-_]us)?|terms(?:[-_][a-z-]+)?|"
@@ -34,6 +52,10 @@ PATTERNS = {
     "gleif": re.compile(r"\b(?:LEI(?:\s+code)?|Legal Entity Identifier)\s*[:#-]?\s*([A-Z0-9]{18}\d{2})(?![A-Z0-9])", re.I),
     "companies_house": re.compile(r"\b(?:Companies House(?:\s+(?:company|registration))?\s*(?:number|no[.]?)?|UK company(?:\s+registration)?\s*(?:number|no[.]?))\s*[:#-]?\s*((?:[A-Z]{2})?\d{6,8})(?![A-Z0-9])", re.I),
     "abn": re.compile(r"\b(?:ABN|Australian Business Number)\s*[:#-]?\s*(\d{2}\s?\d{3}\s?\d{3}\s?\d{3})(?!\d)", re.I),
+    "uscc": re.compile(r"(?:\bUSCC|Unified Social Credit Code|统一社会信用代码)\s*[:：#-]?\s*([A-Z0-9]{18})(?![A-Z0-9])", re.I),
+    "us_ny": re.compile(r"\b(?:New York|NYS)\s+(?:Department of State|DOS)\s*(?:ID|number|no[.]?)\s*[:#-]?\s*([0-9]{1,10})(?![0-9])", re.I),
+    "us_tx": re.compile(r"\bTexas\s+(?:Secretary of State|SOS)\s*(?:file\s*)?(?:ID|number|no[.]?)\s*[:#-]?\s*([0-9]{10})(?![0-9])", re.I),
+    "us_co": re.compile(r"\bColorado\s+(?:Secretary of State|SOS)\s*(?:entity\s*)?(?:ID|number|no[.]?)\s*[:#-]?\s*([0-9]{11})(?![0-9])", re.I),
     "siren": re.compile(r"\bSIREN\s*[:#-]?\s*(\d{3}\s?\d{3}\s?\d{3})(?!\d)", re.I),
 }
 UK_GENERIC = re.compile(r"\bcompany(?:\s+registration)?\s*(?:number|no[.]?)\s*[:#-]?\s*((?:[A-Z]{2})?\d{6,8})(?![A-Z0-9])", re.I)
@@ -75,6 +97,17 @@ def valid_id(name,value):
         return bool(re.fullmatch(r"(?:\d{8}|(?:SC|NI|OC|SO|NC)\d{6})",value))
     if name=="abn":
         return bool(re.fullmatch(r"\d{11}",value)) and sum((int(d)-(i==0))*w for i,(d,w) in enumerate(zip(value,(10,1,3,5,7,9,11,13,15,17,19))))%89==0
+    if name=="uscc":
+        # GB 32100-2015: market-regulated enterprises only (91), not
+        # individually operated businesses or other personal registrations.
+        return (bool(re.fullmatch(r"91[0-9]{6}["+USCC_ALPHABET+r"]{10}",value))
+                and USCC_ALPHABET[(31-sum(USCC_ALPHABET.index(c)*w for c,w in zip(value,USCC_WEIGHTS))%31)%31]==value[-1])
+    if name=="us_ny":
+        return bool(re.fullmatch(r"[1-9][0-9]{0,9}",value))
+    if name=="us_tx":
+        return bool(re.fullmatch(r"[0-9]{10}",value)) and int(value)>0
+    if name=="us_co":
+        return bool(re.fullmatch(r"[0-9]{11}",value))
     if name=="siren":
         return bool(re.fullmatch(r"\d{9}",value)) and sum(sum(map(int,str(int(c)*(2 if i%2 else 1)))) for i,c in enumerate(value))%10==0
     return False
@@ -83,8 +116,8 @@ def valid_id(name,value):
 def claims(soup,url):
     """Volatile claims from own-site structured organisation or legal text."""
     host=research.hostname(url)
-    ids={name:set() for name in (*LABELS,"nzbn")}
-    names,countries=set(),set()
+    ids={name:set() for name in (*LABELS,"nzbn","uscc")}
+    names,countries,us_states=set(),set(),set()
     def add(name,value):
         if isinstance(value,str):
             value=re.sub(r"\s+","",value).upper()
@@ -102,6 +135,10 @@ def claims(soup,url):
         country=regions.country_code(address.get("addressCountry")) if isinstance(address,dict) else ""
         if country:
             countries.add(country)
+        if country=="US" and corporate_name(name):
+            state=address.get("addressRegion")
+            if isinstance(state,str) and len(state)<=40:
+                us_states.add(STATE_LABELS.get(state.strip().casefold(),"unsupported"))
         add("gleif",row.get("leiCode"))
         identifiers=row.get("identifier")
         identifiers=identifiers if isinstance(identifiers,list) else [identifiers]
@@ -112,7 +149,11 @@ def claims(soup,url):
             if isinstance(label,str):
                 mapped={"lei":"gleif","legal entity identifier":"gleif","companies house":"companies_house",
                         "uk company number":"companies_house","abn":"abn","australian business number":"abn",
-                        "siren":"siren","nzbn":"nzbn","new zealand business number":"nzbn"}.get(label.casefold().strip())
+                        "siren":"siren","nzbn":"nzbn","new zealand business number":"nzbn",
+                        "uscc":"uscc","unified social credit code":"uscc","统一社会信用代码":"uscc",
+                        "new york dos id":"us_ny","nys dos id":"us_ny",
+                        "colorado secretary of state entity id":"us_co","colorado sos entity id":"us_co",
+                        "texas secretary of state file number":"us_tx","texas sos file number":"us_tx"}.get(label.casefold().strip())
                 if mapped:
                     add(mapped,item.get("value"))
     path=urlsplit(url).path
@@ -137,10 +178,66 @@ def claims(soup,url):
         if host.endswith(".uk") or countries=={"GB"}:
             for number in UK_GENERIC.findall(value):
                 add("companies_house",number)
-    return {"ids":{name:sorted(values) for name,values in ids.items() if values},"names":sorted(names)}
+    result={"ids":{name:sorted(values) for name,values in ids.items() if values},"names":sorted(names)}
+    if us_states:
+        result["us_states"]=sorted(us_states)
+    if countries.intersection({"US","CN"}):
+        result["registry_countries"]=sorted(countries.intersection({"US","CN"}))
+    return result
+
+
+def _state_request(name,number,advertised_name=None):
+    url,id_field,name_field,fields=STATE_APIS[name]
+    params={"$select":fields,"$limit":2}
+    if number:
+        if not valid_id(name,number):
+            return None
+        params[id_field]=number
+    elif corporate_name(advertised_name):
+        value=" ".join(advertised_name.split()).upper().replace("'","''")
+        params["$where"]="upper("+name_field+")='"+value+"'"
+    else:
+        return None
+    rows=provider_json(url,params=params,deadline=5,maximum=32*1024,array_response=True)
+    if not isinstance(rows,list) or len(rows)!=1 or not isinstance(rows[0],dict):
+        return None
+    row=rows[0]
+    if not valid_id(name,row.get(id_field)) or (number and row.get(id_field)!=number):
+        return None
+    if not number and normal_name(row.get(name_field))!=normal_name(advertised_name):
+        return None
+    return row
+
+
+def _china_search(code):
+    # Exact registration number from the merchant's own public disclosure.
+    # GLEIF is NOT the complete government register.
+    if not valid_id("uscc",code):
+        return None
+    data=provider_json(GLEIF_API,params={"filter[entity.registeredAs]":code,
+        "filter[entity.legalAddress.country]":"CN","page[size]":10},deadline=5,maximum=512*1024)
+    rows=data.get("data")
+    if not isinstance(rows,list) or len(rows)!=1 or data.get("meta",{}).get("pagination",{}).get("total")!=1:
+        return None
+    row=rows[0]
+    if not isinstance(row,dict):
+        return None
+    attrs=row.get("attributes",{})
+    if not isinstance(attrs,dict) or not valid_id("gleif",row.get("id")) or attrs.get("lei")!=row["id"]:
+        return None
+    return attrs if _china_match(attrs,code) else None
+
+
+def _china_match(data,code):
+    entity=data.get("entity",{})
+    return (isinstance(entity,dict) and entity.get("registeredAs")==code
+            and entity.get("jurisdiction")=="CN"
+            and entity.get("registeredAt",{}).get("id")=="RA000092")
 
 
 def _request(name,number,key=None):
+    if name in STATE_APIS:
+        return _state_request(name,number)
     if not valid_id(name,number):
         raise ValueError("Invalid register identifier.")
     if name=="gleif":
@@ -191,7 +288,9 @@ def _gleif_search(name):
 
 
 def probe(name,key=None):
-    _request(name,FIXTURES[name],key)
+    data=_request(name,FIXTURES[name],key)
+    if name in STATE_APIS and (not data or not _record(name,data)):
+        raise ValueError("No usable public corporate record returned.")
 
 
 def _record(name,data):
@@ -206,7 +305,28 @@ def _record(name,data):
                 or active not in {"ACTIVE","INACTIVE"} or registration.get("corroborationLevel")!="FULLY_CORROBORATED"):
             return None
         return company,"entity "+active.lower()+"; LEI record "+status
-    if name=="companies_house":
+    if name=="us_ny":
+        if data.get("entity_type") not in {"DOMESTIC BUSINESS CORPORATION","FOREIGN BUSINESS CORPORATION",
+            "DOMESTIC LIMITED LIABILITY COMPANY","FOREIGN LIMITED LIABILITY COMPANY","DOMESTIC BENEFIT CORPORATION"}:
+            return None
+        company=data.get("current_entity_name")
+        status="listed in the active corporations dataset"
+    elif name=="us_co":
+        if data.get("entitytype") not in {"DPC","FPC","DLLC","FLLC"}:
+            return None
+        company=data.get("entityname")
+        status={"Good Standing":"good standing","Delinquent":"delinquent","Administratively Dissolved":"administratively dissolved",
+                "Dissolved":"dissolved","Withdrawn":"withdrawn"}.get(data.get("entitystatus"))
+    elif name=="us_tx":
+        # Comptroller publication: corporate types only, SOS/COA file numbers,
+        # never taxpayer identifiers, individual owners or Comptroller-only IDs.
+        if data.get("taxpayer_organizational_type") not in {"C","CF","CI","CL","CT","L"} or data.get("record_type_code") not in {"U","V"}:
+            return None
+        company=data.get("taxpayer_name")
+        status={"A":"active right to transact business in Texas", "D":"active; eligible for termination or withdrawal",
+                "N":"right to transact forfeited","I":"franchise tax involuntarily ended",
+                "U":"franchise tax not established"}.get(data.get("right_to_transact_business_code"))
+    elif name=="companies_house":
         if data.get("type") not in UK_TYPES or data.get("partial_data_available"):
             return None
         company,status=data.get("company_name"),UK_STATUSES.get(data.get("company_status"))
@@ -218,23 +338,32 @@ def _record(name,data):
         if data.get("statut_diffusion")!="O" or not re.fullmatch(r"5\d{3}",str(data.get("nature_juridique"))):
             return None
         company,status=data.get("nom_raison_sociale"),{"A":"active","C":"ceased"}.get(data.get("etat_administratif"))
-    return (company,status) if normal_name(company) and status else None
+    return (company,status) if (corporate_name(company) if name in STATE_APIS else normal_name(company)) and status else None
 
 
-def lookup(name,number,advertised_name,key=None,reserve_security=None):
-    if number is None and (name!="gleif" or not corporate_name(advertised_name)):
+def lookup(name,number,advertised_name,key=None,reserve_security=None,*,china_code=None):
+    if china_code is not None and (name!="gleif" or not valid_id("uscc",china_code)):
+        return None
+    if number is None and not (china_code or ((name=="gleif" or name in STATE_APIS) and corporate_name(advertised_name))):
         return None
     if number is not None and not valid_id(name,number):
         return None
     if reserve_security is not None and not reserve_security(name):
         raise SecurityAllowance()
     try:
-        data=_request(name,number,key) if number else _gleif_search(advertised_name)
+        if name in STATE_APIS:
+            data=_state_request(name,number,advertised_name)
+        elif number:
+            data=_request(name,number,key)
+        elif china_code:
+            data=_china_search(china_code)
+        else:
+            data=_gleif_search(advertised_name)
     except ProviderHTTPError as exc:
         if exc.status==404:
             return None
         raise
-    if not data:
+    if not data or (china_code and not _china_match(data,china_code)):
         return None
     record=_record(name,data)
     if not record:
@@ -244,12 +373,31 @@ def lookup(name,number,advertised_name,key=None,reserve_security=None):
     if key and (key in company or base64.b64encode((key+":").encode("ascii")).decode("ascii") in company):
         return None
     if advertised_name and normal_name(company)!=normal_name(advertised_name):
-        return {"source":LABELS[name],"url":LINKS[name],"signals":[],
-                "facts":["The register returned a different legal name from the shop's published legal name. Check the actual business before paying."]}
-    identifier=number or data.get("lei")
+        # Chinese legal names may legitimately differ from published English
+        # translations. Compare only exact registry-provided alternate names.
+        alternate=[]
+        if china_code:
+            entity=data.get("entity",{})
+            for field in ("otherNames","transliteratedOtherNames"):
+                rows=entity.get(field)
+                if isinstance(rows,list):
+                    alternate.extend(normal_name(row.get("name")) for row in rows[:30] if isinstance(row,dict))
+        if normal_name(advertised_name) not in alternate:
+            message=("The Chinese registration number matches a GLEIF record, but the published company name could not be matched exactly. Translations may differ; confirm the legal name before paying."
+                     if china_code else "The register returned a different legal name from the shop's published legal name. Check the actual business before paying.")
+            return {"source":LABELS[name],"url":LINKS[name],"signals":[],"facts":[message]}
+    identifier=number or (data.get(STATE_APIS[name][1]) if name in STATE_APIS else data.get("lei"))
     fact=("The register lists "+company+" ("+identifier+"); status: "+status+"."
           if advertised_name else "The advertised registration identifier "+identifier+" is listed for "+company+"; status: "+status+".")
-    return {"source":LABELS[name],"url":LINKS[name],"signals":["registry_record_found"],
+    if china_code:
+        fact+=" The GLEIF record matches Chinese Unified Social Credit Code "+china_code+"."
+    signals=["registry_record_found"]
+    # A direct identifier with an explicit non-active corporate status merits
+    # a caution, never a scam verdict or a claim about website ownership.
+    if number and name in STATE_APIS and status in {"delinquent","administratively dissolved","dissolved","withdrawn",
+            "right to transact forfeited","franchise tax involuntarily ended","active; eligible for termination or withdrawal"}:
+        signals.append("registry_registration_concern")
+    return {"source":LABELS[name],"url":LINKS[name],"signals":signals,
             "facts":[fact,"The register does not establish that this website belongs to the business. Registration alone does not establish shopping reliability."]}
 
 
@@ -265,6 +413,9 @@ def collect(evidence,settings,reserve_security):
     unique_names={normal_name(n) for n in names}
     advertised_name=next(iter(names)) if len(unique_names)==1 else None
     result,gaps=[],[]
+    us_states={n for c in claimed for n in c.get("us_states",[])}
+    countries={n for c in claimed for n in c.get("registry_countries",[])}
+    china_codes={n for c in claimed for n in c.get("ids",{}).get("uscc",[]) if valid_id("uscc",n)}
     configured,eligible=False,False
     for name in LABELS:
         key=provider_setting(KEYS[name],settings) if name in KEYS else None
@@ -273,15 +424,17 @@ def collect(evidence,settings,reserve_security):
             continue
         configured=True
         numbers={n for c in claimed for n in c.get("ids",{}).get(name,[]) if valid_id(name,n)}
-        if len(numbers)>1 or len(unique_names)>1:
+        if len(numbers)>1 or len(unique_names)>1 or (name=="gleif" and len(china_codes)>1):
             gaps.append(LABELS[name]+": conflicting published business details; no lookup sent.")
             continue
         number=next(iter(numbers),None)
-        if number is None and not (name=="gleif" and advertised_name):
+        china_code=next(iter(china_codes),None) if name=="gleif" else None
+        if number is None and not (china_code or (advertised_name and
+                (name=="gleif" or (name in STATE_APIS and us_states=={name})))):
             continue
         eligible=True
         try:
-            row=lookup(name,number,advertised_name,key,reserve_security)
+            row=lookup(name,number,advertised_name,key,reserve_security,**({"china_code":china_code} if china_code else {}))
             if row:
                 result.append(row)
             else:
@@ -290,6 +443,12 @@ def collect(evidence,settings,reserve_security):
             gaps.append(LABELS[name]+": ShopSleuth allowance used; no request sent.")
         except Exception:
             gaps.append(LABELS[name]+": register lookup unavailable.")
+    if configured and (china_codes or "CN" in countries):
+        result.append({"source":"China national enterprise register","url":CHINA_REGISTER,"signals":[],"_reference_only":True,
+            "facts":["China's official register can be searched using the published legal name or Unified Social Credit Code. ShopSleuth has not searched this register directly; the global LEI check covers only businesses in that database."]})
+    if configured and "US" in countries and not any(row["source"] in {LABELS[name] for name in STATE_APIS} and row["signals"] for row in result):
+        result.append({"source":"US state business registers","url":US_STATE_DIRECTORY,"signals":[],"_reference_only":True,
+            "facts":["US company registrations are generally held by individual states. Use the official state directory if a direct lookup was not available. No state record is implied by this link."]})
     if configured and not eligible and not gaps:
         gaps.append("No exact business details were found for the enabled international registers. Not all businesses are covered.")
     return result,gaps

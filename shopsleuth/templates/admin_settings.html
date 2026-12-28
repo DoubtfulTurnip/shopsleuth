@@ -63,7 +63,7 @@
     </section>
     {% for section_id, section_title, providers in [
       ('search-tools', 'Search & AI', [('searxng', 'Local search (SearXNG)'), ('brave', 'Brave Search'), ('openrouter', 'OpenRouter'), ('openai', 'OpenAI (direct)'), ('groq', 'Groq (direct)'), ('ollama', 'Ollama (local)')]),
-      ('security-reputation', 'Security & reputation', [('web_risk', 'Google Web Risk'), ('urlscan', 'urlscan.io'), ('checkphish', 'CheckPhish (new scan)'), ('phishtank', 'PhishTank (phishing link list)'), ('urlhaus', 'URLhaus (malware link list)'), ('dns_context', 'Google Public DNS (domain details)'), ('rdap_context', 'Domain registration (RDAP)'), ('gleif', 'Global business identifiers (GLEIF)'), ('nzbn', 'New Zealand (NZBN)'), ('companies_house', 'United Kingdom (Companies House)'), ('abn', 'Australia (ABN Lookup)'), ('siren', 'France (Business register)')])
+      ('security-reputation', 'Security & reputation', [('web_risk', 'Google Web Risk'), ('urlscan', 'urlscan.io'), ('checkphish', 'CheckPhish (new scan)'), ('phishtank', 'PhishTank (phishing link list)'), ('urlhaus', 'URLhaus (malware link list)'), ('dns_context', 'Google Public DNS (domain details)'), ('rdap_context', 'Domain registration (RDAP)'), ('gleif', 'Global business identifiers (GLEIF)'), ('nzbn', 'New Zealand (NZBN)'), ('companies_house', 'United Kingdom (Companies House)'), ('abn', 'Australia (ABN Lookup)'), ('siren', 'France (Business register)'), ('us_ny', 'United States (New York)'), ('us_co', 'United States (Colorado)'), ('us_tx', 'United States (Texas)')])
     ] %}
     <section class="admin-section" aria-labelledby="{{ section_id }}" data-admin-section="{{ section_id }}">
     <h2 id="{{ section_id }}" tabindex="-1">{{ section_title }}</h2>
@@ -96,7 +96,10 @@
         'gleif': 'Free lookup / no account',
         'companies_house': 'Free service / API key',
         'abn': 'Free service / registration GUID',
-        'siren': 'Free lookup / no account'
+        'siren': 'Free lookup / no account',
+        'us_ny': 'Free lookup / no account',
+        'us_co': 'Free lookup / no account',
+        'us_tx': 'Free lookup / no account'
       }[name] }}</span>
       {% endif %}</summary>
       <form method="post" action="{{ url_for('admin_settings') }}" autocomplete="off" class="integration-settings" data-provider="{{ name }}" hidden>
@@ -109,9 +112,11 @@
       {% elif name == 'rdap_context' %}
       <p>Look up when a website domain was registered worldwide using the official <a href="https://www.icann.org/en/contracted-parties/registry-operators/registration-data-access-protocol/information-for-rdap-users-31-08-2018-en" target="_blank" rel="noopener noreferrer">registration lookup protocol</a>. Sends only the registered domain; no registrant contact details are kept. Available where the country or domain registry offers RDAP. Domain age does not prove a shop is reliable.</p>
       {% elif name == 'gleif' %}
-      <p>Searches the <a href="https://www.gleif.org/en/lei-data/gleif-api/" target="_blank" rel="noopener noreferrer">global Legal Entity Identifier register</a> using a business's published LEI or exact corporate legal name. Many ordinary retailers have no LEI. No shopper link or notes are sent.</p>
+      <p>Searches the <a href="https://www.gleif.org/en/lei-data/gleif-api/" target="_blank" rel="noopener noreferrer">global Legal Entity Identifier register</a> using a published company LEI, exact corporate legal name or a Chinese Unified Social Credit Code. Many businesses have no LEI. For full Chinese registration, use the <a href="https://www.gsxt.gov.cn/index.html" target="_blank" rel="noopener noreferrer">official national register</a>; ShopSleuth cannot query it directly. No shopper link or notes are sent.</p>
       {% elif name == 'siren' %}
       <p>Looks up a published French SIREN company number using the <a href="https://recherche-entreprises.api.gouv.fr/docs/" target="_blank" rel="noopener noreferrer">official French business search API</a>. No account is required.</p>
+      {% elif name in ('us_ny','us_co','us_tx') %}
+      <p>Looks up a company using a published state registration number or its exact legal name and published state address. {% if name == 'us_ny' %}<a href="https://data.ny.gov/Economic-Development/Active-Corporations-Beginning-1800/n9v6-gdp6" target="_blank" rel="noopener noreferrer">New York's active corporations dataset</a> covers listed active entities only.{% elif name == 'us_co' %}<a href="https://data.colorado.gov/Business/Business-Entities-in-Colorado/4ykn-tg5h" target="_blank" rel="noopener noreferrer">Colorado's business register</a> includes recorded status.{% else %}<a href="https://data.texas.gov/dataset/Active-Franchise-Taxpayers/9cir-efmm" target="_blank" rel="noopener noreferrer">Texas franchise taxpayer records</a> report a company's recorded right to transact business.{% endif %} No account is required. For other states, use the <a href="https://www.sba.gov/counseling/launch-your-business/state-registration-lookup" target="_blank" rel="noopener noreferrer">official state directory</a>.</p>
       {% elif name == 'ollama' %}
       <label>Installed model <input name="model" type="text" maxlength="128" placeholder="model:tag"></label>
       <button type="button" class="secondary" data-direct-models>Refresh model list</button>
@@ -140,13 +145,13 @@
       <label><input name="enabled" type="checkbox"> Search previous scans</label>
       <p class="field-help">Searches urlscan.io's own database of previously published scans, using only the website name. No new scan is requested.</p>
       {% endif %}
-      {% if name in ('web_risk','urlscan','nzbn','gleif','companies_house','abn','siren','phishtank','urlhaus') %}
+      {% if name in ('web_risk','urlscan','nzbn','gleif','companies_house','abn','siren','us_ny','us_co','us_tx','phishtank','urlhaus') %}
       <label>{{ "Searches per day" if name == "urlscan" else ("Monthly" if name == "web_risk" else "Daily") + (" feed downloads cap" if name in ("phishtank","urlhaus") else " lookup requests cap") }}
-      <input name="request_limit" type="number" min="0" max="{{ {'web_risk':1000000,'urlscan':10000,'nzbn':10000,'gleif':10000,'companies_house':10000,'abn':10000,'siren':10000,'phishtank':288,'urlhaus':288}[name] }}" step="1"></label>
+      <input name="request_limit" type="number" min="0" max="{{ {'web_risk':1000000,'urlscan':10000,'nzbn':10000,'gleif':10000,'companies_house':10000,'abn':10000,'siren':10000,'us_ny':10000,'us_co':10000,'us_tx':10000,'phishtank':288,'urlhaus':288}[name] }}" step="1"></label>
       <p class="field-help" data-security-usage role="status">Usage not loaded.</p>
       <p class="field-help">Zero stops requests. {% if name in ("phishtank","urlhaus") %}Checking a saved list does not count as a download.{% endif %}</p>
       {% endif %}
-      {% if name in ('web_risk','urlscan','urlscan_private','checkphish','phishtank','urlhaus','nzbn','gleif','companies_house','abn','siren') %}
+      {% if name in ('web_risk','urlscan','urlscan_private','checkphish','phishtank','urlhaus','nzbn','gleif','companies_house','abn','siren','us_ny','us_co','us_tx') %}
 
       {% elif name in ('dns_context','rdap_context') %}
       <p class="field-help">Public service, no provider account needed. Public-service limits still apply.</p>
@@ -207,7 +212,7 @@
       <details class="security-danger"><summary>Turn off or remove</summary>
         <div class="app-limit-actions">
           <button type="button" class="danger" data-disable>{{ 'Turn off both checks' if name == 'urlscan' else 'Disable provider' }}</button>
-          {% if name not in ('searxng', 'ollama', 'dns_context', 'rdap_context', 'gleif', 'siren') %}<button type="button" class="danger" data-remove>{{ 'Remove key and turn off both checks' if name == 'urlscan' else 'Remove credential and disable provider' }}</button>{% endif %}
+          {% if name not in ('searxng', 'ollama', 'dns_context', 'rdap_context', 'gleif', 'siren', 'us_ny', 'us_co','us_tx') %}<button type="button" class="danger" data-remove>{{ 'Remove key and turn off both checks' if name == 'urlscan' else 'Remove credential and disable provider' }}</button>{% endif %}
         </div>
       </details>
       </form>
