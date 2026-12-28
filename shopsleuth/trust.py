@@ -21,6 +21,10 @@ def assessment(evidence, merchant, customer_experience):
     elif corroborated:
         business={"status":"corroborated","label":"Business identity supported",
                   "detail":"Cross-checked sources support a connection to the shop. That does not guarantee the seller or purchase is reliable."}
+    elif any("merchant_directory_match" in row.get("signals",[]) for row in evidence):
+        business={"status":"reported","label":"Website listed by public authority",
+                  "detail":"A government directory links to this website. The legal operator and reliability of the shop remain unconfirmed."}
+        identity_ids.extend(row["id"] for row in evidence if row.get("id") and "merchant_directory_match" in row.get("signals",[]))
     elif identity.get("status")=="reported":
         business={"status":"reported","label":"Business details reported",
                   "detail":"A source names the business or reports a relationship. We could not independently confirm the operator."}
@@ -98,7 +102,7 @@ def next_step(shopping, signals):
     if rating is not None and rating<75:
         return "Read recent complaints about delivery and refunds. Check the seller's refund policy and use a payment method with buyer protection."
     if product.get("applicable") and not product.get("listing") and (shopping.get("listings") or shopping.get("possible_matches")):
-        return "Open the possible matches below and compare the exact model, pack size and total delivered price. Do not assume they are identical."
+        return "Verify the seller and returns first. Open possible matches and compare the exact model, pack size and delivered price."
     if identity!="corroborated":
         return "Before paying, verify who runs the shop and check its contact details and returns policy. Use a seller you can verify if unsure."
     if product.get("listing", {}) and product["listing"].get("stock")=="OutOfStock":

@@ -243,3 +243,18 @@ class MerchantV018Tests(TestCase):
         self.assertEqual(result[0]["signals"],[])
         with patch.object(research,"query_links",return_value=hits), patch.object(merchant,"fetch",side_effect=ValueError("HTTP 403")):
             self.assertEqual(merchant.collect(HOME,(),SETTINGS,["identity","policies"],False),[])
+
+    def test_official_directory_reports_domain_without_legal_ownership(self):
+        from shopsleuth import trust
+        url="https://www.supergold.govt.nz/offers/123"
+        page='<main><h2>About Fixture Shop</h2><div><div>Website</div><div><a href="'+HOME+'">'+DOMAIN+'</a></div></div></main>'
+        item=evidence(page,url)
+        self.assertEqual(item["signals"],["merchant_directory_match"])
+        self.assertNotIn("merchant_domain_corroborated",item["signals"])
+        t=trust.assessment([{**item,"id":"E1"}],{"identity":{"status":"unknown"}},{})
+        self.assertEqual(t["identity"]["label"],"Website listed by public authority")
+        self.assertEqual(t["identity"]["evidence_ids"],["E1"])
+        self.assertIsNone(evidence(page.replace("Website","Other link"),url))
+        self.assertIsNone(evidence(page.replace(HOME,"https://evil.example/"),url))
+        self.assertFalse(merchant._official_directory("https://supergold.govt.nz.evil.example/offers/123"))
+        self.assertTrue(any(link==url for link,_ in merchant.candidate_rows([row(url,"Fixture Shop")],DOMAIN,(),False)))

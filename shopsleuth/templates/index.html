@@ -43,13 +43,10 @@
     <header class="desk-heading">
       <p class="section-label desk-kicker"><span aria-hidden="true"></span> Shop smarter</p>
       <h1 id="page-title">Check the shop<br class="desktop-break"> <span>before you buy.</span></h1>
-      <p>Found something you love? Check who is selling it, what others say, and whether there is a better offer.</p>
+      <p>{% if signed_in %}Check the seller, reviews and better offers.{% else %}Found something you love? Check who is selling it, what others say, and whether there is a better offer.{% endif %}</p>
     </header>
     {% if signed_in %}
-    <section class="checker" aria-labelledby="checker-title">
-      <div class="checker-heading">
-        <h2 id="checker-title">Check a shop or product</h2>
-      </div>
+    <section class="checker" aria-labelledby="page-title">
         <form id="investigate">
           <label for="url">Website or product URL</label>
           <div class="field">
@@ -57,7 +54,7 @@
                    aria-describedby="url-help" placeholder="example.co.nz or a product link" maxlength="2048" required>
             <button type="submit">Check this link</button>
           </div>
-          <p class="field-help" id="url-help">Paste a shop address or product link, not an account or checkout page.</p>
+          <p class="field-help" id="url-help">Use a shop or product link, not an account or checkout page.</p>
           <div id="precheck-details" class="search-extras">
             <div class="source-field">
               <label for="precheck-source">Where did you see it? <span>(optional)</span></label>
@@ -81,7 +78,7 @@
             {% endif %}
             <p id="precheck-conflict" class="field-help" role="status" hidden>Choose either where you discovered the item or external security scans, not both.</p>
           </div>
-          <p class="field-help optional-during-check">Product and shopping country are detected automatically.</p>
+          <p class="field-help optional-during-check">Product and country detected for you.</p>
         </form>
         <button id="another-check" class="secondary" type="button" hidden>Check another link</button>
         <div id="progress-panel" class="progress-panel" data-state="idle" hidden>

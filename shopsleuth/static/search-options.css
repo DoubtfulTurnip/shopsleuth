@@ -214,3 +214,37 @@
   .inspection-desk:not(.signed-out-desk) .desk-guide { align-self:start; }
   .inspection-desk:not(.signed-out-desk) .landing-editorial { margin:0 0 1.3rem; }
 }
+
+/* Put the entire primary search within the initial viewport on common phones
+   and laptops. Secondary guidance and statistics remain in natural document
+   flow; large text, expanded help and small/zoomed viewports can still scroll. */
+.inspection-desk:not(.signed-out-desk):not([data-stage="checking"]):not([data-stage="report"]) {
+  padding-block-start:clamp(1rem,3vw,2rem);
+  row-gap:1rem;
+}
+.inspection-desk:not(.signed-out-desk) .desk-heading { padding-block:0; }
+.inspection-desk:not(.signed-out-desk) .desk-heading > p:last-child { margin-top:.4rem; }
+.inspection-desk:not(.signed-out-desk) #investigate .search-extras { margin-top:.8rem; padding-top:.7rem; gap:.55rem; }
+.inspection-desk:not(.signed-out-desk) #investigate .optional-during-check { margin-top:.45rem; }
+@media(max-width:36rem) {
+  .inspection-desk:not(.signed-out-desk):not([data-stage="checking"]):not([data-stage="report"]) { padding-block-start:.8rem; gap:.65rem; }
+  .inspection-desk:not(.signed-out-desk) .checker:has(#investigate:not([hidden])) { padding:.8rem; }
+  .inspection-desk:not(.signed-out-desk) #investigate .field { gap:.5rem; }
+  .inspection-desk:not(.signed-out-desk) #investigate .field button { min-height:44px; }
+  .inspection-desk:not(.signed-out-desk) #investigate .search-extras { margin-top:.65rem; padding-top:.55rem; }
+}
+@media(min-width:57rem) and (max-height:850px) {
+  .inspection-desk:not(.signed-out-desk) .desk-heading h1 { font-size:clamp(2.5rem,4.65vw,3.75rem); }
+  .inspection-desk:not(.signed-out-desk) .landing-editorial { margin-bottom:.7rem; }
+  .inspection-desk:not(.signed-out-desk) .investigation-art { max-height:190px; }
+  .inspection-desk:not(.signed-out-desk) .guide-steps { margin-top:.65rem; }
+  .inspection-desk:not(.signed-out-desk) .guide-steps li { padding-block:.55rem; }
+}
+
+@media(max-width:22rem) {
+  .inspection-desk:not(.signed-out-desk) .desk-heading h1 { font-size:1.75rem; }
+  .inspection-desk:not(.signed-out-desk) #investigate .field input { min-height:44px; padding-block:.55rem; }
+  .inspection-desk:not(.signed-out-desk) .checker:has(#investigate:not([hidden])) { padding:.7rem; }
+  .inspection-desk:not(.signed-out-desk) #investigate .search-extras { margin-top:.5rem; padding-top:.45rem; }
+  .inspection-desk:not(.signed-out-desk) #investigate .optional-during-check { margin-top:.3rem; }
+}

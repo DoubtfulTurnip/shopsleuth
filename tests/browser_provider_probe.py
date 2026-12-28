@@ -151,23 +151,25 @@ def exercise(browser, base, width):
     expect(scan.locator(".provider-state")).to_have_text("Off")
     scan.locator(":scope > summary").click()
     expect(page.get_by_role("heading",name="Business registration")).to_be_visible()
-    for name in ("gleif","siren","companies_house","abn"):
+    for name in ("gleif","siren","us_ny","us_co","us_tx","companies_house","abn"):
         card=page.locator(f"details:has(form[data-provider='{name}'])")
         card.locator(":scope > summary").click()
-        expect(card.locator("input[type=password]")).to_have_count(0 if name in ("gleif","siren") else 1)
+        expect(card.locator("input[type=password]")).to_have_count(0 if name in ("gleif","siren","us_ny","us_co","us_tx") else 1)
         expect(card.get_by_label("Daily lookup requests cap")).to_be_visible()
         expect(card.get_by_role("button",name="Test connection")).to_be_visible()
         expect(card.locator("[data-security-usage]")).not_to_have_text("Usage not loaded.")
-        if name=="gleif":
+        if name in ("gleif","us_ny","us_co","us_tx"):
             card.get_by_label("Enable this provider").check()
             card.get_by_label("Daily lookup requests cap").fill("7")
             card.get_by_role("button",name="Save changes").click()
             expect(card.locator(".provider-state")).to_have_text("On")
             expect(card.get_by_label("Daily lookup requests cap")).to_have_value("7")
         assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+        if name in ("us_ny","us_co","us_tx") and os.environ.get("SHOP_REGISTRY_PREVIEW"):
+            card.screenshot(path=os.path.join(os.environ["SHOP_REGISTRY_PREVIEW"],f"{name}-{width}.png"),animations="disabled")
         card.locator(":scope > summary").click()
     for name in (n for n in PROVIDERS if n != "urlscan_private"):
-        security = name in ("web_risk","urlscan","phishtank","urlhaus","checkphish","urlscan_private","dns_context","rdap_context","nzbn","gleif","companies_house","abn","siren")
+        security = name in ("web_risk","urlscan","phishtank","urlhaus","checkphish","urlscan_private","dns_context","rdap_context","nzbn","gleif","companies_house","abn","siren","us_ny","us_co","us_tx")
         reveal_admin_menu(page)
         page.get_by_role("link",name="Security & reputation" if security else "Search & AI").click()
         card = page.locator(f"details:has(form[data-provider='{name}'])")

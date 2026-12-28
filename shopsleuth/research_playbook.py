@@ -104,7 +104,7 @@ def summary_messages(data, *, repair=False, allowed_ids=()):
         {"role":"system","content":PLAYBOOK + " Choose only the single most useful observation or contradiction for this shopper. "
          "Do not list all checks or repeat every rating. Use one short, plain sentence (aim for 120-180 characters; "
          "hard maximum 260 characters including spaces). Mention what we could not verify if it materially affects that observation. "
-         "Distinguish a listed price or retailer-published rating from checkout verification or independent reviews; do not describe an observed listing as missing. "
+         "Distinguish the submitted shop and original product from each other retailer's candidate listing. Do not quote prices, price differences, numerical scores or unverified product identities in the summary: the structured report presents those with explicit attribution. A candidate listing is not the original product, even if its title agrees. Do not describe an observed listing as missing. "
          "If evidence is insufficient, give one specific next check. Put supporting evidence IDs in evidence_ids, not in the sentence. "
          "Cite only the one to three most relevant supplied IDs; never treat model memory as evidence. Do not assign a safety score or definitive verdict. "
          'Return exactly {"summary":"The shop publishes a returns policy, but its current business operator remains unconfirmed.","evidence_ids":["E1"]} '

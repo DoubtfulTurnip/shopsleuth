@@ -20,7 +20,7 @@ const healthStatus = document.querySelector("#health-status");
 const refreshHealth = document.querySelector("#refresh-health");
 
 const localProviders = new Set(["searxng", "ollama", "firecrawl", "browserless"]);
-const securityProviders = new Set(["web_risk", "urlscan", "urlscan_private", "checkphish", "phishtank", "urlhaus", "dns_context", "rdap_context", "nzbn", "gleif", "companies_house", "abn", "siren"]);
+const securityProviders = new Set(["web_risk", "urlscan", "urlscan_private", "checkphish", "phishtank", "urlhaus", "dns_context", "rdap_context", "nzbn", "gleif", "companies_house", "abn", "siren", "us_ny", "us_co","us_tx"]);
 
 function lockField(control, variable, editable, hint = null, detail = "", source = "unset", credential = null) {
   if (!control) return;
@@ -160,9 +160,14 @@ function show(settings) {
   appearance.hidden = false;
   const login = settings.app.login_button_text;
   appearance.elements.login_button_text.value = login.value;
+  document.querySelector("#login-label-preview").textContent = login.value;
   const labelHint = document.querySelector("#login-label-source");
   lockField(appearance.elements.login_button_text, login.env, settings.editable, labelHint,
     login.env && login.invalid ? "The app is using a safe default because this value is invalid." : "", login.source);
+  if (!login.env && settings.editable) {
+    labelHint.hidden = false;
+    labelHint.textContent = login.source === "admin" ? "Saved in the admin panel." : "Using the built-in default label.";
+  }
   lockAppButtons(appearance, settings.editable && !login.env);
   for (const field of appFields) {
     const control = appForm.elements[field];
@@ -682,6 +687,69 @@ document.querySelector("#reset-login-label").addEventListener("click", async () 
   if (await confirmAction("Restore default label?", "The saved sign-in label will be removed.", "Restore default")) saveAppLimits({login_button_text: null}, appearance, appearanceStatus, "Default restored.", true);
 });
 
+async function iconRequest(body, confirmed = false) {
+  const response = await fetch("/api/admin/login-icon", body === undefined ? {} : {
+    method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrfToken,
+      ...(confirmed ? {"X-Confirm-Destructive": "yes"} : {})}, body: JSON.stringify(body)
+  });
+  const data = await response.json().catch(() => ({}));
+  if ([401, 403].includes(response.status)) throw new Error("Administrator permission is required. Sync your account or sign in again.");
+  if (!response.ok) throw new Error(data.error || "The icon could not be saved. Try again.");
+  return data;
+}
+
+const iconForm = document.getElementById("login-icon-form");
+const iconStatus = document.getElementById("login-icon-status");
+let iconSettings;
+function showIcon(data) {
+  iconSettings = data;
+  iconForm.hidden = false;
+  const locked = Boolean(data.env);
+  const file = document.getElementById("login-icon-file");
+  const hint = document.getElementById("login-icon-source");
+  lockField(file, data.env, true, hint, locked && !data.configured
+    ? "The configured image is unavailable." : "", data.source === "WebUI" ? "admin" : data.source);
+  if (!locked) {
+    hint.hidden = false;
+    hint.textContent = data.configured ? "Saved in the admin panel." : "No icon configured.";
+  }
+  document.getElementById("login-icon-preview").hidden = !data.configured;
+  if (data.configured) document.getElementById("login-icon-preview").src = "/login-icon?v=" + Date.now();
+  document.getElementById("login-icon-remove").disabled = locked || !data.configured;
+  iconForm.querySelector('button[type="submit"]').disabled = locked;
+}
+async function setIcon(image, confirmed=false) {
+  if (!iconSettings || iconSettings.env) return;
+  iconStatus.textContent = "Saving icon.";
+  try {
+    showIcon(await iconRequest({image}, confirmed));
+    document.getElementById("login-icon-file").value = "";
+    iconStatus.textContent = image === null ? "Icon removed." : "Icon saved.";
+  } catch (error) { iconStatus.textContent = error.message; }
+}
+iconForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const file = document.getElementById("login-icon-file").files[0];
+  if (!file || file.size > 256 * 1024) {
+    iconStatus.textContent = "Choose a PNG, JPEG or WebP image under 256 KB.";
+    return;
+  }
+  const replacing = Boolean(iconSettings?.configured);
+  if (replacing && !await confirmAction("Replace login icon?", "The current image will be replaced.", "Replace icon")) return;
+  const reader = new FileReader();
+  reader.onload = () => setIcon(String(reader.result).split(",")[1], replacing);
+  reader.onerror = () => {iconStatus.textContent = "Could not read the image.";};
+  reader.readAsDataURL(file);
+});
+document.getElementById("login-icon-remove").addEventListener("click", async () => {
+  if (await confirmAction("Remove login icon?", "The saved image will be removed.", "Remove icon")) await setIcon(null, true);
+});
+iconRequest().then(showIcon).catch(error => {
+  iconForm.hidden = false;
+  iconStatus.textContent = error.message;
+  for (const field of iconForm.elements) field.disabled = true;
+});
+
 const workerLabels = {
   recent: "Recently checked in",
   busy_unconfirmed: "Job marked running; check-in delayed",
@@ -810,7 +878,7 @@ const diagnosticLabels = {
   success: ["Completed", "A product listing was found, or an AI explanation passed validation.", "This is evidence of a completed operation, not proof of a reliable shop.", "No action unless other outcomes need attention."],
   no_product: ["Page read; no product found", "The page returned but no recognizable product listing was found.", "Shop-only links and pages without structured product information can produce this result.", "Review whether product pages need an approved renderer; do not bypass a refusal."],
   refused: ["Request refused", "The retailer or renderer blocked or challenged the request.", "Some shops deliberately restrict automated reads; fewer product details may be available.", "Respect the refusal. Use independent sources; do not force another renderer."],
-  rate_limit: ["Request limit reached", "A service returned HTTP 429.", "Some details may be missing until the service allows requests again.", "Check provider usage and try later; avoid repeated tests."],
+  rate_limit: ["Request limit reached", "The service is limiting requests (HTTP 429).", "Some details may be missing until the service allows requests again.", "Check provider usage and try later; avoid repeated tests."],
   auth: ["Access rejected", "A provider returned an authentication or access rejection.", "That source may be omitted from results.", "Check the saved credential, region and account permissions."],
   network: ["Connection unavailable", "The service could not be reached or the connection could not complete.", "Some evidence may be missing.", "Check the service address, DNS and permitted network route."],
   timeout: ["Timed out", "The request did not complete within its time limit.", "Results may rely on other evidence.", "Check service load and responsiveness. Do not repeatedly retry."],
@@ -836,41 +904,76 @@ function diagElement(tag, value) {
   node.textContent = value;
   return node;
 }
+const diagnosticSuccess = new Set(["success", "connection_only", "sample_loaded"]);
+const diagnosticNotFailure = new Set(["no_product", "no_evidence"]);
+function diagnosticDetail(code, label, probe = false) {
+  const detail = diagnosticLabels[code] || diagnosticLabels.unavailable;
+  if (code === "success") return [detail[0], label === "AI explanations" ?
+    "An AI explanation passed structure and citation validation." : "A live page returned recognizable product data.",
+    "This is not proof that a retailer is reliable.", "No action unless other outcomes need attention."];
+  if (!probe && label === "Direct page reads" && code === "rate_limit")
+    return ["Request limit reached", "The retailer is limiting automated requests (HTTP 429).", "We may be unable to verify the original product or its price.", "Respect the limit. Use independent evidence and try later; do not force another renderer."];
+  if (probe && code === "auth") return ["Access rejected", "The saved connection test was refused by the provider.", "This does not prove the credential or service is usable.", "Check the saved credential if required, and the account permissions or region."];
+  if (probe && code === "network") return ["Connection test couldn't connect", "The service did not return a usable connection response. The recorded result cannot distinguish DNS, network or timeout.", "The test did not establish that the service is reachable.", "Check the configured address and allowed network route; check the service is running."];
+  if (probe && code === "unavailable") return ["Connection test unsuccessful", "The service responded but did not pass its test; the exact response was not retained.", "The test did not establish that the service is ready.", "Check service health and the saved configuration before testing again."];
+  return detail;
+}
+function diagnosticState(config, settingsAvailable) {
+  if (!config) return null;
+  if (!settingsAvailable) return ["Settings unavailable", "The current configuration cannot be read.", "Its current state is unknown.", "Check app health and encrypted settings storage."];
+  if (config.conflict) return ["Conflicting settings", "The selections conflict.", "The provider may not be used as intended.", "Review the provider settings and resolve the conflict."];
+  if (!config.enabled) return ["Off", "The provider is switched off.", "It is not selected for new work.", "No action unless you intend to use it."];
+  if (config.probe_only) return ["Connection tests only", "Rendering is not approved for this service address.", "An actual page cannot be rendered, even if a connection test passes.", "Ask the deployment administrator to verify network isolation and approve rendering."];
+  if (!config.configured) return ["Incomplete configuration", "Required settings are missing or invalid.", "The provider cannot run as configured.", "Review the provider settings and complete the required fields."];
+  if (!config.active) return ["Not selected", "Settings exist but this provider is not selected.", "It may not be used for new work.", "No action unless you intend to use it."];
+  return ["Configured to run", "The provider is selected and configured.", "Configuration does not confirm connectivity.", "Review recorded outcomes or run a test if needed."];
+}
+function diagnosticExplanation(detail, title, style = "neutral") {
+  const entry = document.createElement("div");
+  entry.className = "diagnostic-explanation";
+  entry.dataset.tone = style;
+  entry.append(diagElement("h5", title + ": " + detail[0]), diagElement("p", detail[1]));
+  for (const [prefix, message] of [["Why it matters: ", detail[2]], ["What to do: ", detail[3]]]) {
+    const line = document.createElement("p");
+    line.append(diagElement("strong", prefix), document.createTextNode(message));
+    entry.append(line);
+  }
+  return entry;
+}
 function diagnosticGroup(label, group, config, probe, settingsAvailable) {
   const section = document.createElement("section");
-  section.className = "report";
+  section.className = "report diagnostic-card";
   section.append(diagElement("h4", label));
-  if (config) {
-    const state = !settingsAvailable ? "Settings unavailable; current state unknown" :
-      config.conflict ? "Conflicting selections" : !config.enabled ? "Off — not used" :
-      config.probe_only ? "Connection tests only — rendering not approved" :
-      !config.configured ? "Incomplete configuration" : config.active ? "Configured to run — not a health check" :
-      "Configured but not selected";
-    section.append(diagElement("p", state + (config.env_locked ? ". Some settings are controlled by the environment; change them in deployment configuration." : ".")));
+  const state = diagnosticState(config, settingsAvailable);
+  if (state) {
+    const requiresAction = !settingsAvailable || config.conflict || (config.enabled && !config.configured) || config.probe_only;
+    if (requiresAction) section.append(diagnosticExplanation(state, "Current settings", "attention"));
+    else section.append(diagElement("p", "Current settings: " + state[0] + ". " + state[2]));
+    if (config.env_locked) section.append(diagElement("p", "Some settings are environment-controlled; change them in deployment configuration."));
   }
   if (probe) {
     const latest = probe.latest;
-    section.append(diagElement("p", latest ? "Last recorded manual test (hour): " +
-      (diagnosticLabels[latest.outcome]?.[0] || "Unknown result") + " · " + new Date(latest.hour*1000).toLocaleString() +
-      ". A previous test may predate settings changes." : "No recent saved-connection test recorded."));
+    if (latest) {
+      section.append(diagnosticExplanation(diagnosticDetail(latest.outcome, label, true), "Last manual test", diagnosticSuccess.has(latest.outcome) ? "success" : "attention"));
+      section.append(diagElement("small", new Date(latest.hour*1000).toLocaleString() + " (recorded hour). This test may predate current settings."));
+    } else section.append(diagElement("p", "No saved-connection test recorded in the last seven days."));
     const tests = Object.values(probe.counts || {}).reduce((a,b) => a+b,0);
-    if (tests) section.append(diagElement("p", tests + " manual test outcomes recorded in the last seven UTC calendar days."));
+    if (tests) section.append(diagElement("p", tests + (tests === 1 ? " manual test outcome recorded" : " manual test outcomes recorded") + " in the last seven UTC calendar days."));
   }
   const counts = group?.counts || {};
   const total = Object.values(counts).reduce((a,b) => a+b,0);
-  section.append(diagElement("p", total ? total + " recorded outcomes in the last seven UTC calendar days." :
-    "No recent outcomes recorded. This does not mean the provider is healthy or broken."));
-  if (group?.latest) section.append(diagElement("p", "Most recent recorded outcome (hour): " +
-    (diagnosticLabels[group.latest.outcome]?.[0] || "Unknown result") + " · " + new Date(group.latest.hour*1000).toLocaleString()));
+  if (group?.latest) {
+    const outcome = group.latest.outcome;
+    section.append(diagnosticExplanation(diagnosticDetail(outcome, label), "Last actual outcome", diagnosticSuccess.has(outcome) ? "success" : diagnosticNotFailure.has(outcome) ? "neutral" : "attention"));
+    section.append(diagElement("small", new Date(group.latest.hour*1000).toLocaleString() + " (recorded hour)."));
+  } else section.append(diagElement("p", total ? "No recent timestamped outcome; counts below are historical." : "No recent applicable work recorded. This is not a failure or a health check."));
+  if (total) section.append(diagElement("p", total + (total === 1 ? " recorded outcome" : " recorded outcomes") + " in the last seven UTC calendar days. Expand a count for details."));
   for (const [code,count] of Object.entries(counts)) {
-    const detail = diagnosticLabels[code];
-    if (!detail) continue;
+    if (!diagnosticLabels[code]) continue;
+    const detail = diagnosticDetail(code, label);
     const card = document.createElement("details");
     card.append(diagElement("summary", detail[0] + " · " + count));
-    const messages = code === "success" ? [label === "AI explanations" ?
-      "An AI explanation passed structure and citation validation." : "A live page returned recognizable product data.",
-      "This is not proof that a retailer is reliable.", "No action unless other outcomes need attention."] : detail.slice(1);
-    for (const message of messages) card.append(diagElement("p", message));
+    for (const message of detail.slice(1)) card.append(diagElement("p", message));
     section.append(card);
   }
   return section;
@@ -883,28 +986,37 @@ async function loadFetchMetrics() {
   status.textContent = "Refreshing recorded outcomes…";
   try {
     const response = await fetch("/api/admin/fetch-health");
-    if (!response.ok) throw new Error("Fetch diagnostics are unavailable. Refresh or check service health.");
+    if (response.status === 401 || response.status === 403) throw new Error("Your account cannot access troubleshooting. Check that you are signed in as an administrator.");
+    if (!response.ok) throw new Error("Could not read the saved troubleshooting records. Check app health, then refresh this page. This does not establish a provider outage.");
     const data = await response.json();
     list.replaceChildren();
     for (const [key,label] of [["overall","Retailer results"],["direct","Direct page reads"],["firecrawl","Firecrawl"],["browserless","Browserless (self-hosted)"],["browserless_cloud","Browserless Cloud"]]) {
       list.append(diagnosticGroup(label,data.groups[key],data.providers[key],data.groups[key+"_probe"],data.settings_available));
     }
     const ai = diagnosticGroup("AI explanations",data.groups.ai);
-    const attention = [];
-    for (const [key,label] of [["firecrawl","Firecrawl"],["browserless","Browserless"],["browserless_cloud","Browserless Cloud"],["ai","AI explanations"]]) {
+    const overview = document.createElement("section");
+    overview.className = "report diagnostic-overview";
+    overview.append(diagElement("h4", "What to look at first"));
+    let issueCount = 0;
+    for (const [key,label] of [["overall","Retailer results"],["direct","Direct page reads"],["firecrawl","Firecrawl"],["browserless","Browserless"],["browserless_cloud","Browserless Cloud"],["ai","AI explanations"]]) {
+      const config = data.providers[key];
       const last = data.groups[key]?.latest;
-      if (last && !["success","connection_only","sample_loaded","no_product","no_evidence"].includes(last.outcome)) {
-        attention.push(label + ": " + (diagnosticLabels[last.outcome]?.[3] || "Review the recorded outcome below."));
+      const probe = data.groups[key+"_probe"]?.latest;
+      const state = diagnosticState(config, data.settings_available);
+      if (config && (!data.settings_available || config.conflict || (config.enabled && (!config.configured || config.probe_only)))) {
+        overview.append(diagnosticExplanation(state, label + " — current settings", "attention")); issueCount++;
+      }
+      // Do not imply a historical outcome is a current fault in an off provider.
+      if (config && (!data.settings_available || !config.enabled)) continue;
+      for (const [result,type] of [[last,"last actual outcome"],[probe,"last manual test"]]) {
+        if (result && !diagnosticSuccess.has(result.outcome) && !diagnosticNotFailure.has(result.outcome)) {
+          overview.append(diagnosticExplanation(diagnosticDetail(result.outcome, label, type === "last manual test"), label + " — " + type, "attention")); issueCount++;
+        }
       }
     }
-    if (attention.length) {
-      const overview = document.createElement("section");
-      overview.className = "report";
-      overview.append(diagElement("h4", "What to look at first"));
-      for (const message of attention) overview.append(diagElement("p", message));
-      overview.append(diagElement("small", "Based on the most recently recorded outcomes, not a live test."));
-      list.prepend(overview);
-    }
+    if (!issueCount) overview.append(diagElement("p", "No issue identified in the latest applicable records. Providers without recent work have not been verified healthy."));
+    overview.append(diagElement("small", "Recorded outcomes, not live tests. Check each source below for its timestamp, counts and current settings."));
+    list.prepend(overview);
     for (const [key,label] of [["openrouter","OpenRouter"],["openai","OpenAI"],["groq","Groq"],["ollama","Ollama"]]) {
       const info=data.providers[key];
       if (info) ai.append(diagElement("p",label + ": " + (!data.settings_available ? "Unknown" : info.conflict ? "Conflicting selections" : !info.enabled ? "Off" : !info.configured ? "Incomplete settings" : info.active ? "Selected (not tested)" : "Not selected") + (info.env_locked ? " · Environment controlled" : "")));

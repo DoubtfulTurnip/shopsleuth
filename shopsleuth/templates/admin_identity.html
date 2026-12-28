@@ -33,7 +33,6 @@
     <div class="admin-content">
     <nav class="identity-nav" aria-label="Identity settings">
       <a class="button secondary" href="#oidc-title">Single sign-on</a>
-      <a class="button secondary" href="#login-appearance">Login appearance</a>
       <a class="button secondary" href="#groups-title">Access and roles</a>
       <a class="button secondary" href="#users">Users</a>
     </nav>
@@ -140,32 +139,6 @@
           <p class="field-help">ShopSleuth verifies the provider, signed identity, group membership and callback before granting access. These protections cannot be switched off here.</p>
         </div>
       </details>
-    </div>
-  </section>
-  <section class="admin-section" id="login-appearance" aria-labelledby="appearance-title">
-    <h2 id="appearance-title">Login appearance</h2>
-    <div class="report identity-panel">
-      <h3>Login button</h3>
-      <p class="field-help">Preview the sign-in button below. Changing its label or image does not affect sign-in or permissions.</p>
-      <div class="identity-login-preview" aria-label="Sign-in button preview">
-        <img id="login-icon-preview" class="login-icon-preview" alt="Current login button icon" width="28" height="28" hidden>
-        <span id="login-label-preview">Sign in</span>
-      </div>
-      <form id="identity-login-label-form" class="integration-settings" hidden>
-        <label for="identity-login-label">Login button text</label>
-        <input id="identity-login-label" type="text" maxlength="48" required aria-describedby="identity-login-label-source">
-        <p id="identity-login-label-source" class="field-help"></p>
-        <button type="submit">Save label</button>
-        <p id="identity-login-label-status" role="status" aria-live="polite"></p>
-      </form>
-      <form id="login-icon-form" class="integration-settings" hidden>
-        <p id="login-icon-source" class="field-help"></p>
-        <label for="login-icon-file">Upload an icon (PNG, JPEG or WebP, up to 256 KB)</label>
-        <input id="login-icon-file" type="file" accept="image/png,image/jpeg,image/webp">
-        <div class="app-limit-actions"><button type="submit">Save icon</button>
-          <button type="button" class="danger" id="login-icon-remove">Remove icon</button></div>
-        <p id="login-icon-status" role="status" aria-live="polite"></p>
-      </form>
     </div>
   </section>
   <section class="admin-section" aria-labelledby="groups-title">

@@ -70,6 +70,10 @@ def run(browser, base, output):
     show = lambda report: page.evaluate("(data) => showReport(data, null)", report)
     merchant = merchant_report()
     candidate = candidate_report()
+    # Regression based on a real report where an alternative price was
+    # attributed by the model to the unverified original retailer.
+    candidate["ai_explanation"]={"summary":"The listing is priced at NZD 49.90, but the original could not be verified.","evidence_ids":["E1"]}
+    candidate["ai_status"]="available"
     old = copy.deepcopy(merchant)
     old["shopping"].pop("trust")
     old["shopping"]["website"].update(score=None, label="Not rated", sources=0,
@@ -146,6 +150,10 @@ def run(browser, base, output):
                     else delete document.documentElement.dataset.theme;
                 }""",[mode,palette])
                 show(candidate)
+                expect(page.locator(".decision-summary")).to_contain_text("could not verify the original product or price")
+                expect(page.get_by_text("Listed by this retailer",exact=True)).to_be_visible()
+                expect(page.get_by_text(candidate["ai_explanation"]["summary"],exact=True)).to_have_count(0)
+
                 expect(page.get_by_role("heading", name="Possible product matches")).to_be_visible()
                 expect(page.locator(".candidate-products").get_by_text("Blink Mini 2K black two-pack",exact=True)).to_be_visible()
                 expect(page.locator(".candidate-products").get_by_text("Original item not confirmed",exact=False).first).to_be_visible()

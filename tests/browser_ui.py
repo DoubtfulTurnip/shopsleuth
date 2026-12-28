@@ -807,7 +807,7 @@ def exercise(browser, base, width, height, output, database):
     label = page.get_by_role("textbox", name="Login button text")
     expect(label).to_have_value("Sign in with Authentik")
     label.fill("Continue to ShopSleuth")
-    page.get_by_role("button", name="Save appearance").click()
+    page.get_by_role("button", name="Save label").click()
     expect(page.locator("#appearance-status")).to_contain_text("Saved")
     anonymous = browser.new_context(viewport={"width": width, "height": height}, ignore_https_errors=True)
     landing = anonymous.new_page()
@@ -999,7 +999,7 @@ def responsive_new_controls(browser, base):
     page.on("pageerror", lambda error: failures.append(str(error)))
     for route, selector in [("/", "#precheck-source"), ("/history", "#history-title"),
                             ("/profile", ".advanced-profile > summary"), ("/admin/settings", "#overview-summary"),
-                            ("/admin/identity", "#identity-login-label"), ("/admin/notifications", ".notification-card > summary")]:
+                            ("/admin/settings#appearance-title", "#login-button-text"), ("/admin/identity", "#oidc-panel"), ("/admin/notifications", ".notification-card > summary")]:
         page.goto(base + route)
         expect(page.locator(selector).first).to_be_visible()
         if route == "/":
@@ -1007,13 +1007,13 @@ def responsive_new_controls(browser, base):
             expect(page.locator("#precheck-notes")).to_have_count(0)
             page.locator("#precheck-source").select_option("instagram")
             expect(page.locator("#source-help")).to_be_visible()
-        if route == "/admin/identity":
-            label = page.locator("#identity-login-label")
+        if route == "/admin/settings#appearance-title":
+            label = page.locator("#login-button-text")
             if label.is_enabled():
                 initial = label.input_value()
                 label.fill("Synthetic sign-in label")
                 page.get_by_role("button",name="Save label",exact=True).click()
-                expect(page.locator("#identity-login-label-status")).to_have_text("Label saved.")
+                expect(page.locator("#appearance-status")).to_have_text("Saved.")
                 expect(page.locator("#login-label-preview")).to_have_text("Synthetic sign-in label")
                 label.fill(initial)
                 page.get_by_role("button",name="Save label",exact=True).click()
