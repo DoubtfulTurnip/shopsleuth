@@ -46,6 +46,26 @@ class ListingIdentityTests(unittest.TestCase):
         self.assertFalse(listing_identity.same_listing(URL+"?variant=red",URL+"?variant=blue"))
         self.assertTrue(listing_identity.same_listing(URL+"?variant=red&utm_source=fixture",URL+"?variant=red"))
 
+    def test_https_upgrade_is_identity_only_and_never_widens_matching(self):
+        original=URL.replace("https://","http://",1)
+        self.assertFalse(listing_identity.same_listing(original,URL))
+        self.assertTrue(listing_identity.same_listing(original,URL,allow_https_upgrade=True))
+        self.assertTrue(listing_identity.same_listing(original+"?variant=red&utm_source=fixture",URL+"?variant=red",allow_https_upgrade=True))
+        for first,second in ((URL,original),(original,URL+"/other"),(original,URL.replace("shop.example","other.example")),
+                             (original+"?variant=red",URL+"?variant=blue"),(original+"?variant=red",URL)):
+            self.assertFalse(listing_identity.same_listing(first,second,allow_https_upgrade=True))
+        with patch.object(investigate,"fetch",return_value=(URL,markup(dict(PRODUCT,url=URL)))), \
+             patch.object(investigate,"ordinary_product",return_value=True) as classifier:
+            captured=[]
+            classified=[]
+            rows=investigate.site(original,(),product_capture=lambda p,o:captured.append((p,o)),classify=classified.append)
+        self.assertEqual(captured[0][0]["name"],PRODUCT["name"])
+        self.assertEqual(research.product_queries(captured[0][0]),[])
+        self.assertFalse(captured[0][1])
+        self.assertEqual(classified,[])
+        classifier.assert_not_called()
+        self.assertIn("Retailer-supplied product information"," ".join(rows[0]["facts"]))
+
     def test_unrelated_or_ambiguous_products_veto_label_and_metadata(self):
         self.assertIsNone(extract(dict(PRODUCT,url="https://shop.example/products/other")))
         self.assertIsNone(extract({"@graph":[PRODUCT,dict(PRODUCT,name="Other product")]}))

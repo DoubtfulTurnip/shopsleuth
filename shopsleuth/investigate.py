@@ -170,8 +170,14 @@ def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classi
         facts.append("The page used unencrypted HTTP. Do not enter payment or account details on it.")
         signals.append("unencrypted_page")
     from .listing_identity import same_listing
-    # Only the submitted listing, including a selected variant, is attributed.
-    if product and same_listing(url,final):
+    # A direct one-way HTTPS upgrade on the identical host/path/variant is
+    # useful identity evidence only. Never grant additional research or
+    # ordinary-product eligibility based on this equivalence.
+    exact_listing=same_listing(url,final)
+    attributed=exact_listing or same_listing(url,final,allow_https_upgrade=True)
+    if product and attributed and not exact_listing:
+        product["no_external_product_research"]=True
+    if product and attributed:
         label=_product_label(row)
         facts.append("Retailer-supplied product information: " + label)
         facts.append("Identification source: " + product["identity_basis"] + ".")
@@ -181,13 +187,13 @@ def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classi
         product=None
     record("overall", "success" if product else "no_product")
     source = "Retailer website" + (" via " + rendered_by if rendered_by else "")
-    if product_capture is not None and same_listing(url,final):
+    if product_capture is not None and attributed:
         try:
             product_capture(product,
-                            bool(product and not rendered_by and ordinary_product(soup,url,final)))
+                            bool(product and exact_listing and not rendered_by and ordinary_product(soup,url,final)))
         except Exception:
             pass
-    if classify is not None and product and not rendered_by:
+    if classify is not None and product and exact_listing and not rendered_by:
         # Isolated, non-reporting classification of fresh direct evidence.
         # Failure never prevents a user's investigation and never contributes.
         try:

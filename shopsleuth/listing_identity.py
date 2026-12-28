@@ -53,9 +53,18 @@ def page_key(value, base=None):
         return ""
 
 
-def same_listing(first, second):
+def same_listing(first, second, *, allow_https_upgrade=False):
+    """Compare listing identity; optionally recognise a direct HTTPS upgrade.
+
+    Callers must not use the optional upgrade as authority for any other
+    operation, community eligibility, outbound request or scan.
+    """
     a,b=page_key(first),page_key(second)
-    return bool(a and a==b)
+    if not a or not b:
+        return False
+    if a==b:
+        return True
+    return allow_https_upgrade and a.startswith("http://") and b=="https://"+a[len("http://"):]
 
 
 def _json(tag):
