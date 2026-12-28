@@ -1,4 +1,4 @@
-/* Apply local appearance preferences before first paint; new browsers start in dark graphite sage. */
+/* Apply local appearance preferences before first paint; new browsers start in dark Aurora. */
 (() => {
   const root = document.documentElement;
   const modeKey = "shopsleuth-theme";

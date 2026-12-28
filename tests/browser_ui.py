@@ -243,7 +243,7 @@ def exercise(browser, base, width, height, output, database):
     expect(page.get_by_text("The retailer rate limited this request (HTTP 429).", exact=False).first).to_be_hidden()
     page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_role("heading",name="Customer experience")).to_be_visible()
-    expect(page.get_by_text("4.0/5",exact=True)).to_be_visible()
+    expect(page.locator(".shopping-details .review-card").get_by_text("4.0/5",exact=True)).to_be_visible()
     expect(page.get_by_text("Not enough reviews",exact=True)).to_be_visible()
     expect(page.get_by_role("heading",name="Price comparison")).to_be_visible()
     expect(page.get_by_text("Compare all alternative listings", exact=True)).to_be_visible()

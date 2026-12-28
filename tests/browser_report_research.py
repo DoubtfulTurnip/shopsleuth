@@ -116,16 +116,18 @@ def run(browser, base, output):
                               advice="Read recent complaints about delivery and refunds. Check the seller's refund policy and use a payment method with buyer protection.")
     for width in (320,390,1440):
         for theme in ("light","dark"):
-            page.set_viewport_size({"width":width,"height":844})
-            page.evaluate("(theme) => { if(theme==='light') document.documentElement.dataset.theme='light'; else delete document.documentElement.dataset.theme; }",theme)
-            show(simple)
-            expect(page.locator(".shopper-brief")).to_contain_text("2.1/5 from 292 reviews on one site")
-            expect(page.locator(".shopper-brief")).to_contain_text("60 days")
-            expect(page.locator(".report-summary")).not_to_contain_text("marketplace")
-            expect(page.locator(".shopping-details")).not_to_have_attribute("open","")
-            assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
-            if output:
-                page.locator("#report").screenshot(path=str(output/f"plain-{width}-{theme}.png"),animations="disabled")
+            for palette in ("sage","blue","amber","plum","evergreen"):
+                page.set_viewport_size({"width":width,"height":844})
+                page.evaluate("([theme,palette]) => { document.documentElement.dataset.palette=palette; if(theme==='light') document.documentElement.dataset.theme='light'; else delete document.documentElement.dataset.theme; }",[theme,palette])
+                show(simple)
+                expect(page.locator(".shopper-brief")).to_contain_text("2.1/5 from 292 reviews on one site")
+                expect(page.locator(".shopper-brief")).to_contain_text("60 days")
+                expect(page.locator(".report-summary")).not_to_contain_text("marketplace")
+                expect(page.locator(".shopping-details")).not_to_have_attribute("open","")
+                expect(page.locator("#report")).to_have_attribute("data-tone","caution")
+                assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth"), (width,theme,palette)
+                if output:
+                    page.locator("#report").screenshot(path=str(output/f"plain-{width}-{theme}-{palette}.png"),animations="disabled")
     marketplace=copy.deepcopy(simple)
     marketplace["shopping"]["product"]["listing"]["listing_context"]={"seller":"Example Retailer","marketplace":True}
     show(marketplace)
@@ -163,7 +165,7 @@ def run(browser, base, output):
     expect(page.get_by_text("Business relationship reported",exact=True)).to_be_visible()
     expect(page.get_by_text("No threat reported",exact=True)).to_be_visible()
     expect(page.get_by_role("heading", name="Customer experience")).to_be_visible()
-    expect(page.get_by_text("2.6/5",exact=True)).to_be_visible()
+    expect(page.locator(".shopping-details .review-card").get_by_text("2.6/5",exact=True)).to_be_visible()
     expect(page.get_by_text("2 published rating sources", exact=False)).to_be_visible()
     assert page.get_by_text("51/100", exact=True).count() == 0
     threat = copy.deepcopy(merchant)

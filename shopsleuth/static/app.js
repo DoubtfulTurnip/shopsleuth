@@ -537,8 +537,17 @@ function shopperBrief(parent, result, threat) {
   const facts = append(parent, "dl", "", "shopper-brief");
   const fact = (label, body) => {
     const row = append(facts, "div", "", "brief-fact");
+    row.dataset.kind=label.toLowerCase();
     append(row, "dt", label);
-    append(row, "dd", body);
+    const dd=append(row, "dd");
+    // Emphasise useful amounts without treating a review rating as safety.
+    const value = label==="Reviews" ? body.match(/^([0-5]\.[0-9]\/5)(.*)$/) :
+      label==="Product" ? body.match(/^(.*?)([A-Z]{3} [0-9,.]+)(.*)$/) : null;
+    if (value && label==="Reviews") {
+      append(dd,"strong",value[1]); dd.append(document.createTextNode(value[2]));
+    } else if (value) {
+      dd.append(document.createTextNode(value[1])); append(dd,"strong",value[2]); dd.append(document.createTextNode(value[3]));
+    } else dd.textContent=body;
   };
   if (!threat) {
     let shop = identity.status === "corroborated" ? "Independent sources support the business behind this site." :
@@ -619,6 +628,7 @@ function showReport(result, context) {
     (result.shopping?.reviews || []).some(r => r.kind === "website" && r.rating < 3 && r.count >= 10);
   const reviewHeadline = !threat && result.decision?.label === "Check carefully" && lowReviews &&
     !warningFlags.some(flag=>flags.has(flag)) && trustDimensions(result.shopping,result.evidence).identity.status === "corroborated";
+  report.dataset.tone = threat ? "danger" : result.decision?.label === "Check carefully" || result.recommendation === "Caution" || warningFlags.some(flag=>flags.has(flag)) ? "caution" : "neutral";
   const generalHeadline = result.shopping && result.decision?.label === "Some useful evidence" ?
     (trustDimensions(result.shopping,result.evidence).identity.status === "corroborated" ? "Shop identified; check the purchase" : "Verify the shop before buying") : "";
   const headline = append(summary, "h2", reviewHeadline ? "Check customer reviews first" : threat ? "Avoid this link" : generalHeadline ? generalHeadline : result.decision?.label || (result.shopping ? (result.recommendation === "Avoid" ? "Avoid this link" : result.recommendation === "Caution" ? "Be cautious about this link" : "Check before you buy") : result.recommendation));
