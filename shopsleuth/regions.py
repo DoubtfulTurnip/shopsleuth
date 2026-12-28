@@ -292,6 +292,9 @@ def resolve(preference, product, listing_url):
     currency = CURRENCY_MARKETS.get(product.get("currency"), "")
     host = (urlsplit(listing_url).hostname or "") if listing_url else ""
     domain = DOMAIN_MARKETS.get(host.rstrip(".").rsplit(".", 1)[-1], "") if "." in host else ""
+    locale = country_code(product.get("locale_country"))
+    if product.get("locale_conflict") or len({x for x in (currency,domain,locale) if x})>1:
+        return "WORLD", "conflict"
     if currency and domain:
         if currency == domain:
             return domain, "currency_domain"
@@ -300,6 +303,8 @@ def resolve(preference, product, listing_url):
         return currency, "currency"
     if domain:
         return domain, "domain"
+    if locale:
+        return locale, "locale"
     return "WORLD", "unknown"
 
 

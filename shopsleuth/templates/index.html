@@ -59,6 +59,22 @@
             <button type="submit">Check this link</button>
           </div>
           <p class="field-help" id="url-help">Paste a shop address or product link, not an account or checkout page.</p>
+          {% if active_scan_options %}
+          <details class="check-context">
+              <summary><span class="context-summary-title">Optional security scans</span><span class="context-summary-hint">Send link to a scanner</span></summary>
+              <fieldset><legend>Choose only if you want an external security scan</legend>
+                <p class="field-help">The selected services will visit your exact public product link and may retain scan data. Private, sensitive or uncertain links are not submitted. A scan cannot guarantee a shop is safe. Checks with an active scan do not offer optional private questions.</p>
+                {% for name,label in active_scan_options.items() %}
+                <label><input type="checkbox" name="active_scans" value="{{ name }}"> {{ label }}{% if name == 'urlscan_private' %} (results restricted to the account){% endif %}</label>
+                {% endfor %}
+              </fieldset>
+            </details>
+          {% endif %}
+          <details id="precheck-details" class="check-context">
+            <summary><span class="context-summary-title">Add details (optional)</span><span class="context-summary-hint">Country &amp; notes</span></summary>
+            <fieldset id="precheck-fields">
+              <legend>Shopping preferences and private notes</legend>
+              <p class="field-help">We identify the product and shopping country from its public link. These preferences are entirely optional. Notes and discovery source stay private.</p>
           <div class="market-choice">
             <label for="shopping-region">Shopping country</label>
             <label class="region-filter" for="region-filter">Find a country <input type="search" id="region-filter" placeholder="Type a country name" autocomplete="off"></label>
@@ -77,31 +93,8 @@
               {% endfor %}
               </optgroup>
             </select>
-            <p class="field-help" id="region-help">We guess the shop's country from its website. Choose a country for nearby offers, or worldwide. We do not use your location.</p>
+            <p class="field-help" id="region-help">We estimate the shopping country from listing evidence. You can override the estimate for alternative offers. We never use your location.</p>
           </div>
-          {% if active_scan_options %}
-          <details class="check-context">
-              <summary><span class="context-summary-title">Optional security scans</span><span class="context-summary-hint">Send link to a scanner</span></summary>
-              <fieldset><legend>Choose only if you want an external security scan</legend>
-                <p class="field-help">The selected services will visit your exact public product link and may retain scan data. Private, sensitive or uncertain links are not submitted. A scan cannot guarantee a shop is safe. Checks with an active scan do not offer optional product questions.</p>
-                {% for name,label in active_scan_options.items() %}
-                <label><input type="checkbox" name="active_scans" value="{{ name }}"> {{ label }}{% if name == 'urlscan_private' %} (results restricted to the account){% endif %}</label>
-                {% endfor %}
-              </fieldset>
-            </details>
-          {% endif %}
-          <details id="precheck-details" class="check-context">
-            <summary><span class="context-summary-title">Add details (optional)</span><span class="context-summary-hint">No time limit</span></summary>
-            <fieldset id="precheck-fields">
-              <legend>Help identify the product</legend>
-              <p class="field-help">Fill in only what you know. Public product details may help with research; notes and where you saw it stay private. Checks with answers cannot be shared or included in community statistics.</p>
-              <div class="precheck-grid">
-                <label for="precheck-product-name">Product name<input id="precheck-product-name" data-intake-field="product_name" type="text" maxlength="120" autocomplete="off"></label>
-                <label for="precheck-product-model">Model or SKU<input id="precheck-product-model" data-intake-field="product_model" type="text" maxlength="64" autocomplete="off"></label>
-                <label for="precheck-product-brand">Brand<input id="precheck-product-brand" data-intake-field="product_brand" type="text" maxlength="60" autocomplete="off"></label>
-                <label for="precheck-product-barcode">Barcode<input id="precheck-product-barcode" data-intake-field="product_barcode" type="text" maxlength="14" inputmode="numeric" autocomplete="off"></label>
-              </div>
-              <p class="field-help">A brand alone is not enough to identify an item; include its name, model or barcode if you know it.</p>
               <label for="precheck-source">Where did you see it?
                 <select id="precheck-source" data-intake-field="source">
                   {% for value, label in sources.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
@@ -110,10 +103,11 @@
               <label for="precheck-notes">Private reminder
                 <textarea id="precheck-notes" data-intake-field="notes" rows="2" maxlength="600" placeholder="Optional reminder; do not enter sensitive information" autocomplete="off"></textarea>
               </label>
+              <p class="field-help">Checks with source or notes cannot be shared or included in community statistics.</p>
               <p id="precheck-conflict" class="field-help" role="status" hidden>Optional details cannot be used with external scans. Clear the details or turn off the scan before checking.</p>
             </fieldset>
           </details>
-          <p class="field-help optional-during-check">Start straight away, or add details at your own pace before checking. You do not need to answer the questions while we research.</p>
+          <p class="field-help optional-during-check">We’ll try to identify the product and shopping country automatically.</p>
         </form>
         <button id="another-check" class="secondary" type="button" hidden>Check another link</button>
         <div id="progress-panel" class="progress-panel" data-state="idle" hidden>

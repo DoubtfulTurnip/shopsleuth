@@ -287,8 +287,8 @@ def enqueue(path, owner, url, *, max_active_jobs=DEFAULTS["max_active_jobs"],
         )
         db.execute("INSERT INTO job_region VALUES (?,?)", (job_id,region))
         if intake:
-            from .intake import QUESTION_FIELDS, INTAKE_SECONDS
-            questions = list(QUESTION_FIELDS)
+            from .intake import NEW_QUESTION_FIELDS, INTAKE_SECONDS
+            questions = list(NEW_QUESTION_FIELDS)
             secrets.SystemRandom().shuffle(questions)
             db.execute("INSERT INTO job_intake(job_id,deadline,questions) VALUES (?,?,?)",
                        (job_id,now+INTAKE_SECONDS,json.dumps(questions)))
