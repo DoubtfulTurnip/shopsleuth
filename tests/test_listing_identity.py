@@ -117,6 +117,48 @@ class ListingIdentityTests(unittest.TestCase):
         self.assertFalse(report["shopping"]["coverage"]["product_identified"])
         self.assertIsNone(report["shopping"]["product"]["listing"])
 
+
+    def test_nested_product_routes_require_exact_attribution(self):
+        for path in ("/collections/lighting/products/desk-lamp","/shop/desk-lamp"):
+            url="https://shop.example"+path
+            self.assertEqual(extract(dict(PRODUCT,url=url),url)["name"],PRODUCT["name"])
+            self.assertIsNone(extract(PRODUCT,url))
+            self.assertIsNone(extract(dict(PRODUCT,url=URL),url))
+        category="https://shop.example/collections/lighting"
+        self.assertIsNone(extract(dict(PRODUCT,url=category),category))
+        url="https://shop.example/collections/lighting/products/desk-lamp"
+        self.assertIsNone(extract({"@graph":[{"@type":"CollectionPage"},dict(PRODUCT,url=url)]},url))
+
+    def test_microdata_offer_url_must_match_selected_variant(self):
+        url=URL+"?variant=red"
+        for offer_url,has_price in ((url,True),(URL+"?variant=blue",False)):
+            page=f'''<div itemscope itemtype="https://schema.org/Product">
+            <meta itemprop="name" content="Red Desk Lamp"><link itemprop="url" href="{url}">
+            <div itemprop="offers" itemscope itemtype="https://schema.org/Offer">
+            <link itemprop="url" href="{offer_url}"><meta itemprop="price" content="49.99">
+            <meta itemprop="priceCurrency" content="NZD">
+            <link itemprop="availability" href="https://schema.org/InStock"></div></div>'''
+            found=research.product(BeautifulSoup(page,"html.parser"),url)
+            self.assertEqual(found["name"],"Red Desk Lamp")
+            self.assertEqual("price" in found,has_price)
+            self.assertEqual("stock" in found,has_price)
+
+    def test_unicode_product_recognised_locally_without_outbound_search(self):
+        for name in ("Café Desk Lamp","Sony WH‑1000XM5 Headphones"):
+            captured=[]
+            with patch.object(investigate,"fetch",return_value=(URL,markup(dict(PRODUCT,name=name,url=URL)))), \
+                 patch.object(investigate.renderers,"render") as render, \
+                 patch.object(investigate,"ordinary_product",return_value=True) as classifier:
+                rows=investigate.site(URL,(),settings={"fetch_tools":{"firecrawl":{}}},
+                                     product_capture=lambda p,o:captured.append((p,o)))
+            render.assert_not_called()
+            classifier.assert_not_called()
+            self.assertEqual(captured[0][0]["name"],name)
+            self.assertFalse(captured[0][1])
+            self.assertEqual(research.product_queries(captured[0][0]),[])
+            self.assertIn(name," ".join(rows[0]["facts"]))
+        self.assertIsNone(extract(dict(PRODUCT,name="Café private account",url=URL)))
+
     def test_market_locale_and_conflict_are_estimates_and_private_query_no_search(self):
         p=extract(PRODUCT)
         self.assertEqual(regions.resolve("AUTO",p,URL),("NZ","currency"))

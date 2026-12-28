@@ -131,10 +131,14 @@ def _canonical(soup,base):
     return next(iter(values),"") if len(values)==1 else ""
 
 
-def _collection(url,rows):
+def _collection(url,rows,*,attributed=False):
     if url:
         path=urlsplit(url).path.lower().strip("/").split("/")
-        if path==[""] or path[0] in COLLECTION or (len(path)==1 and path[0] in ("products","items")):
+        # A nested product route or shop detail can be a listing, but only
+        # with a positive URL claim; do not accept generic catalogue markup.
+        detail=attributed and (any(part in PRODUCT_ROUTE for part in path[1:-1])
+                              or (path[0]=="shop" and len(path)==2))
+        if path==[""] or (path[0] in COLLECTION and not detail) or (len(path)==1 and path[0] in ("products","items")):
             return True
     return any(kinds(row)&{"CollectionPage","SearchResultsPage"} for row in rows)
 
@@ -223,7 +227,7 @@ def _structured(soup,url):
             continue
         main=any(row==m or (isinstance(row.get("@id"),str) and row["@id"] in main_ids) for m in main_entities)
         explicit=bool(target and (target in linked or matching_offers))
-        if is_collection and not (main and explicit):
+        if _collection(url,rows,attributed=explicit) and not (main and explicit):
             continue
         if url and not (explicit or main):
             path=set(urlsplit(url).path.lower().strip("/").split("/"))
@@ -279,7 +283,7 @@ def _og(soup,url):
     if _meta(soup,"og:type").lower()!="product":
         return None
     claimed=_meta(soup,"og:url") or _canonical(soup,url)
-    if url and (not page_key(url) or _collection(url,[]) or
+    if url and (not page_key(url) or _collection(url,[],attributed=bool(claimed and page_key(claimed,url)==page_key(url))) or
                 claimed and page_key(claimed,url)!=page_key(url) or
                 urlsplit(page_key(url)).query and not claimed):
         return None
@@ -293,7 +297,7 @@ def _og(soup,url):
 def _microdata(soup,url):
     roots=[tag for tag in soup.find_all(attrs={"itemscope":True},limit=100)
            if any(t.rsplit("/",1)[-1]=="Product" for t in str(tag.get("itemtype","")).split())]
-    if len(roots)!=1 or url and (_collection(url,[]) or not page_key(url)):
+    if len(roots)!=1 or url and not page_key(url):
         return None
     root=roots[0]
     def value(tag):
@@ -318,21 +322,28 @@ def _microdata(soup,url):
             if tag.find_parent(attrs={"itemscope":True}) is root and "brand" in str(tag.get("itemprop","")).split()]
     if not p.get("brand") and len(brands)==1:
         p["brand"]=fields(brands[0],{"name"}).get("name","")
-    if url and (p.get("url") and page_key(p["url"],url)!=page_key(url) or
+    if url and (_collection(url,[],attributed=bool(p.get("url") and page_key(p["url"],url)==page_key(url))) or
+                p.get("url") and page_key(p["url"],url)!=page_key(url) or
                 urlsplit(page_key(url)).query and not p.get("url")):
         return None
     offers=[tag for tag in root.find_all(attrs={"itemscope":True},limit=30)
             if tag.find_parent(attrs={"itemscope":True}) is root and "offers" in str(tag.get("itemprop","")).split()
             and any(t.rsplit("/",1)[-1]=="Offer" for t in str(tag.get("itemtype","")).split())]
     if len(offers)==1:
-        p["offers"]=fields(offers[0],{"price","priceCurrency","availability","itemCondition"})
+        offer=fields(offers[0],{"price","priceCurrency","availability","itemCondition","url"})
+        claims=[value(tag) for tag in offers[0].find_all(attrs={"itemprop":True},limit=100)
+                if tag.find_parent(attrs={"itemscope":True}) is offers[0] and "url" in str(tag["itemprop"]).split()]
+        if offers[0].get("itemid"):
+            claims.append(offers[0]["itemid"])
+        if not url or not claims or all(page_key(claim,url)==page_key(url) for claim in claims):
+            p["offers"]=offer
     return p if p.get("name") else None
 
 
 def _app_state(soup,url):
     # Known JSON data container, single explicitly addressed product only.
     # Arbitrary embedded state, scripts, collections and variant defaults ignored.
-    if not url or not page_key(url) or _collection(url,[]):
+    if not url or not page_key(url):
         return None
     tag=soup.find("script",id="__NEXT_DATA__",type="application/json")
     data=_json(tag) if tag else None
@@ -341,7 +352,7 @@ def _app_state(soup,url):
     props=data.get("props")
     page=props.get("pageProps") if isinstance(props,dict) else None
     product=page.get("product") if isinstance(page,dict) else None
-    if (not isinstance(product,dict) or not product.get("name") or product.get("variants") or
+    if (not isinstance(product,dict) or not product.get("name") or _collection(url,[],attributed=page_key(product.get("url"),url)==page_key(url)) or product.get("variants") or
             product.get("hasVariant") or page_key(product.get("url"),url)!=page_key(url) or
             not any(product.get(key) for key in ("sku","mpn","gtin","gtin13"))):
         return None

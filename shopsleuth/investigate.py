@@ -190,10 +190,10 @@ def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classi
     if product_capture is not None and attributed:
         try:
             product_capture(product,
-                            bool(product and exact_listing and not rendered_by and ordinary_product(soup,url,final)))
+                            bool(product and research.clean(product["name"]) and exact_listing and not rendered_by and ordinary_product(soup,url,final)))
         except Exception:
             pass
-    if classify is not None and product and exact_listing and not rendered_by:
+    if classify is not None and product and research.clean(product["name"]) and exact_listing and not rendered_by:
         # Isolated, non-reporting classification of fresh direct evidence.
         # Failure never prevents a user's investigation and never contributes.
         try:

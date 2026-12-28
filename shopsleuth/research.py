@@ -131,8 +131,15 @@ def product(soup, url=None, *, selected=None):
     if not row:
         return None
     name=clean(row.get("name"))
+    local_only=False
     if not name:
-        return None
+        # Unicode letters and ordinary typographic punctuation are safe local
+        # labels, but retain the original stricter external-search boundary.
+        raw=row.get("name")
+        name=" ".join(raw.split()) if isinstance(raw,str) else ""
+        if not re.fullmatch(r"[^\W_][\w .&_/+()\[\]'\-‐-—’]{0,119}",name) or PRIVATE.search(name):
+            return None
+        local_only=True
     brand=row.get("brand")
     brand=clean(brand.get("name") if isinstance(brand,dict) else brand,60)
     gtins={_gtin(row.get(key)) for key in ("gtin","gtin14","gtin13","gtin12","gtin8")}
@@ -146,6 +153,8 @@ def product(soup, url=None, *, selected=None):
     p={"name":name,"brand":brand,"mpn":mpn,"gtin":original_gtin if len(gtins)==1 else "",
        "variants":{key:clean(row.get(key),60) for key in ("color","size","material","model") if clean(row.get(key),60)}}
     p["identity_basis"]=basis
+    if local_only:
+        p["no_external_product_research"]=True
     sku=row.get("sku","")
     if isinstance(sku,str) and IDENTIFIER.fullmatch(sku) and not PRIVATE.search(sku):
         p["sku"]=sku
