@@ -41,15 +41,14 @@
   </header>
   <main class="shell inspection-desk{% if not signed_in %} signed-out-desk{% endif %}" id="main">
     <header class="desk-heading">
-      <p class="section-label desk-kicker"><span aria-hidden="true"></span> Retailer &amp; product research</p>
-      <h1 id="page-title">Check the shop<br class="desktop-break"> before you buy.</h1>
-      <p>Get to know the retailer, check a product, and compare verified alternatives before spending your money.</p>
+      <p class="section-label desk-kicker"><span aria-hidden="true"></span> Shop smarter</p>
+      <h1 id="page-title">Check the shop<br class="desktop-break"> <span>before you buy.</span></h1>
+      <p>Found something you love? Check who is selling it, what others say, and whether there is a better offer.</p>
     </header>
     {% if signed_in %}
     <section class="checker" aria-labelledby="checker-title">
       <div class="checker-heading">
         <h2 id="checker-title">Check a shop or product</h2>
-        <span class="quiet-label">Public links only</span>
       </div>
         <form id="investigate">
           <label for="url">Website or product URL</label>
@@ -59,55 +58,30 @@
             <button type="submit">Check this link</button>
           </div>
           <p class="field-help" id="url-help">Paste a shop address or product link, not an account or checkout page.</p>
-          {% if active_scan_options %}
-          <details class="check-context">
-              <summary><span class="context-summary-title">Optional security scans</span><span class="context-summary-hint">Send link to a scanner</span></summary>
-              <fieldset><legend>Choose only if you want an external security scan</legend>
-                <p class="field-help">The selected services will visit your exact public product link and may retain scan data. Private, sensitive or uncertain links are not submitted. A scan cannot guarantee a shop is safe. Checks with an active scan do not offer optional private questions.</p>
-                {% for name,label in active_scan_options.items() %}
-                <label><input type="checkbox" name="active_scans" value="{{ name }}"> {{ label }}{% if name == 'urlscan_private' %} (results restricted to the account){% endif %}</label>
-                {% endfor %}
-              </fieldset>
-            </details>
-          {% endif %}
-          <details id="precheck-details" class="check-context">
-            <summary><span class="context-summary-title">Add details (optional)</span><span class="context-summary-hint">Country &amp; notes</span></summary>
-            <fieldset id="precheck-fields">
-              <legend>Shopping preferences and private notes</legend>
-              <p class="field-help">We identify the product and shopping country from its public link. These preferences are entirely optional. Notes and discovery source stay private.</p>
-          <div class="market-choice">
-            <label for="shopping-region">Shopping country</label>
-            <label class="region-filter" for="region-filter">Find a country <input type="search" id="region-filter" placeholder="Type a country name" autocomplete="off"></label>
-            <select name="region" id="shopping-region" aria-describedby="region-help">
-              <option value="AUTO"{% if default_region == "AUTO" %} selected{% endif %}>Detect automatically</option>
-              <option value="WORLD"{% if default_region == "WORLD" %} selected{% endif %}>Worldwide / no local preference</option>
-              {% set common = ["NZ","AU","GB","US","CA","DE","FR","IN"] %}
-              <optgroup label="Popular markets">
-              {% for code in common if code in regions %}
-              <option value="{{ code }}"{% if code == default_region %} selected{% endif %}>{{ regions[code] }}</option>
-              {% endfor %}
-              </optgroup>
-              <optgroup label="All other countries">
-              {% for code, label in regions.items() if code not in ("WORLD", "AUTO") and code not in common %}
-              <option value="{{ code }}"{% if code == default_region %} selected{% endif %}>{{ label }}</option>
-              {% endfor %}
-              </optgroup>
-            </select>
-            <p class="field-help" id="region-help">We estimate the shopping country from listing evidence. You can override the estimate for alternative offers. We never use your location.</p>
+          <div id="precheck-details" class="search-extras">
+            <div class="source-field">
+              <label for="precheck-source">Where did you see it? <span>(optional)</span></label>
+              <select id="precheck-source" data-intake-field="source" aria-describedby="source-help">
+                {% for value, label in sources.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+              </select>
+              <p class="field-help" id="source-help" hidden>Answers stay private; these reports cannot be shared or included in community statistics.</p>
+            </div>
+            {% if active_scan_options %}
+            <div id="security-scan-option" class="scan-option">
+              <div class="scan-row">
+                <label class="scan-check" for="active-scan-consent">
+                  <input type="checkbox" id="active-scan-consent" data-providers='{{ active_scan_options.keys()|list|tojson }}' aria-describedby="scan-tip"> <span>Send link for security scans <small>(optional)</small></span>
+                </label>
+                <button type="button" class="secondary scan-tip-trigger" aria-label="About security scans" aria-controls="scan-tip" aria-expanded="false">
+                  <svg viewBox="0 0 20 20" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 9v5" stroke-linecap="round"/><circle cx="10" cy="6" r=".8" fill="currentColor" stroke="none"/></svg>
+                </button>
+              </div>
+              <p id="scan-tip" class="scan-tip" role="tooltip" hidden>Enabled external scanners ({% for name,label in active_scan_options.items() %}{{ label }}{% if name == 'urlscan_private' %}, account-restricted results{% endif %}{% if not loop.last %}; {% endif %}{% endfor %}) may visit and retain the exact link. Only eligible public HTTPS product links are sent; a scan does not guarantee safety. The optional discovery answer cannot be used with scans.</p>
+            </div>
+            {% endif %}
+            <p id="precheck-conflict" class="field-help" role="status" hidden>Choose either where you discovered the item or external security scans, not both.</p>
           </div>
-              <label for="precheck-source">Where did you see it?
-                <select id="precheck-source" data-intake-field="source">
-                  {% for value, label in sources.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-                </select>
-              </label>
-              <label for="precheck-notes">Private reminder
-                <textarea id="precheck-notes" data-intake-field="notes" rows="2" maxlength="600" placeholder="Optional reminder; do not enter sensitive information" autocomplete="off"></textarea>
-              </label>
-              <p class="field-help">Checks with source or notes cannot be shared or included in community statistics.</p>
-              <p id="precheck-conflict" class="field-help" role="status" hidden>Optional details cannot be used with external scans. Clear the details or turn off the scan before checking.</p>
-            </fieldset>
-          </details>
-          <p class="field-help optional-during-check">We’ll try to identify the product and shopping country automatically.</p>
+          <p class="field-help optional-during-check">Product and shopping country are detected automatically.</p>
         </form>
         <button id="another-check" class="secondary" type="button" hidden>Check another link</button>
         <div id="progress-panel" class="progress-panel" data-state="idle" hidden>
@@ -125,7 +99,6 @@
             <div class="question-actions">
               <button type="submit" id="question-answer">Save answer</button>
               <button type="button" class="secondary" id="question-skip">Skip</button>
-              <button type="button" class="secondary question-finish" id="question-finish">No more questions</button>
             </div>
           </form>
           <p id="question-message" class="field-help" role="status" aria-live="polite"></p>
@@ -171,7 +144,6 @@
     {% endif %}
     <section id="report" class="report investigation-report" aria-labelledby="headline" hidden></section>
     <aside class="desk-guide" aria-labelledby="guide-title">
-      {% if not signed_in %}
       <div class="landing-editorial" aria-hidden="true">
         <div class="illustration-layer"></div>
         <svg class="investigation-art" viewBox="0 0 460 306" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -211,11 +183,10 @@
         </svg>
         <div class="illustration-caption"><span>RETAILER</span><i></i><span>PRODUCT</span><i></i><span>RESEARCH</span></div>
       </div>
-      {% endif %}
       <p class="section-label">What happens next</p>
-      <h2 id="guide-title">Know what you can check.</h2>
+      <h2 id="guide-title">A smarter way to shop.</h2>
       <ol class="guide-steps">
-        <li><span class="step-number" aria-hidden="true">01</span><div><strong>Paste a public link</strong><p>Use a retailer or product page, not a checkout or account link.</p></div></li>
+        <li><span class="step-number" aria-hidden="true">01</span><div><strong>Paste a shop or product link</strong><p>Use a retailer or product page, not a checkout or account link.</p></div></li>
         <li><span class="step-number" aria-hidden="true">02</span><div><strong>Gather information</strong><p>ShopSleuth checks available sources for retailer identity, reputation and product details.</p></div></li>
         <li><span class="step-number" aria-hidden="true">03</span><div><strong>Review the findings</strong><p>Compare the findings, follow the evidence and see what remains uncertain. No check can guarantee a shop is safe.</p></div></li>
       </ol>

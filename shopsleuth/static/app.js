@@ -482,15 +482,6 @@ function shoppingOverview(parent, detailsParent, shopping, evidence) {
       append(row, "small", offer.note);
     }
   }
-  if (form) {
-    const change = append(detailsParent, "button", "Change shopping country for another check", "secondary");
-    change.type = "button";
-    change.addEventListener("click", () => {
-      revealSearch(false);
-      if (precheckDetails) precheckDetails.open = true;
-      regionSelect?.focus();
-    });
-  }
 
   if (listing?.published_rating || shopping.reviews.length) {
     const list = append(detailsParent, "section", "", "shopping-list");
@@ -658,18 +649,16 @@ function precheckValues() {
 }
 function clearPrecheck() {
   for (const field of precheckFields) field.value = "";
-  if (precheckDetails) precheckDetails.open = false;
   updatePrecheckConflict();
 }
 function updatePrecheckConflict() {
-  if (precheckConflict) precheckConflict.hidden = !(Object.keys(precheckValues()).length && scanControls.some(control => control.checked));
+  if (precheckConflict) precheckConflict.hidden = !(Object.keys(precheckValues()).length && scanConsent?.checked);
+  const sourceHelp = document.querySelector("#source-help");
+  if (sourceHelp) sourceHelp.hidden = !Object.keys(precheckValues()).length;
 }
 const questionTitle = document.querySelector("#question-title");
 const questionHelp = document.querySelector("#question-help");
-const questionFields = {
-  source: ["Where did you discover it?", "", "", 0],
-  notes: ["Anything you'd like to remember?", "Private notes", "e.g. Check their return policy", 600]
-};
+const questionFields = { source: "Where did you see it?" };
 const storageKey = "shopsleuth.activeCheck";
 let activeJob = null;
 let currentQuestion = null;
@@ -688,24 +677,9 @@ function updateElapsed() {
   elapsedLabel.textContent = "Elapsed on this page: " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 }
 if (checkRuntime) setInterval(updateElapsed, 1000);
-const regionFilter = document.querySelector("#region-filter");
-const regionSelect = document.querySelector("#shopping-region");
-regionFilter?.addEventListener("input", () => {
-  const query = regionFilter.value.trim().toLocaleLowerCase();
-  for (const option of regionSelect.options) {
-    option.hidden = !option.selected && option.value !== "AUTO" && option.value !== "WORLD" &&
-      !option.textContent.toLocaleLowerCase().includes(query) && option.value.toLowerCase() !== query;
-  }
-  for (const group of regionSelect.querySelectorAll("optgroup")) group.hidden = [...group.children].every(option => option.hidden);
-});
-regionSelect?.addEventListener("change", () => {
-  regionFilter.value = "";
-  regionFilter.dispatchEvent(new Event("input"));
-});
 
 function readCurrentAnswer() {
-  if (currentQuestion === "source") return questionInput?.querySelector(":checked")?.value || "";
-  return questionInput?.querySelector("input,textarea")?.value || "";
+  return questionInput?.querySelector(":checked")?.value || "";
 }
 function closeQuestions(message, preserveDraft = true, mayHaveSaved = false) {
   if (!questionPanel || closedState) return;
@@ -779,7 +753,6 @@ function reuseQuestionDraft() {
   lateMode = false;
   questionPanel.hidden = true;
   revealSearch(false);
-  precheckDetails.open = true;
   updatePrecheckConflict();
   field.focus({preventScroll:true});
   field.scrollIntoView({block:"nearest", behavior:"instant"});
@@ -815,27 +788,9 @@ function showQuestion(state, moveFocus = false) {
     return;
   }
   currentQuestion = state.question;
-  const [title, label, placeholder, length] = questionFields[currentQuestion];
-  questionTitle.textContent = title;
-  questionHelp.textContent = currentQuestion === "source"
-    ? "This answer never goes to search services. Answered checks are private: no guest links or community stats."
-    : "Add a private reminder, not sensitive details. Notes never go to search services. Answered checks are private: no guest links or community stats.";
-  questionInput.replaceChildren();
-  if (currentQuestion === "source") {
-    questionInput.append(document.querySelector("#question-sources").content.cloneNode(true));
-  } else {
-    const fieldLabel = append(questionInput, "label", label);
-    fieldLabel.htmlFor = "question-value";
-    const field = append(questionInput, currentQuestion === "notes" ? "textarea" : "input");
-    field.id = "question-value";
-    field.name = currentQuestion;
-    field.maxLength = length;
-    field.placeholder = placeholder;
-    field.setAttribute("aria-describedby", "question-help");
-    field.autocomplete = "off";
-    if (currentQuestion === "notes") field.rows = 3;
-    else field.type = "text";
-  }
+  questionTitle.textContent = questionFields[currentQuestion];
+  questionHelp.textContent = "Your answer stays private; this report cannot be shared or included in community statistics.";
+  questionInput.replaceChildren(document.querySelector("#question-sources").content.cloneNode(true));
   questionForm.hidden = false;
   questionLate.hidden = true;
   questionPanel.hidden = false;
@@ -903,7 +858,6 @@ async function submitQuestion(action) {
 }
 questionForm?.addEventListener("submit", event => { event.preventDefault(); submitQuestion("answer"); });
 document.querySelector("#question-skip")?.addEventListener("click", () => submitQuestion("skip"));
-document.querySelector("#question-finish")?.addEventListener("click", () => submitQuestion("finish"));
 document.querySelector("#question-copy")?.addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(questionDraft.value); questionMessage.textContent = "Draft copied."; }
   catch { questionDraft.focus(); questionDraft.select(); questionMessage.textContent = "Select and copy the draft."; }
@@ -922,8 +876,28 @@ document.querySelector("#question-dismiss-draft")?.addEventListener("click", dis
 questionUseNext?.addEventListener("click", reuseQuestionDraft);
 questionReuseCopy?.addEventListener("click", reuseQuestionDraft);
 
-const scanControls = form ? [...form.querySelectorAll('input[name="active_scans"]')] : [];
-for (const field of [...precheckFields, ...scanControls]) {
+const scanConsent = document.querySelector("#active-scan-consent");
+const scanTip = document.querySelector("#scan-tip");
+const scanTipTrigger = document.querySelector(".scan-tip-trigger");
+const scanOption = document.querySelector("#security-scan-option");
+let tipPinned = false;
+function showScanTip(visible) {
+  if (!scanTip) return;
+  scanTip.hidden = !visible;
+  scanTipTrigger.setAttribute("aria-expanded", String(visible));
+}
+scanTipTrigger?.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") showScanTip(true); });
+scanOption?.addEventListener("pointerleave", () => { if (!tipPinned && document.activeElement !== scanTipTrigger) showScanTip(false); });
+scanTipTrigger?.addEventListener("focus", () => showScanTip(true));
+scanTipTrigger?.addEventListener("blur", () => { if (!tipPinned) showScanTip(false); });
+scanTipTrigger?.addEventListener("click", () => { tipPinned = !tipPinned; showScanTip(tipPinned); });
+scanOption?.addEventListener("keydown", event => {
+  if (event.key === "Escape") { event.preventDefault(); tipPinned = false; showScanTip(false); }
+});
+document.addEventListener("pointerdown", event => {
+  if (scanOption && !scanOption.contains(event.target)) { tipPinned = false; showScanTip(false); }
+});
+for (const field of [...precheckFields, ...(scanConsent ? [scanConsent] : [])]) {
   field.addEventListener("input", updatePrecheckConflict);
   field.addEventListener("change", updatePrecheckConflict);
 }
@@ -976,11 +950,12 @@ function setFormBusy(busy) {
   form.hidden = busy || desk.dataset.stage === "report";
   if (busy) { desk.dataset.stage = "checking"; anotherCheck.hidden = true; }
   form.querySelector("#url").readOnly = busy;
-  form.elements.region.disabled = busy;
-  for (const control of scanControls) {
-    control.disabled = busy;
-    if (!busy) control.checked = false;
+  if (scanConsent) {
+    scanConsent.disabled = busy;
+    if (!busy) scanConsent.checked = false;
   }
+  if (busy) { tipPinned = false; showScanTip(false); }
+  updatePrecheckConflict();
   if (busy) form.setAttribute("aria-busy", "true");
   else {
     form.removeAttribute("aria-busy");
@@ -1015,7 +990,6 @@ async function pollJob(id, hostname = "") {
     const result = await api("/api/jobs/" + encodeURIComponent(id));
     if (!hostname && result.target && form) {
       form.querySelector("#url").value = result.target.url;
-      form.elements.region.value = result.target.region;
       try { hostname = new URL(result.target.url).hostname; } catch (_) {}
     }
     if (result.status === "done") {
@@ -1048,7 +1022,7 @@ async function pollJob(id, hostname = "") {
       };
       const phase = phaseLabels[result.phase];
       showProgress("running", phase?.[0] || "Checking sources", result.intake?.open ?
-        "Research is running. These questions are only for optional preferences and notes." :
+        "Research is running. You can answer the optional question or skip it." :
         phase?.[1] || "The investigation is running. We'll show the report when the checks finish.", hostname);
     }
     showQuestion(result.intake);
@@ -1063,17 +1037,16 @@ form?.addEventListener("submit", async event => {
   if (form.querySelector('button[type="submit"]').disabled) return;
   const url = form.querySelector("#url").value.trim();
   const details = precheckValues();
-  const payload = {url, intake: !Object.keys(details).length, ...details};
-  const scans = scanControls.filter(c => c.checked).map(c => c.value);
+  const payload = {url, region: "AUTO", intake: !Object.keys(details).length, ...details};
+  const scans = scanConsent?.checked ? JSON.parse(scanConsent.dataset.providers) : [];
   if (scans.length && Object.keys(details).length) {
     updatePrecheckConflict();
-    if (precheckDetails) precheckDetails.open = true;
     precheckConflict?.scrollIntoView({block:"nearest",behavior:"instant"});
+    scanConsent?.focus({preventScroll:true});
     return;
   }
   if (scans.length) { payload.active_scans = scans; payload.intake = false; }
   if (refreshNext) { payload.refresh = true; refreshNext = false; }
-  if (form.elements.region.value) payload.region = form.elements.region.value;
   let hostname = "";
   try { hostname = new URL(url.includes("://") ? url : "https://" + url).hostname; } catch (_) {}
   setFormBusy(true); resetQuestions();

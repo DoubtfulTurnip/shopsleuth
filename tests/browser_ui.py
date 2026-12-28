@@ -204,12 +204,11 @@ def exercise(browser, base, width, height, output, database):
         assert abs(action_rect["y"] - field_rect["y"]) <= 1
     assert action_rect["height"] >= 44 and field_rect["height"] >= 44
     field.fill(URL)
-    region=page.get_by_label("Shopping country")
-    expect(region).to_have_value("AUTO")
-    expect(region).to_be_hidden()
+    expect(page.get_by_label("Where did you see it? (optional)")).to_be_visible()
+    expect(page.locator("#shopping-region")).to_have_count(0)
+    expect(page.locator("#precheck-notes")).to_have_count(0)
+    expect(page.get_by_text("Public links only",exact=True)).to_have_count(0)
     assert not page.locator("#precheck-product-name").count()
-    page.locator("#precheck-details summary").click()
-    region.select_option("NZ")
     posted = []
     def post_job(route):
         posted.append(route.request.post_data_json)
@@ -264,13 +263,12 @@ def exercise(browser, base, width, height, output, database):
     expect(page.locator("#headline")).to_be_focused()
     expect(action).to_be_hidden()
     expect(page.get_by_role("button",name="Check another link")).to_be_visible()
-    page.get_by_role("button",name="Change shopping country for another check").click()
-    expect(page.locator("#precheck-details")).to_have_attribute("open","")
-    expect(region).to_be_focused()
+    expect(page.get_by_role("button",name="Change shopping country for another check")).to_have_count(0)
+    page.get_by_role("button",name="Check another link").click()
+    expect(field).to_be_focused()
     expect(field).to_have_value(URL)
-    expect(region).to_have_value("NZ")
     expect(action).to_be_enabled()
-    assert posted == [{"url": URL, "region":"NZ", "intake":True}]
+    assert posted == [{"url": URL, "region":"AUTO", "intake":True}]
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     if output:
         page.screenshot(path=str(output / f"report-{width}.png"), full_page=True)
@@ -368,9 +366,6 @@ def exercise(browser, base, width, height, output, database):
     page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("Business register checks are not enabled.")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
-    if not page.locator("#precheck-details").evaluate("el => el.open"):
-        page.locator("#precheck-details summary").click()
-    region.select_option("AUTO")
     page.unroute("**/api/jobs", post_job)
     page.unroute("**/api/jobs/local-preview")
     def post_auto(route):
@@ -384,12 +379,9 @@ def exercise(browser, base, width, height, output, database):
     page.get_by_text("Compare all alternative listings",exact=True).click()
     expect(page.get_by_text("Shopping country estimated from the listed currency and website: New Zealand.")).to_be_visible()
     page.get_by_role("button",name="Check another link").click()
-    if not page.locator("#precheck-details").evaluate("el => el.open"):
-        page.locator("#precheck-details summary").click()
-    region.select_option("WORLD")
     page.unroute("**/api/jobs", post_auto)
     def post_worldwide(route):
-        assert route.request.post_data_json == {"url": URL, "region":"WORLD", "intake":True}
+        assert route.request.post_data_json == {"url": URL, "region":"AUTO", "intake":True}
         route.fulfill(status=401)
     page.route("**/api/jobs", post_worldwide)
     action.click()
@@ -407,29 +399,26 @@ def exercise(browser, base, width, height, output, database):
     selected = []
     done = False
     def intake_job(route):
-        assert route.request.post_data_json == {"url":URL,"region":"WORLD","intake":True}
+        assert route.request.post_data_json == {"url":URL,"region":"AUTO","intake":True}
         route.fulfill(status=202,json={"id":question_job})
     def intake_poll(route):
         route.fulfill(json={"status":"done","report":REPORT,"intake":question_state,
                            "context":{"source":"Instagram","notes":""}} if done else
-                      {"status":"running","intake":question_state,"target":{"url":URL,"region":"WORLD"}})
+                      {"status":"running","intake":question_state,"target":{"url":URL,"region":"AUTO"}})
     def intake_submit(route):
         nonlocal done
         payload = route.request.post_data_json
         selected.append(payload)
-        if payload["field"] == "source":
-            question_state.update(question="notes", completed={"source":"answer"})
-            route.fulfill(json={"intake":question_state})
-        else:
-            question_state.update(open=False, question=None)
-            done=True
-            route.fulfill(status=409,json={"error":"Questions have closed. This answer was not used."})
+        assert payload["field"] == "source"
+        question_state.update(open=False, question=None, completed={"source":"answer"})
+        done=True
+        route.fulfill(json={"intake":question_state})
     page.route("**/api/jobs",intake_job)
     page.route("**/api/jobs/"+question_job,intake_poll)
     page.route("**/api/jobs/"+question_job+"/intake",intake_submit)
     action.click()
     panel=page.locator("#question-intake")
-    expect(panel.get_by_role("heading",name="Where did you discover it?")).to_be_visible()
+    expect(panel.get_by_role("heading",name="Where did you see it?")).to_be_visible()
     assert panel.get_by_role("heading").evaluate("el => {const r=el.getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight}")
     source_group=panel.get_by_role("group",name="Choose where you saw it")
     instagram=source_group.get_by_role("radio",name="Instagram")
@@ -444,32 +433,16 @@ def exercise(browser, base, width, height, output, database):
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     expect(instagram).to_be_checked()
     set_mode("dark")
-    panel.get_by_role("button",name="Save answer").click()
-    expect(panel.get_by_role("heading",name="Anything you'd like to remember?")).to_be_visible()
-    expect(panel.get_by_role("heading")).to_be_focused()
-    # Reload while the job is running. Only opaque ID persisted; the same
-    # server question resumes and no additional job is created.
-    page.reload()
-    expect(panel.get_by_role("heading",name="Anything you'd like to remember?")).to_be_visible()
-    expect(page.locator("#url")).to_have_value(URL)
-    page.emulate_media(reduced_motion="reduce")
-    expect(panel.get_by_role("heading",name="Anything you'd like to remember?")).to_be_visible()
-    assert panel.get_by_role("heading").evaluate("el => getComputedStyle(el).animationName === 'none'")
-    page.emulate_media(reduced_motion="no-preference")
-    panel.get_by_label("Private notes").fill("Unsaved synthetic note")
     if output:
         page.screenshot(path=str(output / f"optional-{width}.png"), full_page=True, animations="disabled")
     panel.get_by_role("button",name="Save answer").click()
-    expect(panel.get_by_label("Your unsaved answer (not used)")).to_have_value("Unsaved synthetic note")
+    expect(panel).to_be_hidden()
     expect(page.locator("#status")).to_contain_text("Report ready")
     expect(page.get_by_text("Seen on: Instagram")).to_be_hidden()
     page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("Seen on: Instagram")).to_be_visible()
-    assert selected[0] == {"action":"answer","field":"source","value":"instagram"}
-    assert selected[1]["value"] == "Unsaved synthetic note"
+    assert selected == [{"action":"answer","field":"source","value":"instagram"}]
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
-    panel.get_by_role("button",name="Dismiss").click()
-    expect(panel).to_be_hidden()
     page.unroute("**/api/jobs",intake_job)
     page.unroute("**/api/jobs/"+question_job,intake_poll)
     page.unroute("**/api/jobs/"+question_job+"/intake",intake_submit)
@@ -1024,19 +997,16 @@ def responsive_new_controls(browser, base):
     page = context.new_page()
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
-    for route, selector in [("/", "#shopping-region"), ("/history", "#history-title"),
+    for route, selector in [("/", "#precheck-source"), ("/history", "#history-title"),
                             ("/profile", ".advanced-profile > summary"), ("/admin/settings", "#overview-summary"),
                             ("/admin/identity", "#identity-login-label"), ("/admin/notifications", ".notification-card > summary")]:
         page.goto(base + route)
-        if route == "/":
-            page.locator("#precheck-details summary").click()
         expect(page.locator(selector).first).to_be_visible()
         if route == "/":
-            page.locator("#region-filter").fill("Zealand")
-            assert page.locator("#shopping-region option[value='NZ']").evaluate("el => !el.hidden")
-            assert page.locator("#shopping-region option[value='US']").evaluate("el => el.hidden")
-            page.locator("#shopping-region").select_option("NZ")
-            expect(page.locator("#region-filter")).to_have_value("")
+            expect(page.locator("#shopping-region")).to_have_count(0)
+            expect(page.locator("#precheck-notes")).to_have_count(0)
+            page.locator("#precheck-source").select_option("instagram")
+            expect(page.locator("#source-help")).to_be_visible()
         if route == "/admin/identity":
             label = page.locator("#identity-login-label")
             if label.is_enabled():

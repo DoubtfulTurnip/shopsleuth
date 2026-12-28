@@ -181,10 +181,36 @@
   .report-summary .best-alternative .button { justify-self:end; }
 }
 
-/* Optional, untimed details remain collapsed until requested. */
-.precheck-grid { display:grid; gap:.55rem .75rem; grid-template-columns:minmax(0,1fr); }
-#precheck-fields { display:grid; gap:.65rem; min-width:0; }
-#precheck-fields label { display:grid; gap:.25rem; min-width:0; }
-#precheck-fields input,#precheck-fields select,#precheck-fields textarea { width:100%; min-width:0; }
+/* One optional answer and a single explicit external-scan consent control. */
+.search-extras {
+  margin-top:1.15rem;
+  padding-top:.9rem;
+  border-top:1px solid var(--line);
+  display:grid;
+  gap:.8rem;
+  min-width:0;
+}
+.source-field { display:grid; gap:.3rem; min-width:0; }
+.source-field label { font-weight:650; }
+.source-field label span, .scan-check small { font-weight:500; font-size:.8rem; color:var(--muted); }
+.source-field select { min-width:0; width:100%; min-height:44px; }
+.scan-row { display:flex; align-items:center; gap:.45rem; }
+.scan-check { display:flex; gap:.6rem; align-items:center; flex:1; min-width:0; min-height:44px; cursor:pointer; font-weight:650; }
+.scan-check input[type="checkbox"] { flex:none; width:1.25rem; height:1.25rem; min-height:0; margin:0; padding:0; accent-color:var(--action); cursor:pointer; }
+.scan-check span { overflow-wrap:anywhere; }
+.scan-tip-trigger { flex:none; display:grid; place-items:center; min-width:44px; width:44px; min-height:44px; padding:0; color:var(--companion); border-color:var(--line); }
+.scan-tip-trigger:hover, .scan-tip-trigger[aria-expanded="true"] { color:var(--ink); border-color:var(--field-border); background:var(--panel); }
+.scan-tip { background:var(--panel); border:1px solid var(--line); border-radius:var(--control); padding:.7rem .8rem; margin-top:.3rem; font-size:.875rem; color:var(--ink); overflow-wrap:anywhere; }
+#precheck-conflict { color:var(--ink); border-inline-start:3px solid var(--waiting-dot); background:var(--state); padding:.55rem .65rem; border-radius:var(--control); }
+.optional-during-check { margin-top:.8rem; }
 #question-draft-actions[hidden],#question-intake .question-actions[hidden] { display:none; }
-@media (min-width:45rem) { .precheck-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+/* Editorial shopping desk: keep the primary search prominent and the artwork
+   supportive rather than adding another stack of cards. */
+.inspection-desk .desk-heading h1 span { color:var(--companion); }
+.inspection-desk .desk-heading > p:last-child { max-width:50ch; }
+.inspection-desk:not(.signed-out-desk) .checker-heading { border-bottom:0; padding-bottom:0; margin-bottom:.8rem; }
+.inspection-desk:not(.signed-out-desk) .checker { border-top:3px solid var(--action); }
+@media (min-width: 57rem) {
+  .inspection-desk:not(.signed-out-desk) .desk-guide { align-self:start; }
+  .inspection-desk:not(.signed-out-desk) .landing-editorial { margin:0 0 1.3rem; }
+}

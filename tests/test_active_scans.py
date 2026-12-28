@@ -122,7 +122,13 @@ class ActiveScanTests(unittest.TestCase):
             payload={"url":URL,"active_scans":["checkphish"]}
             self.assertEqual(client.post("/api/jobs",json=payload,headers=headers).status_code,400)
             settings.save_settings(path,key,{"revision":0,"providers":{"checkphish":{"secret":KEY,"enabled":True}}})
-            self.assertIn(b"Optional security scans",client.get("/").data)
+            page=client.get("/").data
+            self.assertIn(b'Send link for security scans',page)
+            self.assertIn(b'id="active-scan-consent"',page)
+            self.assertIn(b'CheckPhish new scan',page)
+            self.assertNotIn(b'Public links only',page)
+            self.assertNotIn(b'id="shopping-region"',page)
+            self.assertNotIn(b'id="precheck-notes"',page)
             for bad in ({**payload,"url":URL+"?secret=test"},{**payload,"notes":"personal notes"},{**payload,"category":"sensitive"},
                         {**payload,"active_scans":["unknown"]},{**payload,"url":URL+"#private"}):
                 self.assertEqual(client.post("/api/jobs",json=bad,headers=headers).status_code,400)
