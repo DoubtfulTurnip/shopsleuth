@@ -44,7 +44,7 @@ def run():
                     expect(overview).to_contain_text('Direct page reads')
                     expect(overview).to_contain_text('Request limit reached')
                     expect(overview).to_contain_text('Why it matters:')
-                    expect(overview).to_contain_text('Check provider usage and try later')
+                    expect(overview).to_contain_text('Respect the limit. Use independent evidence and try later')
                     expect(overview).to_contain_text('Timed out')
                     expect(overview).not_to_contain_text('Page read; no product found')
                     expect(metrics).to_contain_text('No recent applicable work recorded')
