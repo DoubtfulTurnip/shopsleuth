@@ -16,4 +16,4 @@ concurrency:
 
 jobs:
   code-scan:
-    uses: DoubtfulTurnip/.github/.github/workflows/code-scan.yml@4c8646b8c05bcec6d5eda836ebf7d21c9ddf7a83 # main
+    uses: DoubtfulTurnip/.github/.github/workflows/code-scan.yml@049ac0fdd4a4bb9951610f01f8877b5e4951d20e # claude/opengrep-engine
