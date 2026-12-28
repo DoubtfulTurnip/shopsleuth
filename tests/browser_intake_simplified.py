@@ -42,8 +42,36 @@ def exercise(browser, base, width, height, mode, output):
     for control in (submit, field, source, info, page.locator(".scan-check")):
         assert control.bounding_box()["height"] >= 44
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    # Initial URL search and all optional controls must fit, without restricting
+    # subsequent natural scrolling when text or an explanation expands.
+    for control in (field, submit, source, info, page.locator(".scan-check"), page.locator(".optional-during-check"), page.locator(".checker")):
+        box = control.bounding_box()
+        assert box["y"] >= 0 and box["y"] + box["height"] <= height, (width, height, mode, box)
+    assert page.evaluate("window.scrollY === 0")
+    expect(page.get_by_role("link",name="History")).to_be_visible()
+    expect(page.locator("#community-title")).to_be_visible()
+    page.locator("#community-title").scroll_into_view_if_needed()
+    assert page.locator("#community-title").bounding_box()["y"] < height
+    page.evaluate("window.scrollTo(0,0)")
     if output:
-        page.screenshot(path=str(output/f"intake-{mode}-{width}.png"),full_page=True,animations="disabled")
+        page.screenshot(path=str(output/f"intake-{mode}-{width}x{height}.png"),full_page=False,animations="disabled")
+    # Reduced effective viewport models browser zoom/keyboard space. Keep the
+    # entire form reachable rather than forcing it to fit or clipping it.
+    if width == 320 and mode == "dark":
+        page.set_viewport_size({"width": 320, "height": 284})
+        field.focus()
+        for control in (submit, source, scan, info):
+            page.keyboard.press("Tab")
+            expect(control).to_be_focused()
+            box = control.bounding_box()
+            assert box["y"] >= 0 and box["y"] + box["height"] <= 284
+        expect(tip).to_be_visible()
+        info.press("Escape")
+        expect(tip).to_be_hidden()
+        assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+        page.set_viewport_size({"width": width, "height": height})
+        field.focus()
+        page.evaluate("window.scrollTo(0,0)")
     if width < 700:
         info.tap()
     else:
@@ -117,7 +145,7 @@ if __name__ == "__main__":
         try:
             with sync_playwright() as p:
                 browser=p.chromium.launch(channel="msedge")
-                for width,height in ((320,844),(390,844),(1440,900)):
+                for width,height in ((320,568),(360,640),(390,844),(1366,768),(1440,900)):
                     for mode in ("dark","light"):
                         exercise(browser,f"https://127.0.0.1:{server.server_port}",width,height,mode,output)
         finally:
