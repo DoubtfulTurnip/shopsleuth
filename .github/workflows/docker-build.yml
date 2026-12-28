@@ -52,7 +52,7 @@ jobs:
 
   publish-main:
     if: github.event_name != 'pull_request' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
-    uses: DoubtfulTurnip/.github/.github/workflows/docker-build-ghcr.yml@4c8646b8c05bcec6d5eda836ebf7d21c9ddf7a83 # main
+    uses: DoubtfulTurnip/.github/.github/workflows/docker-build-ghcr.yml@1297fc3be1808447235beeddf2fbefed68edde88 # main
     with:
       # Retain the known public package after the source repository rename.
       image-suffix: -public
