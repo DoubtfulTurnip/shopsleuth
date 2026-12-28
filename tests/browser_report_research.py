@@ -99,6 +99,22 @@ def run(browser, base, output):
     expect(page.locator(".review-card").get_by_text("Retailer-reported rating",exact=True)).to_be_visible()
     expect(page.locator(".review-card").get_by_text("4.3/5",exact=True)).to_be_visible()
     expect(page.locator(".review-card").get_by_text("40 shop ratings; not independently verified.",exact=True)).to_be_visible()
+    overseas = copy.deepcopy(candidate)
+    overseas["shopping"]["listings"] = [overseas["shopping"]["listings"][1]]
+    overseas["shopping"]["region"]="NZ"
+    overseas["shopping"]["region_name"]="New Zealand"
+    overseas["shopping"]["possible_matches"]=[{"url":"https://local.example.nz/product/fixture","retailer":"local.example.nz",
+       "title":"Possible local product","region":"unknown","seller_country":"","listing_market":"New Zealand",
+       "listing_market_source":"domain_only","reason":"Unverified reference"}]
+    show(overseas)
+    expect(page.get_by_text("No local price verified.",exact=True)).to_be_visible()
+    expect(page.get_by_text("Possible local listing (website region only); price and delivery unverified.",exact=True)).to_be_visible()
+    expect(page.get_by_text("Overseas market · United States · seller-listed",exact=True)).to_be_visible()
+    if output:
+        for width in (320,390,1440):
+            page.set_viewport_size({"width":width,"height":844})
+            assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+            page.locator("#report").screenshot(path=str(output / f"overseas-{width}.png"),animations="disabled")
     single = copy.deepcopy(merchant)
     single["summary"]="Evidence-based fallback summary."
     single["ai_explanation"]={"summary":"One actionable explanation.","evidence_ids":["E1"]}
