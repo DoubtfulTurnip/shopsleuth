@@ -179,10 +179,10 @@ function merchantContext(parent, merchant, evidence, trustIdentity) {
       identity.status === "reported" ? (identityNames.length ? "Published business name: " + identityNames.join(", ") + ". Not independently confirmed." : "A source reports a relationship or registration; the business name is not confirmed." + quotes(identity.evidence_ids)) :
         "No business identity confirmed.", identity.evidence_ids],
     ["Marketplace sellers", merchant.marketplace?.status === "reported" ?
-      "Third-party selling is reported. Check the seller named on the item, not just the website." :
+      "Marketplace sales are reported for this website. That does not establish who sells this item." :
       "It is not confirmed whether the platform has third-party sellers.", merchant.marketplace?.evidence_ids],
     ["Returns and buyer protection", merchant.policies?.status === "reported" ?
-      "A source reports policy information. Check which terms apply to your purchase." + quotes(merchant.policies?.evidence_ids) : "Returns or buyer protection terms could not be verified.", merchant.policies?.evidence_ids]
+      "A source reports policy information. Check which terms apply to your purchase." + (merchant.policies?.source_level === "retailer" ? quotes(merchant.policies?.evidence_ids) : " An external source is not confirmation of the shop’s current terms.") : "Returns or buyer protection terms could not be verified.", merchant.policies?.evidence_ids]
   ];
   for (const [label, text, ids] of data) {
     const row = append(fields, "div");
@@ -390,11 +390,11 @@ function shoppingOverview(parent, detailsParent, shopping, evidence) {
       append(price, "strong", "Price not confirmed", "shopping-score");
       if (listing?.name) append(price, "p", listing.name);
     }
-    if (!bestAlternative(overview, shopping)) {
+    if ((parent === detailsParent && !dangerous) || !bestAlternative(overview, shopping)) {
       append(price, "p", shopping.offers.length ? "Lower-priced listings found. Compare listings below." : "No cheaper identical product was verified.");
     }
   }
-  if (productApplicable && !listing && !priceApplicable && !uncertainProducts(metricsParent, shopping)) {
+  if (productApplicable && !listing && !priceApplicable && parent !== detailsParent && !uncertainProducts(metricsParent, shopping)) {
     append(metricsParent, "p", "Product not confirmed.", "field-help");
   }
   merchantContext(investigationDetails, shopping.merchant, evidence, shopping.trust?.identity);
@@ -455,7 +455,7 @@ function shoppingOverview(parent, detailsParent, shopping, evidence) {
     }
   }
   const next = append(parent, "section", "", "shopping-next");
-  append(next, "h3", "What should I do?");
+  append(next, "h3", "Further advice");
   append(next, "p", dangerous ? "Do not open this link or pay. If you already paid, contact your payment provider." : shopping.advice);
   if (shopping.warnings?.length) {
     const warnings = append(next, "ul", "", "shopping-warnings");
@@ -525,6 +525,82 @@ function shoppingOverview(parent, detailsParent, shopping, evidence) {
   }
 }
 
+
+// Compact shopping advice. Detailed sources, ratings and diagnostics remain
+// available below; absence of proof must never be displayed as a green light.
+function shopperBrief(parent, result, threat) {
+  const shopping = result.shopping;
+  const {identity, link} = trustDimensions(shopping, result.evidence);
+  const listing = shopping.product?.listing;
+  const context = listing?.listing_context || {};
+  const rating = shopping.trust?.customer_experience || shopping.website || {};
+  const facts = append(parent, "dl", "", "shopper-brief");
+  const fact = (label, body) => {
+    const row = append(facts, "div", "", "brief-fact");
+    append(row, "dt", label);
+    append(row, "dd", body);
+  };
+  if (!threat) {
+    let shop = identity.status === "corroborated" ? "Independent sources support the business behind this site." :
+      identity.status === "conflicting" ? "Business details disagree." :
+      "We could not independently confirm who runs this shop.";
+    if (link.status === "no_known_threat") shop += " No known threat was reported.";
+    if (link.status === "possible_concern") shop += " A security check raised a concern.";
+    if (link.status === "unavailable") shop += " Link safety was not checked.";
+    fact("Shop", shop);
+    if (listing) {
+      let price = listing.price && listing.currency ? money(listing.currency, listing.price) + " listed" : "Price not confirmed";
+      if (listing.stock === "OutOfStock") price += ", out of stock";
+      const cheaper = (shopping.offers || []).length || (shopping.listings || []).some(row => Number(row.listed_saving)>0);
+      if (!cheaper && listing.price && listing.currency) price += "; no cheaper identical item verified";
+      fact("Product", listing.name + " · " + price);
+      if (context.seller) fact("Seller", context.seller + " (named on the listing)");
+      else if (context.marketplace || context.seller_conflict) fact("Seller", "Confirm the actual seller before paying.");
+    } else if (shopping.mode !== "merchant" && shopping.product?.applicable !== false) {
+      fact("Product", "Original listing could not be confirmed.");
+    }
+    const usableReview = r => Number.isFinite(r?.rating) && r.rating >= 0 && r.rating <= 5 &&
+      Number.isInteger(r.count) && r.count > 0;
+    const single = rating.sources === 1 ? (shopping.reviews || []).find(r => r.kind === "website" && usableReview(r)) : null;
+    const product = shopping.product || {};
+    let shopReview = Number.isFinite(rating.score) && rating.sources >= 2 ?
+      (Math.round(rating.score / 2) / 10).toFixed(1) + "/5 across " + rating.sources + " sources" :
+      single ? single.rating.toFixed(1) + "/5 from " + single.count + " reviews on one site" : "No reliable shop rating found";
+    let productReview = Number.isFinite(product.score) && product.sources >= 2 ?
+      (Math.round(product.score / 2) / 10).toFixed(1) + "/5 across " + product.sources + " sources" :
+      usableReview(listing?.published_rating) ? listing.published_rating.rating.toFixed(1) + "/5 reported by the retailer" :
+      null;
+    fact("Reviews", shopReview + (listing ? ". " + (productReview ? "Product: " + productReview : "No reliable product rating found") : "") + ".");
+    if (context.return_days && Number.isInteger(context.return_days)) fact("Returns", context.return_days + " days advertised. Conditions apply.");
+    if (listing && !bestAlternative(parent, shopping)) {
+      if (shopping.offers?.length) fact("Prices", "Matching lower-listed prices are available in the details.");
+    }
+    if (!listing && shopping.mode !== "merchant" && shopping.product?.applicable !== false) uncertainProducts(parent, shopping);
+  } else {
+    fact("Safety", "A security source flagged this exact link. Do not open it or pay.");
+  }
+  const actionable = append(parent, "section", "", "shopping-next");
+  const flags = new Set(result.evidence.flatMap(row => row.signals || []));
+  append(actionable, "h3", flags.has("verified_product_recall") || flags.has("possible_product_recall") ? "Product recall: check before buying" : "What to do");
+  // Historical reports may describe general marketplace boilerplate as if
+  // it applied to this item. Keep that claim in the old evidence only.
+  let advice = shopping.advice || "Check the seller, final price and returns before paying.";
+  if (!context.marketplace && shopping.mode !== "merchant" && /marketplace sellers may differ/i.test(advice)) {
+    advice = "Check the seller, final price and returns before paying.";
+  }
+  if (threat) advice = "Do not open this link or pay. If you already paid, contact your payment provider.";
+  else if (flags.has("unencrypted_page") || link.status === "possible_concern") advice = "Do not enter payment or login details. Verify the shop independently.";
+  else if (flags.has("verified_product_recall") || flags.has("possible_product_recall")) advice = "Check the official recall notice for this exact model or batch before buying or using it.";
+  append(actionable, "p", advice);
+  parent.insertBefore(actionable, facts);
+  for (const warning of shopping.warnings || []) {
+    if (/published information indicates a marketplace/i.test(warning) && shopping.mode !== "merchant" && !context.marketplace) continue;
+    if (!threat && /company status|details conflict|redirected|organization names conflict/i.test(warning))
+      append(actionable, "p", warning, "brief-warning");
+  }
+}
+
+
 function showReport(result, context) {
   report.replaceChildren();
   const threat = result.recommendation === "Avoid" || result.decision?.label === "Avoid this link" ||
@@ -534,9 +610,18 @@ function showReport(result, context) {
   const meta = append(summary, "div", "", "report-meta");
   append(meta, "p", result.shopping?.mode === "merchant" ? "Shop investigation" : "Check results", "section-label");
   const confidence = result.decision?.confidence || result.confidence;
-  append(meta, "span", (confidence === "High" ? "Strong evidence" :
+  if (!result.shopping) append(meta, "span", (confidence === "High" ? "Strong evidence" :
     confidence === "Moderate" ? "Several findings" : "Limited evidence"), "confidence");
-  const headline = append(summary, "h2", threat ? "Avoid this link" : result.decision?.label || (result.shopping ? (result.recommendation === "Avoid" ? "Avoid this link" : result.recommendation === "Caution" ? "Be cautious about this link" : "Check before you buy") : result.recommendation));
+  const flags = new Set(result.evidence.flatMap(row => row.signals || []));
+  const warningFlags = ["verified_product_recall","possible_product_recall","active_scan_concern","unencrypted_page","redirected_host","registry_registration_concern","merchant_identity_conflict","recent_domain"];
+  const ratings = result.shopping?.website || {};
+  const lowReviews = Number.isFinite(ratings.score) && ratings.score < 75 || ratings.sources === 1 &&
+    (result.shopping?.reviews || []).some(r => r.kind === "website" && r.rating < 3 && r.count >= 10);
+  const reviewHeadline = !threat && result.decision?.label === "Check carefully" && lowReviews &&
+    !warningFlags.some(flag=>flags.has(flag)) && trustDimensions(result.shopping,result.evidence).identity.status === "corroborated";
+  const generalHeadline = result.shopping && result.decision?.label === "Some useful evidence" ?
+    (trustDimensions(result.shopping,result.evidence).identity.status === "corroborated" ? "Shop identified; check the purchase" : "Verify the shop before buying") : "";
+  const headline = append(summary, "h2", reviewHeadline ? "Check customer reviews first" : threat ? "Avoid this link" : generalHeadline ? generalHeadline : result.decision?.label || (result.shopping ? (result.recommendation === "Avoid" ? "Avoid this link" : result.recommendation === "Caution" ? "Be cautious about this link" : "Check before you buy") : result.recommendation));
   headline.id = "headline";
   headline.tabIndex = -1;
   const safetyConcern = threat || result.recommendation === "Caution" ||
@@ -554,8 +639,10 @@ function showReport(result, context) {
   const safeSummary = originalUnconfirmed && !safetyConcern && (candidatePrice || aiSummary) ?
     (candidatePrice ? "We could not verify the original product or price. We found a possible match at another retailer, but cannot confirm it is identical or cheaper."
       : "We could not verify the original product or price. Check the exact product and seller before paying.") : result.summary;
-  append(summary, "p", showAiSummary ? aiSummary : safeSummary, "decision-summary");
-  if (showAiSummary) append(summary, "small", "AI-assisted summary; check the sources if unsure.", "summary-attribution");
+  if (!result.shopping) {
+    append(summary, "p", showAiSummary ? aiSummary : safeSummary, "decision-summary");
+    if (showAiSummary) append(summary, "small", "AI-assisted summary; check the sources if unsure.", "summary-attribution");
+  }
   if (result.decision?.detail && result.decision.detail !== result.summary && !result.shopping) {
     const reason = append(summary, "p", result.decision.detail);
     evidenceCitations(reason, result.decision.evidence_ids, result.evidence);
@@ -565,12 +652,15 @@ function showReport(result, context) {
   if (result.ai_status === "unavailable") {
     append(evidenceParent, "p", "AI analysis was unavailable. The report uses the evidence we could gather.", "field-help");
   }
-  if (result.shopping) shoppingOverview(summary, evidenceParent, result.shopping, result.evidence);
+  if (result.shopping) {
+    shopperBrief(summary, result, threat);
+    shoppingOverview(evidenceParent, evidenceParent, result.shopping, result.evidence);
+  }
   if (result.ai_explanation) {
     const explanation = append(evidenceParent, "section", "", "report-explanation");
     append(explanation, "h3", "AI-assisted assessment");
     if (restrictAi) append(explanation, "p", "The original listing and comparison prices are shown separately using the verified evidence above. AI helped interpret the sources; no unconfirmed price or match is stated here.");
-    else if (!showAiSummary) append(explanation, "p", aiSummary);
+    else if (!showAiSummary || result.shopping) append(explanation, "p", aiSummary);
     else append(explanation, "p", "Evidence-based assessment: " + result.summary);
     append(explanation, "small", "AI interprets the sources and may be wrong. Supporting sources:");
     evidenceCitations(explanation, result.ai_explanation.evidence_ids, result.evidence);

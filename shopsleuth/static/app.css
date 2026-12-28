@@ -887,3 +887,13 @@ body {
 #fetch-metrics .diagnostic-card small, #fetch-metrics .diagnostic-overview small { color: var(--muted); display: block; margin-block: .45rem; }
 
 #fetch-metrics details > summary { min-height: 44px; padding-block: .65rem; cursor: pointer; }
+
+/* Compact result: one clear recommendation and a short factual ledger. */
+.shopper-brief { display:grid; gap:0; margin:.2rem 0; }
+.brief-fact { display:grid; grid-template-columns:minmax(5.25rem, 7.5rem) minmax(0, 1fr); gap:.6rem; padding:.48rem 0; border-bottom:1px solid var(--line); }
+.brief-fact dt { color:var(--muted); font-weight:600; }
+.brief-fact dd { margin:0; min-width:0; overflow-wrap:anywhere; line-height:1.45; }
+.brief-warning { font-weight:600; }
+@media (max-width: 600px) {
+  .brief-fact { grid-template-columns:minmax(4.1rem, 4.7rem) minmax(0, 1fr); gap:.45rem; padding:.38rem 0; }
+}

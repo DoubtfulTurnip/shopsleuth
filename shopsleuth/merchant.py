@@ -68,6 +68,68 @@ def _safe_text(value):
     value=" ".join(value.split())
     return value[:240] if len(value)>=25 else ""
 
+
+def listing_context(soup, record):
+    """Item-specific claims only; generic marketplace footer/policy is not seller evidence."""
+    context={}
+    offers=record.get("offers")
+    if isinstance(offers,list):
+        offers=offers[0] if len(offers)==1 else None
+    sellers=set()
+    if isinstance(offers,dict) and "AggregateOffer" not in research.types(offers):
+        seller=offers.get("seller")
+        name=research.clean(seller.get("name") if isinstance(seller,dict) else seller,80)
+        if name and not PERSONAL_DETAIL.search(name):
+            sellers.add(name)
+    # Explicit seller labels immediately alongside the single product heading.
+    # Don't search the entire page for a seller: recommended products, nav and
+    # generic marketplace copy are not this item's offer.
+    headings=[h for h in soup.find_all("h1",limit=8) if _visible(h) and
+              research.norm(_paragraph(h))==research.norm(record.get("name",""))]
+    if len(headings)==1:
+        parents=list(headings[0].parents)[:2]
+        for parent in parents:
+            if parent.name in ("body","html","main"):
+                continue
+            for tag in parent.find_all(("p","span","div","a"),limit=80):
+                text=_paragraph(tag)
+                found=re.fullmatch(r"Sold(?: and shipped)? by\s+(.{2,80})",text,re.I)
+                if found:
+                    name=research.clean(found[1],80)
+                    if name and not PERSONAL_DETAIL.search(name):
+                        sellers.add(name)
+    if len({research.norm(n) for n in sellers})==1:
+        context["seller"]=sorted(sellers)[0]
+    elif sellers:
+        context["seller_conflict"]=True
+    # A product-specific declaration (not a general policy or menu) can
+    # establish a marketplace claim. Do not infer it solely from the site.
+    for tag in soup.find_all(("p","li"),limit=240):
+        text=_paragraph(tag)
+        if re.search(r"\b(?:this|the) (?:product|item|listing) is sold(?: and shipped)? by\b.{0,90}\b(?:marketplace|third.party)\b",text,re.I):
+            context["marketplace"]=True
+            break
+    # Only extract a bounded numeric return-window claim in a returns-policy
+    # section. Product warranty length and external pages cannot establish it.
+    windows=set()
+    for h in soup.find_all(("h2","h3","h4","h5","h6"),limit=100):
+        if not _visible(h) or not re.fullmatch(r"(?:returns?|refunds?)\s+(?:policy|and refunds?)",_paragraph(h),re.I):
+            continue
+        for tag in h.find_next_siblings(limit=8):
+            if tag.name in ("h1","h2","h3","h4","h5","h6"):
+                break
+            text=_paragraph(tag)
+            if not text or len(text)>1800:
+                continue
+            for m in re.finditer(r"\b([1-9][0-9]{0,2})[ -]days?\s+(?:money[ -]back guarantee|return(?:s)?(?: period| policy)?)\b|\b(?:return|refund)\b.{0,70}\bwithin\s+([1-9][0-9]{0,2})\s+days?\b",text,re.I):
+                days=int(m[1] or m[2])
+                if days<=365:
+                    windows.add(days)
+    if len(windows)==1:
+        context["return_days"]=next(iter(windows))
+    return context
+
+
 def _domain_link(tag,domain):
     try:
         url=tag.get("href","")
@@ -644,7 +706,7 @@ def collect(url,blocked,settings,focus,allow_own,*,existing=(),actions_done=None
 
 
 def assessment(evidence):
-    identity=[]; marketplace=[]; policies=[]; history=[]; names=set(); authority_names=set()
+    identity=[]; marketplace=[]; policies=[]; own_policies=[]; history=[]; names=set(); authority_names=set()
     corroborating=[]; registry=[]; conflict=False; read=set(); external=set()
     for row in evidence:
         signals=set(row.get("signals",[]))
@@ -668,6 +730,8 @@ def assessment(evidence):
             marketplace.append(ident)
         if "merchant_policies" in signals:
             policies.append(ident)
+            if row.get("source","").startswith(("Retailer website","Merchant website disclosure")):
+                own_policies.append(ident)
         if "merchant_history" in signals:
             history.append(ident)
     conflict |= len({research.norm(n) for n in names})>1
@@ -683,6 +747,7 @@ def assessment(evidence):
                         "source_level":source_level,"corroborated":source_level in ("registry_linked","corroborated"),
                         "corroborating_evidence_ids":list(dict.fromkeys(registry+corroborating)) if not conflict else []},
             "marketplace":{"status":"reported" if marketplace else "unknown","evidence_ids":marketplace},
-            "policies":{"status":"reported" if policies else "unknown","evidence_ids":policies},
+            "policies":{"status":"reported" if policies else "unknown","evidence_ids":own_policies or policies,
+                        "source_level":"retailer" if own_policies else "external" if policies else "unknown"},
             "history":{"status":"reported" if history else "unknown","evidence_ids":history},
             "coverage":{"read_sources":len(read),"independent_sources":0,"external_sources":len(external),"registry_verified":False}}
