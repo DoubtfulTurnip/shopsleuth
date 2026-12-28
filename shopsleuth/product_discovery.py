@@ -176,6 +176,13 @@ def _queries(candidate, region, focus):
     market=candidate.get("market_hint") if region=="AUTO" else region if region!="WORLD" else ""
     place=regions.REGIONS.get(market,"") if market else ""
     first=title+(" "+place if place else "")+" price"
+    # For markets with a distinctive shopping-domain suffix, make the local
+    # query genuinely local. Keep the second query global so local .com sites
+    # and worldwide sellers are still discoverable. This is a search hint,
+    # never a conclusion that a seller is located there.
+    suffix=next((suffix for suffix,code in regions.DOMAIN_MARKETS.items() if code==market),"")
+    if suffix and market not in ("US","CN"):
+        first+=" site:."+suffix
     # Always preserve one worldwide product/variant query. A selected focus
     # only selects its fixed suffix, not new terms or additional requests.
     purpose=next(iter(_focus(focus)),"product_identity")
@@ -367,9 +374,13 @@ def discover_unconfirmed(url,blocked,settings,*,region="WORLD",index_title=None,
                 verified=bool(check and check.get("url"))
                 reason=("A related page was directly read, but the exact model, variant or pack could not be confirmed."
                         if verified else "A relevant search reference was found; the page and its product/price were not verified.")
-                possible.append({"url":check["url"] if verified else link,
+                reference={"url":check["url"] if verified else link,
                     "retailer":research.hostname(link),"title":row["title"],"region":"unknown",
-                    "seller_country":"","reason":reason,"reference_checked":verified})
+                    "seller_country":"","reason":reason,"reference_checked":verified}
+                domain_hint=regions.DOMAIN_MARKETS.get(research.hostname(link).split(".")[-1])
+                if domain_hint and market and domain_hint==market:
+                    reference.update(listing_market=regions.REGIONS[market],listing_market_source="domain_only")
+                possible.append(reference)
                 evidence.append({"source":"Independent product reference","url":check["url"] if verified else link,
                                  "facts":[row["title"],reason,"Not a verified identical, cheaper or original product listing."]})
     return evidence,candidate,possible,listings

@@ -352,6 +352,7 @@ def _source_family(url):
 def candidate_rows(rows,domain,blocked,allow_own,operator=None,*,existing=()):
     """Rank actual public source leads before reads, instead of first four results."""
     seen={row.get("url") for row in existing}
+    seen_directories={urlsplit(link).path.rstrip("/") for link in seen if isinstance(link,str) and _official_directory(link)}
     choices=[]; own_publisher=research.publisher(domain)
     for index,row in enumerate(rows[:45]):
         try:
@@ -364,6 +365,11 @@ def candidate_rows(rows,domain,blocked,allow_own,operator=None,*,existing=()):
         if (not research.safe_public_url(url) or url in seen or research.deceptive_host(host,domain)
                 or any(host==g or host.endswith("."+g) for g in research.GENERIC|NOISE_HOSTS|research.REVIEW_PUBLISHERS)):
             continue
+        if _official_directory(url):
+            directory_key=path.rstrip("/")
+            if directory_key in seen_directories:
+                continue
+            seen_directories.add(directory_key)
         own=host==domain or host.endswith("."+domain)
         if publisher==own_publisher and (not own or not allow_own):
             # Never use a sibling subdomain as an alternate route around a
@@ -604,7 +610,18 @@ def collect(url,blocked,settings,focus,allow_own,*,existing=(),actions_done=None
             reads.extend(pool.submit(_read,link,own,domain,read_blocked) for link,own in ordinary)
         else:
             reads=[pool.submit(_read,link,own,domain,read_blocked) for link,own in leads[:4]]
-        found=[result for task in reads if (result:=task.result())]
+        found=[]
+        directory_paths=set()
+        for task in reads:
+            result=task.result()
+            if not result:
+                continue
+            if _official_directory(result.get("url","")):
+                key=urlsplit(result["url"]).path.rstrip("/")
+                if key in directory_paths:
+                    continue
+                directory_paths.add(key)
+            found.append(result)
         if operator and not any("merchant_identity" in row.get("signals",[]) for row in found):
             for row in rows:
                 if operator_hypothesis([row],domain,blocked)==operator:

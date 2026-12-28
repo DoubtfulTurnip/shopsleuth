@@ -68,7 +68,8 @@ class DiscoveryTests(unittest.TestCase):
         self.assertLessEqual(search.call_count,2)
         self.assertLessEqual(read.call_count,3)
         queries=[call.args[0] for call in search.call_args_list]
-        self.assertTrue(any("New Zealand" in query for query in queries))
+        self.assertTrue(any("New Zealand" in query and "site:.nz" in query for query in queries))
+        self.assertTrue(any("site:.nz" not in query for query in queries))
         self.assertFalse(any(TARGET in query or "shopfixture.co.nz" in query for query in queries))
         # The original product remains unidentified, no synthetic vote or saving.
         report=research.assessment(evidence,None,[],[],possible,listings,"NZ",region_source="candidate_domain")

@@ -334,7 +334,18 @@ function uncertainProducts(parent, shopping) {
   rows.sort((a,b) => Number(b.observed)-Number(a.observed) ||
     (order[a.item.region] ?? 2) - (order[b.item.region] ?? 2));
   const preview = append(section, "div", "", "candidate-preview");
-  for (const {item, observed} of rows.slice(0, 1)) {
+  const localObserved = listingRows.some(item => item.region === "local" && item.price && item.currency);
+  const localReference = possibleRows.find(item => item.listing_market_source === "domain_only" && item.listing_market === shopping.region_name);
+  if (shopping.region && shopping.region !== "WORLD" && !localObserved) {
+    append(section, "small", "No local price verified.");
+    if (localReference) {
+      const localRow = append(preview, "article", "", "shopping-row");
+      append(localRow, "strong", localReference.title || localReference.retailer);
+      append(localRow, "small", "Possible local listing (website region only); price and delivery unverified.");
+      safeEvidenceLink(localRow, "View at " + (localReference.retailer || "source"), localReference.url);
+    }
+  }
+  for (const {item, observed} of rows.filter(({item}) => !localReference || item.url !== localReference.url).slice(0, 1)) {
     const row = append(preview, "article", "", "shopping-row");
     append(row, "strong", item.name || item.title || item.retailer);
     const inline = append(row, "div", "", "candidate-inline");
@@ -344,8 +355,9 @@ function uncertainProducts(parent, shopping) {
       if (item.stock === "OutOfStock") append(row, "small", "Listed out of stock.");
     } else append(inline, "small", "Price not confirmed");
     safeEvidenceLink(inline, "View at " + (item.retailer || "source"), item.url);
-    append(row, "small", item.seller_country ? item.seller_country + " · seller-listed" :
-      item.listing_market_source === "currency_domain" && item.listing_market ? item.listing_market + " · estimated market" :
+    const place=item.region==="worldwide" && shopping.region && shopping.region!=="WORLD" ? "Overseas market · " : "";
+    append(row, "small", item.seller_country ? place + item.seller_country + " · seller-listed" :
+      item.listing_market_source === "currency_domain" && item.listing_market ? place + item.listing_market + " · estimated market" :
       "Seller country not confirmed");
   }
   return true;

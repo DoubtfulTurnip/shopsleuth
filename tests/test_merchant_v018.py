@@ -258,3 +258,10 @@ class MerchantV018Tests(TestCase):
         self.assertIsNone(evidence(page.replace(HOME,"https://evil.example/"),url))
         self.assertFalse(merchant._official_directory("https://supergold.govt.nz.evil.example/offers/123"))
         self.assertTrue(any(link==url for link,_ in merchant.candidate_rows([row(url,"Fixture Shop")],DOMAIN,(),False)))
+
+    def test_official_directory_variants_count_once(self):
+        urls=["https://supergold.govt.nz/offers/123","https://www.supergold.govt.nz/offers/123/"]
+        rows=[row(link,DOMAIN) for link in urls]
+        chosen=merchant.candidate_rows(rows,DOMAIN,(),False)
+        self.assertEqual(len(chosen),1)
+        self.assertEqual(merchant.candidate_rows(rows,DOMAIN,(),False,existing=[{"url":urls[0]}]),[])
