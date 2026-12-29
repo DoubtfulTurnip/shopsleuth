@@ -204,7 +204,7 @@ def search_links(query, blocked, *, settings=None,country="NZ"):
     return links
 
 
-def synthesis(evidence, deadline=15, *, settings=None, budget_fraction=1, diagnostics=None, usage=None):
+def synthesis(evidence, deadline=15, *, settings=None, budget_fraction=1, diagnostics=None, usage=None, grade_context=None):
     if not evidence:
         if diagnostics is not None: diagnostics.append("no_evidence")
         return None
@@ -217,13 +217,24 @@ def synthesis(evidence, deadline=15, *, settings=None, budget_fraction=1, diagno
             return 1
         facts=" ".join(item.get("facts", []))
         if ("Matching product identifiers" in facts or "Published rating " in facts
-                or item.get("source")=="Independent product candidate"):
+                or item.get("source") in ("Independent product candidate","Public community discussion")):
             return 2
         if ("Possible shared model" in facts or "Search result mentions an identifier" in facts
                 or item.get("source") in ("Unverified product discovery lead","Unverified merchant identity lead","Independent product reference")):
             return 3
         return 4
-    selected = sorted(evidence, key=priority)[:8]
+    ordered = sorted(evidence, key=priority)
+    selected = ordered[:8]
+    if grade_context is not None:
+        families=set()
+        selected=[]
+        for item in ordered:
+            family=item.get("source","Source")
+            if family not in families or priority(item)==0:
+                selected.append(item)
+                families.add(family)
+            if len(selected)==12: break
+        selected.extend(item for item in ordered if item not in selected and len(selected)<12)
     data = "\n".join(
         item["id"] + " [" + item.get("source","Source")[:50] + "] " + re.sub(r"https?://[^\s<>]+", "[link omitted]",
                                   " ".join(item["facts"]), flags=re.I)[:360]
@@ -232,8 +243,9 @@ def synthesis(evidence, deadline=15, *, settings=None, budget_fraction=1, diagno
     # Share request accounting even without an admin statistics collector.
     usage = {} if usage is None else usage
     ids = [item["id"] for item in selected]
-    messages = research_playbook.summary_messages(data, allowed_ids=ids)
-    schema = research_playbook.explanation_schema(ids)
+    grades = grade_context["allowed"] if grade_context is not None else None
+    messages = research_playbook.summary_messages(data, allowed_ids=ids, grade_context=grade_context)
+    schema = research_playbook.explanation_schema(ids, grades)
     # Two attempts at most, sharing the original estimate and wall-clock
     # allowance. Only schema/empty/output-limit outcomes are repairable.
     started = time.monotonic()
@@ -249,18 +261,18 @@ def synthesis(evidence, deadline=15, *, settings=None, budget_fraction=1, diagno
         first_diagnostics.clear()
         content = _inference(messages, settings, remaining, first_budget, diagnostics=first_diagnostics,
                              schema=schema, usage=usage)
-    result = _validated_explanation(content, selected) if content else None
+    result = _validated_explanation(content, selected, grades) if content else None
     if result:
         return result
     problem = first_diagnostics[0] if first_diagnostics else "invalid_response"
     remaining = deadline - (time.monotonic() - started)
     if (problem in {"invalid_response", "output_limit", "empty_response"} and
             remaining >= 2 and first_budget < budget_fraction):
-        repaired = research_playbook.summary_messages(data, repair=True, allowed_ids=ids)
+        repaired = research_playbook.summary_messages(data, repair=True, allowed_ids=ids, grade_context=grade_context)
         repair_diagnostics = []
         content = _inference(repaired, settings, remaining, budget_fraction-first_budget,
                              diagnostics=repair_diagnostics, schema=schema, phase="repair", usage=usage)
-        result = _validated_explanation(content, selected) if content else None
+        result = _validated_explanation(content, selected, grades) if content else None
         if result:
             return result
         # Preserve the terminal repair outcome, not an unconditional claim
@@ -525,7 +537,7 @@ def _inference(messages, settings, deadline, budget_fraction, diagnostics=None, 
     except (KeyError, IndexError, TypeError, AttributeError):
         return unavailable("invalid_response")
 
-def _validated_explanation(content, evidence):
+def _validated_explanation(content, evidence, grades=None):
     try:
         if not isinstance(content, str) or len(content) > 4096:
             return None
@@ -542,20 +554,29 @@ def _validated_explanation(content, evidence):
         answer = json.loads(fenced.group(1) if fenced else content, object_pairs_hook=strict_object)
     except (ValueError, TypeError, RecursionError):
         return None
-    if not isinstance(answer, dict) or set(answer)!={"summary","evidence_ids"}:
+    fields = {"summary","evidence_ids","grade"} if grades is not None else {"summary","evidence_ids"}
+    if not isinstance(answer, dict) or set(answer) != fields:
+        return None
+    if grades is not None and (not isinstance(answer.get("grade"),str) or answer["grade"] not in grades):
         return None
     references = answer.get("evidence_ids")
     summary = answer.get("summary")
-    allowed = {item["id"] for item in evidence[:8]}
+    allowed = {item["id"] for item in evidence[:12 if grades is not None else 8]}
     if (
-        isinstance(summary, str) and bool(summary.strip()) and 1 <= len(summary) <= 260
+        isinstance(summary, str) and bool(summary.strip()) and 1 <= len(summary) <= (480 if grades is not None else 260)
         and isinstance(references, list) and references
-        and len(references) <= len(allowed)
+        and len(references) <= (min(4,len(allowed)) if grades is not None else len(allowed))
         and all(isinstance(ref, str) and ref in allowed for ref in references)
         and len(set(references)) == len(references)
         and all(ref in references for ref in re.findall(r"\bE[0-9]+\b", summary))
         and not re.search(r"https?://|[\x00-\x1f]", summary, re.I)
     ):
+        if grades is not None:
+            if re.search(r"\bE\d+\b|[$€£]|\b(?:NZD|USD|AUD|GBP|EUR|CNY|CAD|JPY)\b", summary, re.I):
+                return None
+            if re.search(r"\b\d+(?:\.\d+)?\s*%|\b(?:guaranteed|definitely|certainly)\s+(?:safe|legitimate|fraudulent|a scam)|\b(?:is|are)\s+(?:a scam|fraudulent|safe to (?:buy|shop))\b",summary,re.I):
+                return None
+            return {"summary":summary,"evidence_ids":references,"grade":answer["grade"]}
         return {"summary": summary, "evidence_ids": references}
     return None
 

@@ -2,7 +2,7 @@
 import json
 import re
 
-VERSION = "1.2"
+VERSION = "1.3"
 FOCUSES = ("identity", "policies", "complaints")
 ACTIONS = FOCUSES + ("product_identity", "reviews", "alternatives")
 PLAYBOOK = (
@@ -92,14 +92,34 @@ def choice_schema(field, allowed):
         "type": "string", "enum": list(allowed)}}}, "required": [field], "additionalProperties": False}
 
 
-def explanation_schema(ids):
+def explanation_schema(ids, grades=None):
+    if grades is not None:
+        return {"type":"object","properties":{
+            "summary":{"type":"string","maxLength":480},
+            "evidence_ids":{"type":"array","items":{"type":"string","enum":list(ids)}},
+            "grade":{"type":"string","enum":list(grades)}},
+            "required":["summary","evidence_ids","grade"],"additionalProperties":False}
     return {"type": "object", "properties": {
         "summary": {"type": "string", "maxLength": 260, "description": "One short sentence, ideally 120-180 characters. Explain the single most useful observation or contradiction."},
         "evidence_ids": {"type": "array", "items": {"type": "string", "enum": list(ids)}}
     }, "required": ["summary", "evidence_ids"], "additionalProperties": False}
 
 
-def summary_messages(data, *, repair=False, allowed_ids=()):
+def summary_messages(data, *, repair=False, allowed_ids=(), grade_context=None):
+    if grade_context is not None:
+        return [
+            {"role":"system","content":PLAYBOOK +
+             " Give a concise, useful buying assessment in two or three short plain-English sentences (maximum 480 characters). "
+             "Synthesize the most significant independent evidence, explain the main strength or concern, and state what is missing if relevant. End with one practical next step. "
+             "Weigh verified source content more strongly than anecdotes or search leads; community discussions are unverified experiences, never facts about fraud or representative ratings. "
+             "Use only a grade from the supplied allowed list; plus/minus distinguishes nuance within the approved evidence tier, never upgrades the tier. 'unrated' means insufficient evidence, not low reputation. "
+             "Do not claim a purchase is safe, a shop is a scam, or authenticate reviews. Do not quote prices, numerical scores or product matches; those appear separately. "
+             "Do not use evidence IDs, URLs, markdown or raw citations in the prose; return one to four actual supporting evidence IDs separately. "
+             "Do not use prior knowledge as fact. If a direct source is unavailable, say so. "
+             "Return exactly a JSON object with summary, evidence_ids and grade. "
+             + ("Repair: shorten the summary and choose only actual supplied IDs and a permitted grade." if repair else "")},
+            {"role":"user","content":json.dumps({"assessment":grade_context,"evidence":data,"allowed_ids":list(allowed_ids)})},
+        ]
     return [
         {"role":"system","content":PLAYBOOK + " Choose only the single most useful observation or contradiction for this shopper. "
          "Do not list all checks or repeat every rating. Use one short, plain sentence (aim for 120-180 characters; "

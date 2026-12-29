@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from authlib.integrations.flask_client import OAuth
-from flask import Flask, Response, abort, jsonify, redirect, render_template, request, session
+from flask import Flask, Response, abort, jsonify, redirect, render_template, request, session, url_for
 from flask.sessions import SessionInterface, SessionMixin
 
 from . import shares, community, product_details, feedback, identity as identity_store, identity_http, identity_media, notifications, notifications_http, profile
@@ -697,6 +697,9 @@ def create_app(settings=None):
         if isinstance(result.get("report"), dict) and isinstance(result["report"].get("shopping"), dict):
             result["report"]["shopping"]["price_history"] = product_details.price_history(
                 database, session["owner"], job_id, result["report"])
+            for index,row in enumerate(result["report"]["shopping"].get("listings",[])):
+                if row.pop("thumbnail",None):
+                    row["thumbnail_url"]=url_for("job_thumbnail",job_id=job_id,index=index)
         if context:
             data = community.decode(app.config["SECRET_KEY"], context["payload"])
             if data:
@@ -712,6 +715,21 @@ def create_app(settings=None):
                 "used" if product.get("hint") else "not_needed" if product.get("listing") else "not_used"
             )
         return jsonify(result)
+
+    @app.get("/api/jobs/<job_id>/thumbnail/<int:index>")
+    def job_thumbnail(job_id,index):
+        from .identity_media import decode
+        result=get_job(database,session["owner"],job_id)
+        if not result or result.get("status")!="done":
+            abort(404)
+        try:
+            row=result["report"]["shopping"]["listings"][index]
+            content=decode(row.get("thumbnail"))
+            if len(content)>64*1024 or not content.startswith(b"\x89PNG\r\n\x1a\n"):
+                abort(404)
+        except (KeyError,IndexError,TypeError,ValueError):
+            abort(404)
+        return Response(content,mimetype="image/png")
 
     @app.get("/history")
     def history_page():

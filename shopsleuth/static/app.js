@@ -151,9 +151,11 @@ function evidenceCitations(parent, ids, evidence) {
   if (!valid.length) return;
   const links = append(parent, "span", "", "research-citations");
   for (const id of valid) {
-    const link = append(links, "a", id);
+    const source = evidence.find(item => item.id === id);
+    const name = source?.source || "Source";
+    const link = append(links, "a", name);
     link.href = "#evidence-" + id;
-    link.setAttribute("aria-label", "View source " + id);
+    link.setAttribute("aria-label", "View source: " + name);
     link.addEventListener("click", () => {
       const details = report.querySelector(".shopping-details");
       if (details) details.open = true;
@@ -610,6 +612,100 @@ function shopperBrief(parent, result, threat) {
 }
 
 
+function buyingGrade(summary, assessment) {
+  const grade = typeof assessment.grade === "string" && /^[A-F][+-]?$/.test(assessment.grade) ? assessment.grade : null;
+  const hero = append(summary, "section", "", "grade-hero");
+  hero.dataset.grade = grade ? grade[0] : "unknown";
+  const mark = append(hero,"div","","grade-mark");
+  mark.setAttribute("aria-label",grade ? "Buying grade "+grade : "Not rated");
+  append(mark,"span",grade || "—","grade-letter");
+  const copy = append(hero,"div","","grade-copy");
+  append(copy,"span",grade ? "Overall buying grade" : "Overall assessment","section-label");
+  const headline = append(copy,"h2",assessment.label || "Not enough information");
+  append(copy,"p",assessment.meaning || "We could not give this purchase a fair grade.");
+  const confidence = assessment.confidence === "High" ? "Strong evidence" : assessment.confidence === "Moderate" ? "Moderate evidence" : "Limited evidence";
+  append(copy,"small",confidence+" · "+(assessment.basis==="ai-assisted"?"AI-assisted assessment":"Evidence-based assessment"),"grade-meta");
+  const scale=append(hero,"div","","grade-scale");
+  scale.setAttribute("aria-hidden","true");
+  for (const letter of "ABCDEF") {
+    const segment=append(scale,"span",letter,"grade-segment");
+    segment.dataset.grade=letter;
+    if (grade?.[0]===letter) segment.classList.add("selected");
+  }
+  return headline;
+}
+
+function warningBreakdown(parent, items) {
+  if (!Array.isArray(items) || !items.length) return;
+  const section=append(parent,"section","","warning-breakdown");
+  append(section,"h3","What we found");
+  append(section,"p","Bars show warning levels, not the chance of a scam.","field-help");
+  const list=append(section,"div","","warning-bars");
+  for(const item of items.slice(0,6)) {
+    if (!item || !["unknown","low","medium","high"].includes(item.level)) continue;
+    const row=append(list,"div","","warning-bar");
+    row.dataset.level=item.level;
+    append(row,"span",item.name,"warning-name");
+    const bar=append(row,"div","","warning-track");
+    bar.setAttribute("aria-hidden","true");
+    for(let i=0;i<3;i++) append(bar,"span","","warning-segment");
+    append(row,"span",item.label,"warning-label");
+  }
+}
+
+function betterValue(parent,shopping,threat,flags) {
+  if (!shopping || shopping.mode==="merchant" || shopping.product?.applicable===false ||
+      threat || flags.has("verified_product_recall") || flags.has("possible_product_recall")) return;
+  const original=shopping.product?.listing;
+  const rows=(shopping.listings || []).filter(row => row && row.price && row.currency && row.name);
+  const exact=rows.filter(row=>!row.candidate && original && row.currency===original.currency &&
+    Number(row.listed_saving)>0 && Number(row.price)>0 && row.stock!=="OutOfStock");
+  const candidates=rows.filter(row=>row.candidate && Number(row.price)>0);
+  const otherCurrency=rows.filter(row=>!row.candidate && original && row.currency!==original.currency &&
+      Number(row.price)>0 && row.stock!=="OutOfStock");
+  const list=original ? [...exact,...otherCurrency] : candidates;
+  if (!list.length) {
+    const section=append(parent,"section","","value-section");
+    append(section,"h3","Other buying options");
+    append(section,"p",original?"No cheaper matching listing was verified.":"No independently read matching listing was found.","field-help");
+    return;
+  }
+  const section=append(parent,"section","","value-section");
+  append(section,"h3",exact.length?"Better-value matching products":original?"Matching products elsewhere":"Possible product alternatives");
+  append(section,"p",exact.length?"Same identified item. Compare listed prices, delivery and seller terms; different currencies are not compared.":
+    original?"Matching products in other currencies; we cannot compare the final cost.":"The original product or price was unconfirmed. These are possible matches, not confirmed savings.","field-help");
+  const markets=[["local","In your shopping country"],["worldwide","Worldwide alternatives"],["unknown","Seller country not confirmed"]];
+  const marketGroups=append(section,"div","","value-markets");
+  for(const [region,label] of markets) {
+    const group=list.filter(row=>(["local","worldwide"].includes(row.region)?row.region:"unknown")===region);
+    group.sort((a,b)=>Number(Boolean(b.seller_review_context?.supported))-Number(Boolean(a.seller_review_context?.supported)) ||
+      (a.currency===b.currency?Number(a.price)-Number(b.price):0));
+    if (!group.length) continue;
+    const market=append(marketGroups,"div","","value-market");
+    append(market,"h4",label);
+    const grid=append(market,"div","","value-grid");
+    for(const row of group.slice(0,2)) {
+      const card=append(grid,"article","","value-card");
+      const media=append(card,"div","","value-media");
+      if(typeof row.thumbnail_url==="string" && /^\/api\/jobs\/[a-zA-Z0-9_-]+\/thumbnail\/\d+$/.test(row.thumbnail_url)){
+        const img=append(media,"img");
+        img.src=row.thumbnail_url; img.alt=""; img.loading="lazy";
+        img.addEventListener("error",()=>{img.remove();append(media,"span","Image unavailable");});
+      } else append(media,"span","Image unavailable");
+      const body=append(card,"div","","value-copy");
+      append(body,"strong",row.name);
+      append(body,"span",row.retailer,"value-retailer");
+      append(body,"strong",money(row.currency,row.price),"value-price");
+      if(Number(row.listed_saving)>0 && !row.candidate && row.currency===original?.currency) append(body,"span","Listed saving "+money(row.currency,row.listed_saving),"value-saving");
+      else if(original && row.currency!==original.currency) append(body,"small","Different currency; saving not confirmed.");
+      append(body,"small",row.seller_review_context?.supported?"Positive independent published ratings":
+        row.seller_review_context?.label || "Seller reputation not independently confirmed","value-reputation");
+      const link=safeEvidenceLink(body,"View listing",row.url);
+      link.classList.add("button","secondary");
+    }
+  }
+}
+
 function showReport(result, context) {
   report.replaceChildren();
   const threat = result.recommendation === "Avoid" || result.decision?.label === "Avoid this link" ||
@@ -631,7 +727,13 @@ function showReport(result, context) {
   report.dataset.tone = threat ? "danger" : result.decision?.label === "Check carefully" || result.recommendation === "Caution" || warningFlags.some(flag=>flags.has(flag)) ? "caution" : "neutral";
   const generalHeadline = result.shopping && result.decision?.label === "Some useful evidence" ?
     (trustDimensions(result.shopping,result.evidence).identity.status === "corroborated" ? "Shop identified; check the purchase" : "Verify the shop before buying") : "";
-  const headline = append(summary, "h2", reviewHeadline ? "Check customer reviews first" : threat ? "Avoid this link" : generalHeadline ? generalHeadline : result.decision?.label || (result.shopping ? (result.recommendation === "Avoid" ? "Avoid this link" : result.recommendation === "Caution" ? "Be cautious about this link" : "Check before you buy") : result.recommendation));
+  const gradeReport = result.buying_grade && typeof result.buying_grade === "object";
+  if(gradeReport && result.shopping?.product?.applicable!==false && result.shopping?.mode!=="merchant") {
+    const original=result.shopping?.product?.listing;
+    const target=original?.name ? original.name+(original.price && original.currency?" · "+money(original.currency,original.price):"") : "Original product not confirmed";
+    append(summary,"p",target,"grade-target");
+  }
+  const headline = gradeReport ? buyingGrade(summary,result.buying_grade) : append(summary, "h2", reviewHeadline ? "Check customer reviews first" : threat ? "Avoid this link" : generalHeadline ? generalHeadline : result.decision?.label || (result.shopping ? (result.recommendation === "Avoid" ? "Avoid this link" : result.recommendation === "Caution" ? "Be cautious about this link" : "Check before you buy") : result.recommendation));
   headline.id = "headline";
   headline.tabIndex = -1;
   const safetyConcern = threat || result.recommendation === "Caution" ||
@@ -658,15 +760,35 @@ function showReport(result, context) {
     evidenceCitations(reason, result.decision.evidence_ids, result.evidence);
   }
   const evidenceParent = append(report, "details", "", "shopping-details");
-  append(evidenceParent, "summary", "See all sources and checks");
+  append(evidenceParent, "summary", gradeReport ? "View all sources" : "See all sources and checks");
   if (result.ai_status === "unavailable") {
     append(evidenceParent, "p", "AI analysis was unavailable. The report uses the evidence we could gather.", "field-help");
   }
-  if (result.shopping) {
+  if (result.shopping && gradeReport) {
+    const review = append(summary,"section","","grade-review");
+    const validNewAi = typeof aiSummary==="string" && result.ai_explanation?.grade && !safetyConcern &&
+      !/[$€£]|\b(?:NZD|AUD|USD|GBP|EUR|CNY|CAD|JPY)\b/i.test(aiSummary) && (!originalUnconfirmed || /(?:not|couldn.t|unable|unconfirmed|cannot) (?:[^.]{0,50})?(?:confirm|verify|establish|identify|verified|confirmed)/i.test(aiSummary));
+    append(review,"h3",validNewAi ? "AI assessment" : "Evidence summary");
+    append(review,"p",validNewAi ? aiSummary : safeSummary);
+    if(validNewAi) append(review,"small","AI interprets the collected sources; it can be wrong.","field-help");
+    else if(result.ai_status==="unavailable" || result.ai_status==="not_configured") append(review,"small","AI analysis was unavailable for this report.","field-help");
+    if(!validNewAi) {
+      const action=append(summary,"div","","shopping-next");
+      append(action,"h3","What to do");
+      append(action,"p",threat?"Do not open this link or pay. If you already paid, contact your payment provider.":
+        result.shopping.advice || "Check the actual seller, delivery and refund terms before paying.");
+    }
+    warningBreakdown(summary,result.warning_breakdown);
+    betterValue(summary,result.shopping,threat,flags);
+    // Full original details remain available after the single source control.
+    if(validNewAi) { const used=append(evidenceParent,"section","","report-explanation"); append(used,"h3","Sources used in AI assessment"); evidenceCitations(used,result.ai_explanation.evidence_ids,result.evidence); }
+    shopperBrief(evidenceParent,result,threat);
+    shoppingOverview(evidenceParent,evidenceParent,result.shopping,result.evidence);
+  } else if (result.shopping) {
     shopperBrief(summary, result, threat);
     shoppingOverview(evidenceParent, evidenceParent, result.shopping, result.evidence);
   }
-  if (result.ai_explanation) {
+  if (result.ai_explanation && !gradeReport) {
     const explanation = append(evidenceParent, "section", "", "report-explanation");
     append(explanation, "h3", "AI-assisted assessment");
     if (restrictAi) append(explanation, "p", "The original listing and comparison prices are shown separately using the verified evidence above. AI helped interpret the sources; no unconfirmed price or match is stated here.");
@@ -696,13 +818,13 @@ function showReport(result, context) {
   }
   const grid = append(evidenceParent, "div", "", "report-grid");
   const evidence = append(grid, "section", "", "report-evidence");
-  append(evidence, "h3", "Evidence");
+  append(evidence, "h3", "Sources reviewed");
   if (!result.evidence.length) append(evidence, "p", "We found no evidence to help assess this shop.");
   for (const item of result.evidence) {
     const block = append(evidence, "article", "", "evidence");
     if (typeof item.id === "string" && /^E\d+$/.test(item.id)) block.id = "evidence-" + item.id;
     const heading = append(block, "div", "", "evidence-heading");
-    append(heading, "span", item.id, "evidence-id");
+    // Internal evidence numbers remain anchor IDs only, never visible labels.
     // Even a malformed upstream evidence record must never become an unsafe link.
     let target;
     try {

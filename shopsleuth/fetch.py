@@ -80,7 +80,7 @@ def pinned_ip(hostname, port):
 
 
 def fetch(url, blocked_suffixes=(), allowed_types=("text/html", "application/xhtml+xml"),
-          *, read_seconds=DEFAULTS["retailer_read_seconds"]):
+          *, read_seconds=DEFAULTS["retailer_read_seconds"], allow_redirects=True):
     for _ in range(5):
         url = normalise(url, blocked_suffixes)
         parts = urlsplit(url)
@@ -112,6 +112,8 @@ def fetch(url, blocked_suffixes=(), allowed_types=("text/html", "application/xht
             if response.headers.get("cf-mitigated", "").strip().lower() == "challenge":
                 raise FetchFailure(f"The retailer presented a verification challenge (HTTP {response.status}).")
             if response.status in (301, 302, 303, 307, 308) and response.headers.get("Location"):
+                if not allow_redirects:
+                    raise FetchFailure("The requested resource redirected.")
                 url = urljoin(url, response.headers["Location"])
                 continue
             content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
