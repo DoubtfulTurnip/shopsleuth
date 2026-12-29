@@ -224,6 +224,7 @@ def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classi
         if not rendered_by:
             from . import business_registry
             row["_registry_claims"]=business_registry.claims(soup,final)
+            row["_marketplace_links"]=merchant.marketplace_links(soup,final)
     return [row]
 
 
@@ -485,7 +486,9 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
             # just because the AI returned another focus.
             focus=[] if has_identity else ["identity"]
             if not has_policy: focus.append("policies")
-            if "complaints" in (ai_focus or []) or (not focus and not has_shop_reviews):
+            negative_shop_review=any(row.get("kind")=="website" and isinstance(row.get("rating"),(int,float))
+                                     and row["rating"]<3 and row.get("count",0)>=10 for row in reviews)
+            if "complaints" in (ai_focus or []) or negative_shop_review or (not focus and not has_shop_reviews):
                 focus.append("complaints")
             if focus:
                 try:
@@ -515,6 +518,19 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         except Exception:
             gaps.append("Public community discussions could not be checked.")
     if not matched and safe: report_phase("business")
+    # Consumer regulator news is a dated, contextual finding, not a current
+    # threat or a reason to penalise a shop for a corrected historic practice.
+    if not matched and safe and not private_intake and not hint and confirmed_or_public and searx.enabled(settings):
+        from . import public_advisories
+        try:
+            evidence.extend(public_advisories.collect(url,blocked,settings,region))
+        except Exception:
+            pass
+    # One directly linked, exact marketplace storefront may provide a useful
+    # independent buying-channel comparison. Never infer from a name match
+    # or a refused retailer, and never pool feedback with website ratings.
+    if not matched and safe and page_read and not private_intake and not hint and confirmed_or_public and searx.enabled(settings):
+        evidence.extend(research.marketplace_feedback(evidence,research.hostname(url),blocked))
     # Optional official business registration lookup. Only one directly
     # published, exactly attributed NZBN is eligible; no guessing or name search.
     nzbns={n for row in evidence
@@ -577,7 +593,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         evidence.extend(research.compare_seller_reviews(listings,url,blocked,settings))
     # Provider responses can echo their credentials. Strip them before
     # forwarding any evidence to a separately configured AI provider.
-    evidence = redact_credentials([{k:v for k,v in row.items() if k not in {"merchant_nzbns","_registry_claims"}} for row in evidence], settings)
+    evidence = redact_credentials([{k:v for k,v in row.items() if k not in {"merchant_nzbns","_registry_claims","_marketplace_links"}} for row in evidence], settings)
     for index, item in enumerate(evidence, 1):
         item.update(id=f"E{index}", checked=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     shopping = redact_credentials(research.assessment(evidence, identified, reviews, offers, possible, listings, region, region_source=region_source), settings)
@@ -686,6 +702,8 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     else:
         for row in shopping["listings"]: row.pop("_image_url",None)
     grade_base = grades.assess(shopping,evidence)
+    from . import findings
+    research_summary=redact_credentials(findings.summary(shopping,evidence,grade_base),settings)
     ai_diagnostics=[]
     ai_options={"settings":settings}
     if not matched and sources.ai_configured(settings): report_phase("ai")
@@ -736,7 +754,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     return {
         "recommendation": "Avoid" if matched else "Caution" if concern or registration_concern or recall_signals.intersection({"verified_product_recall","possible_product_recall"}) else "Insufficient information",
         "confidence": "High" if matched else shopping["website"]["confidence"],
-        "summary": summary,
+        "summary": summary,"research_summary":research_summary,
         "decision":decision,"reputation_grades":grade,"warning_breakdown":grades.breakdown(shopping,evidence),"ai_explanation": commentary, "ai_status":ai_status,"ai_reason":ai_reason,"research_plan_status":"available" if ai_focus else "unavailable" if plan_attempted else "skipped" if matched else "not_needed" if sources.ai_configured(settings) else "not_configured",
         "research_actions_executed":sorted(set(a for a in actions_done if a in ("identity","policies","complaints","product_identity","reviews","alternatives"))), "shopping": shopping,
         "evidence": evidence, "limitations": gaps, "checked_at": int(time.time()),

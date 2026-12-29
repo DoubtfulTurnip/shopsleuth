@@ -356,8 +356,17 @@ def _relevant(rows,scope,p,domain,blocked):
     return chosen
 
 
+REVIEW_TOPICS = {
+    "delivery": re.compile(r"\b(?:delivery|shipping|dispatch|courier|parcel)\b",re.I),
+    "refunds": re.compile(r"\b(?:refund|refunds|chargeback|returns?)\b",re.I),
+    "customer service": re.compile(r"\b(?:customer service|customer support|no response|no reply|communication)\b",re.I),
+    "product description": re.compile(r"\b(?:not as described|not as advertised|wrong item|wrong product|misleading description)\b",re.I),
+    "availability": re.compile(r"\b(?:out of stock|not in stock|stock unavailable)\b",re.I),
+}
+
+
 def _merchant_rating(soup,domain):
-    candidates=[]
+    candidates={}
     for row in records(soup):
         subject=row.get("itemReviewed",row)
         if not isinstance(subject,dict) or not types(subject)&{"Organization","LocalBusiness","Store","OnlineStore"}:
@@ -369,9 +378,82 @@ def _merchant_rating(soup,domain):
         except ValueError:
             continue
         r=rating(row) or rating(subject)
-        if r:
-            candidates.append(r)
-    return candidates[0] if len(candidates)==1 else None
+        if not r:
+            continue
+        topics=candidates.setdefault((r["rating"],r["count"]),set())
+        # Retain only fixed topic labels from low-rated review excerpts
+        # attached to the exact organization. Never retain author or review body.
+        supplied=subject.get("review",row.get("review",[]))
+        if isinstance(supplied,dict):
+            supplied=[supplied]
+        if not isinstance(supplied,list):
+            continue
+        for item in supplied[:20]:
+            if not isinstance(item,dict) or "Review" not in types(item):
+                continue
+            raw=item.get("reviewRating",{})
+            try:
+                stars=Decimal(str(raw["ratingValue"]))
+                top=Decimal(str(raw.get("bestRating",5)))
+                if not stars.is_finite() or not top.is_finite() or not 0<=stars<=top<=10 or top<=0 or stars/top>.4:
+                    continue
+            except (ValueError,TypeError,KeyError,InvalidOperation):
+                continue
+            body=item.get("reviewBody")
+            if isinstance(body,str):
+                topics.update(key for key,pattern in REVIEW_TOPICS.items() if pattern.search(body[:1200]))
+    # Identical repeated structured data is normal; contradictory aggregate
+    # values from the same page cannot be selected by convenience.
+    if len(candidates)!=1:
+        return None
+    (value,count),topics=next(iter(candidates.items()))
+    result={"rating":value,"count":count}
+    if topics:
+        result["topics"]=[name for name in REVIEW_TOPICS if name in topics]
+    return result
+
+
+def marketplace_feedback(evidence, domain, blocked):
+    """One directly attributed Trade Me storefront; not a website review score."""
+    links={link for row in evidence if hostname(row.get("url",""))==domain
+           for link in row.get("_marketplace_links",[])
+           if isinstance(link,str)}
+    if len(links)!=1:
+        return []
+    url=next(iter(links))
+    parts=urlsplit(url)
+    if (parts.scheme!="https" or hostname(url)!="trademe.co.nz" or not safe_public_url(url)
+            or not re.fullmatch(r"/a/marketplace/stores/[A-Za-z0-9_-]{1,80}/?",parts.path)):
+        return []
+    deny=tuple(dict.fromkeys((*blocked,domain,publisher(domain))))
+    try:
+        url=normalise(url,deny)
+        final,data=fetch(url,deny,read_seconds=3)
+        final=normalise(final,deny)
+        if final!=url or not safe_public_url(final):
+            return []
+        page=BeautifulSoup(data,"html.parser")
+        if renderers.is_challenge(page):
+            return []
+        # Use visible page text only, never JS state, feedback usernames, or
+        # numerical reputation point totals as a transaction/review count.
+        for tag in page.find_all(("script","style","noscript","svg","template")):
+            tag.decompose()
+        from .merchant import _visible
+        main=page.find("main") or page.find("body")
+        if main is None:
+            return []
+        text=" ".join(part.strip() for part in main.find_all(string=True,limit=5000)
+                      if part.strip() and part.parent and _visible(part.parent))
+        values={Decimal(m) for m in re.findall(r"\bYou have\s+(\d{1,3}(?:\.\d{1,2})?)%\s+positive feedback\b",text,re.I)}
+        if len(values)!=1 or not 0<=next(iter(values))<=100:
+            return []
+        rate=float(next(iter(values)))
+    except (ValueError,TypeError,OSError,InvalidOperation):
+        return []
+    return [{"source":"Associated marketplace seller feedback","url":final,
+             "facts":[f"Trade Me displays {rate:g}% positive feedback for the storefront linked by this retailer. This is marketplace feedback, not a website star rating or an audited review count."],
+             "marketplace_feedback":{"provider":"Trade Me","positive_percent":rate}}]
 
 
 def _verify(row,p,domain,blocked,scope):
@@ -474,6 +556,14 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
                                 "facts":["Search index title: "+title, "The original listing could not be confirmed. No product rating or price is inferred."]})
                             break
                 rows=_relevant(rows,scope,p,domain,blocked)
+                if scope=="domain" and searx.enabled(settings) and not any(publisher(hostname(row["url"])) in REVIEW_PUBLISHERS for row in rows):
+                    try:
+                        targeted=query_links('"'+domain+'" (site:trustpilot.com/review OR site:reviews.io/company-reviews/store OR site:sitejabber.com/reviews)',blocked,settings)
+                        targeted=[row for row in targeted if isinstance(row.get("url"),str) and publisher(hostname(row["url"])) in REVIEW_PUBLISHERS]
+                        rows=_relevant(targeted+rows,scope,p,domain,blocked)
+                        available=True
+                    except Exception:
+                        pass
                 if cache and key:
                     cache_keys[scope]=key
             else:
@@ -496,7 +586,7 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
             except Exception:
                 continue
             if result:
-                checks.append(result)
+                checks.append({**result,"_requested_url":row["url"]})
     if cache:
         for scope,key in cache_keys.items():
             verified=[{"url": x["url"]} for x in checks
@@ -507,14 +597,18 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
                 cache.put(scope,key,verified)
     evidence=listing_leads; reviews=[]; offers=[]; possible=[]; listings=[]
     for scope,row in leads[:8]:
-        check=next((x for x in checks if hostname(x["url"])==hostname(row["url"]) and x["kind"]==("website" if scope=="domain" else "product")),None)
+        check=next((x for x in checks if x["_requested_url"]==row["url"] and x["kind"]==("website" if scope=="domain" else "product")),None)
         facts=[row["title"] or hostname(row["url"])]
         if row.get("observed_at"):
             facts.append("Previously verified public reference. The current page was checked again where possible.")
         if check and check.get("rating") is not None:
             vote={key:check[key] for key in ("kind","source_host","url","rating","count")}
+            if check.get("topics"):
+                vote["topics"]=check["topics"]
             reviews.append(vote)
             facts.append(f'Published rating {vote["rating"]:.1f}/5 from {vote["count"]} ratings or reviews. Not independently audited.')
+            if vote.get("topics"):
+                facts.append("Low-rated published review excerpts mention: "+", ".join(vote["topics"])+". This is a sample of reported experiences, not verified complaints or representative of all purchases.")
         if check and check["kind"]=="product":
             if check["match"]=="exact":
                 facts.append("Matching product identifiers on the page.")
@@ -539,7 +633,7 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
             facts.append("Unverified product search reference. Listing and price not verified.")
         elif not check:
             facts.append("Independent search reference only. Claims not verified.")
-        evidence.append({"source":"Product research" if scope=="product" else "Shop reputation research","url":row["url"],"facts":facts})
+        evidence.append({"source":"Product research" if scope=="product" else "Shop reputation research","url":check["url"] if check else row["url"],"facts":facts})
     return evidence,reviews,sorted(offers,key=lambda x:Decimal(x["price"])),possible,listings
 
 

@@ -612,6 +612,19 @@ function shopperBrief(parent, result, threat) {
 }
 
 
+function reviewContext(assessment, shopping, kind) {
+  if(!assessment || !assessment.grade || !Number.isFinite(assessment.score)) return "";
+  const names={"trustpilot.com":"Trustpilot","reviews.io":"REVIEWS.io","sitejabber.com":"Sitejabber","productreview.com.au":"ProductReview"};
+  const rows=(shopping.reviews || []).filter(row=>row.kind===kind && typeof row.source_host==="string" &&
+    /^[a-z0-9.-]+$/i.test(row.source_host) && Number.isFinite(row.rating) && row.rating>=0 && row.rating<=5 && Number.isInteger(row.count) && row.count>=10);
+  rows.sort((a,b)=>b.count-a.count);
+  const shown=rows[0];
+  if(!shown) return "";
+  const base=Object.keys(names).find(host=>shown.source_host===host || shown.source_host.endsWith("."+host));
+  return (base?names[base]:shown.source_host)+": "+shown.rating.toFixed(1)+"/5 from "+shown.count.toLocaleString("en-NZ")+" reviews or ratings";
+}
+
+
 function reputationGrades(parent, assessment, shopping) {
   const heading=append(parent,"h2","Reputation ratings","rating-heading");
   const grid=append(parent,"div","","reputation-grades");
@@ -630,6 +643,8 @@ function reputationGrades(parent, assessment, shopping) {
     append(copy,"span",title,"section-label");
     append(copy,"h3",grade ? rating.label : rating.label || "Not rated");
     append(copy,"p",rating.meaning || "Not enough information to rate.");
+    const review=reviewContext(rating,shopping,kind);
+    if(review) append(copy,"small",review,"grade-observation");
     const confidence=rating.confidence==="High"?"Strong":rating.confidence==="Moderate"?"Moderate":"Limited";
     const sources=rating.sources===1?"1 review source":rating.sources>1?rating.sources+" review sources":null;
     append(copy,"small","Confidence: "+confidence+(sources?" • "+sources:""),"grade-meta");
@@ -791,7 +806,7 @@ function showReport(result, context) {
     const validNewAi = typeof aiSummary==="string" && (dualReport ? result.ai_explanation?.website_grade : result.ai_explanation?.grade) && !safetyConcern &&
       !/[$€£]|\b(?:NZD|AUD|USD|GBP|EUR|CNY|CAD|JPY)\b/i.test(aiSummary) && (!originalUnconfirmed || /(?:not|couldn.t|unable|unconfirmed|cannot) (?:[^.]{0,50})?(?:confirm|verify|establish|identify|verified|confirmed)/i.test(aiSummary));
     append(review,"h3",validNewAi ? "AI assessment" : "Evidence summary");
-    append(review,"p",validNewAi ? aiSummary : safeSummary);
+    append(review,"p",validNewAi ? aiSummary : (dualReport && typeof result.research_summary==="string" ? result.research_summary : safeSummary));
     if(validNewAi) append(review,"small","AI interprets the collected sources; it can be wrong.","field-help");
     else if(result.ai_status==="unavailable" || result.ai_status==="not_configured") append(review,"small","AI analysis was unavailable for this report.","field-help");
     if(!validNewAi) {

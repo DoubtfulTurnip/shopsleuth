@@ -43,7 +43,7 @@ class MerchantResearchTests(TestCase):
         self.assertEqual(report["shopping"]["website"]["sources"],1)
         self.assertIsNone(report["shopping"]["website"]["score"])
         self.assertIn("4.3/5"," ".join(x for row in report["evidence"] for x in row["facts"]))
-        self.assertEqual(queries.call_count,4) # one additional bounded public discussion search
+        self.assertEqual(queries.call_count,6) # bounded public discussion, publisher and regulator searches
         reviews.assert_called_once()
         disclosures.assert_called_once_with(PARENT,("shopfixture.co.nz",),read_seconds=3)
         self.assertEqual(report["decision"]["label"],"Some useful evidence")

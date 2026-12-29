@@ -1046,3 +1046,4 @@ body {
   .reputation-grades .grade-mark { min-height:3.8rem; }
   .reputation-grades .grade-letter { font-size:2.2rem; }
 }
+\n.grade-observation { font-size:.8rem; font-weight:650; color:var(--ink); overflow-wrap:anywhere; }\n

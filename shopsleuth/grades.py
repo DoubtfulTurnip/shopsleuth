@@ -135,8 +135,8 @@ def breakdown(shopping,evidence):
     def rating(name,r,kind):
         score,count,_confidence = _ratings(shopping, kind)
         one = count == 1 and score is not None
-        label="Too few independent ratings" if score is None else "Mostly positive" if score>=75 else "Mixed reviews" if score>=50 else "Mostly negative"
-        add(name,"unknown" if score is None else "low" if score>=75 else "medium" if score>=50 else "high",
+        label="Too few independent ratings" if score is None else "Mostly positive" if score>=75 else "Mixed reviews" if score>=60 else "Mostly negative"
+        add(name,"unknown" if score is None else "low" if score>=75 else "medium" if score>=60 else "high",
             "One source: "+label.lower() if one else label)
     rating("Customer experience",shopping.get("website",{}),"website")
     if product.get("applicable"):
