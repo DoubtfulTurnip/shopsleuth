@@ -158,6 +158,14 @@ def run():
                 expect(page.get_by_text("Product reputation",exact=True)).to_have_count(0)
                 expect(page.get_by_text("Product reviews",exact=True)).to_have_count(0)
                 page.locator("#report").screenshot(path=str(output/"homepage.png"),animations="disabled")
+                marketplace=copy.deepcopy(homepage)
+                marketplace["shopping"]["merchant"]["marketplace"]={"status":"reported"}
+                marketplace["shopping"]["product"]={"applicable":False,"listing":None}
+                marketplace["buying_guidance"]=buying_guidance.assess(marketplace["shopping"],marketplace["evidence"],marketplace["reputation_grades"])
+                page.evaluate("data=>showReport(data,null)",marketplace)
+                expect(page.locator(".buying-guidance")).to_have_attribute("data-level","unknown")
+                expect(page.locator(".buying-guidance")).to_contain_text("Check the actual seller")
+                page.locator("#report").screenshot(path=str(output/"marketplace-homepage.png"),animations="disabled")
                 specific=copy.deepcopy(homepage)
                 specific["shopping"]["website"]={"sources":1,"score":None}
                 specific["shopping"]["reviews"]=[{"kind":"website","rating":2.5,"count":70,"source_host":"nz.trustpilot.com","url":"https://nz.trustpilot.com/review/shop.example"}]

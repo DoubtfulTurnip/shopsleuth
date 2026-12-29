@@ -26,6 +26,12 @@ class GuidanceTests(unittest.TestCase):
         self.assertEqual(advice(shopping(risk="unavailable"))["level"],"unknown")
         self.assertEqual(advice(shopping(identity="unknown"))["level"],"unknown")
         self.assertEqual(advice(shopping(product={"applicable":True,"listing":None}))["level"],"unknown")
+    def test_merchant_homepage_marketplace_requires_actual_seller_check(self):
+        data=shopping()
+        data["mode"]="merchant"
+        data["merchant"]={"marketplace":{"status":"reported"}}
+        self.assertEqual(advice(data)["label"],"Check the actual seller")
+        self.assertEqual(advice(data,[{"signals":["verified_threat"]}])["label"],"Avoid this link")
     def test_reviews_and_product_quality_caution_not_scam(self):
         self.assertEqual(advice(shopping(score=42))["level"],"caution")
         item={"applicable":True,"listing":{"name":"Fixture kettle"},"score":42,"sources":2}

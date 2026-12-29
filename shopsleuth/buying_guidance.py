@@ -34,7 +34,8 @@ def assess(shopping,evidence,ratings):
         return _result("caution","Check carefully","Published product experiences are mixed; check whether the reported issues matter to you.")
     if shopping.get("product",{}).get("applicable") and not listing:
         return _result("unknown","Not enough information","The original product could not be confirmed.")
-    if context.get("marketplace"):
+    merchant_marketplace=shopping.get("merchant",{}).get("marketplace",{}).get("status")=="reported"
+    if context.get("marketplace") or (shopping.get("mode")=="merchant" and merchant_marketplace):
         return _result("unknown","Check the actual seller","Website reputation does not establish the marketplace seller's reliability.")
     def favourable(row):
         return (row.get("grade") or "")[:1] in ("A","B") and row.get("confidence") in ("Moderate","High")
