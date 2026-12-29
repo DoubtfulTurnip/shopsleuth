@@ -43,6 +43,32 @@ class QualityTests(unittest.TestCase):
         self.assertIn("original product",summary.lower())
         self.assertNotIn("20.00",summary)
 
+    def test_price_summary_requires_exact_comparable_lower_offer(self):
+        original={"name":"Fixture lamp","currency":"NZD","price":"100.00","condition":"NewCondition"}
+        alt={"name":"Fixture lamp","url":"https://other.example/lamp","currency":"NZD","price":"80.00",
+             "stock":"InStock","condition":"NewCondition","listed_saving":"20.00","region":"worldwide"}
+        offer={"url":alt["url"],"currency":"NZD","price":"80.00","saving":"20.00"}
+        def result(row,proposed,listing=original):
+            shopping={"mode":"product","website":{},"product":{"applicable":True,"listing":listing},
+                      "reviews":[],"listings":[row],"offers":[proposed]}
+            return findings.summary(shopping,[],grades.assess(shopping,[]))
+        self.assertIn("lower listed price",result(alt,offer))
+        self.assertIn("delivered cost",result(alt,offer))
+        self.assertIn("lower listed price",result({**alt,"region":"unknown"},offer))
+        for row,proposed,listing in (
+                ({**alt,"candidate":True},offer,original),
+                ({**alt,"price":None},offer,original),
+                ({**alt,"currency":"USD"},{**offer,"currency":"USD"},original),
+                ({**alt,"price":"100.00","listed_saving":"0.00"},{**offer,"price":"100.00","saving":"0.00"},original),
+                ({**alt,"price":"110.00","listed_saving":"-10.00"},{**offer,"price":"110.00","saving":"-10.00"},original),
+                ({**alt,"condition":"UsedCondition"},offer,original),
+                ({**alt,"stock":"OutOfStock"},offer,original),
+                ({**alt,"url":"https://nonmatching.example/lamp"},offer,original),
+                (alt,{**offer,"saving":"100.00"},original),
+                (alt,offer,{**original,"price":None}),
+                (alt,offer,None)):
+            self.assertNotIn("lower listed price",result(row,proposed,listing))
+
     def test_more_specific_negative_review_topics_from_exact_low_rated_reviews(self):
         row=review_row()
         row["review"]=[{"@type":"Review","reviewRating":{"ratingValue":1},"reviewBody":"Delivery was delayed and no refund."},
@@ -83,6 +109,19 @@ class QualityTests(unittest.TestCase):
         with patch.object(public_advisories,"fetch",return_value=(notice,html.replace(b"shop.example",b"shop.example.evil.example"))),patch.object(public_advisories.research,"normalise",side_effect=lambda url,*args:url):
             self.assertIsNone(public_advisories.read(notice,"shop.example",()))
         self.assertIsNone(public_advisories.read("https://comcom.govt.nz.evil.example/news-and-media/news-and-events/2024/fixture-warning/","shop.example",()))
+        with patch.object(public_advisories,"fetch",return_value=(notice,html.replace(b"shop.example",b"www.shop.example"))),patch.object(public_advisories.research,"normalise",side_effect=lambda url,*args:url):
+            self.assertIsNotNone(public_advisories.read(notice,"shop.example",()))
+            self.assertIsNotNone(public_advisories.read(notice,"www.shop.example",()))
+        unrelated=b"<main><h1>Other company warned over subscription billing</h1><p>Published 29 October 2024</p><p>The Commission issued a warning to another merchant.</p><p>Related information: shop.example</p></main>"
+        with patch.object(public_advisories,"fetch",return_value=(notice,unrelated)),patch.object(public_advisories.research,"normalise",side_effect=lambda url,*args:url):
+            self.assertIsNone(public_advisories.read(notice,"shop.example",()))
+
+
+    def test_regulator_similarly_named_brand_is_not_exact_subject(self):
+        url="https://www.comcom.govt.nz/news-and-media/news-and-events/2024/other-warning/"
+        unrelated=b"<main><h1>Shopfixtureplus warned over subscription billing</h1><p>Published 29 October 2024</p><p>The Commission issued a warning to another operator.</p><p>Related information: shopfixture.example</p></main>"
+        with patch.object(public_advisories,"fetch",return_value=(url,unrelated)),patch.object(public_advisories.research,"normalise",side_effect=lambda url,*args:url):
+            self.assertIsNone(public_advisories.read(url,"shopfixture.example",()))
 
     def test_marketplace_context_requires_explicit_own_sale_relationship(self):
         html=f'<p>Our returns policy covers purchases from our online store and <a href="{MARKET}">our Trade Me store</a>.</p>'

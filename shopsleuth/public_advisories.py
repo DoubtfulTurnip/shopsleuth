@@ -30,6 +30,7 @@ def _provider(url):
 
 
 def read(url,domain,blocked):
+    domain=domain.lower().removeprefix("www.")
     provider=_provider(url)
     if not provider:
         return None
@@ -57,7 +58,19 @@ def read(url,domain,blocked):
         paragraphs=[_paragraph(node) for node in main.find_all(("p","time","span"),limit=180)]
         text=" ".join(p for p in paragraphs if p)[:20000]
         exact=re.compile(r"(?<![a-z0-9.-])(?:www\.)?"+re.escape(domain)+r"(?![a-z0-9.-])",re.I)
-        if not exact.search(text) or not re.search(r"\b(?:issued|issue(?:s)?|sent) (?:a |the )?warning(?: letter)?\b",text,re.I):
+        issued=re.compile(r"\b(?:issued|issue(?:s)?|sent) (?:a |the )?warning(?: letter)?\b",re.I)
+        if not exact.search(text) or not issued.search(text):
+            return None
+        # The exact website must occur in the warning-issuance paragraph,
+        # or its distinct brand name must appear in the visible headline.
+        # A related-information link elsewhere in an unrelated news article
+        # is not an enforcement notice about the submitted shop.
+        brand=re.sub(r"[^a-z0-9]","",research.publisher(domain).split(".")[0].casefold())
+        # Word boundaries avoid matching a longer, similarly named brand
+        # while permitting spaces or hyphens in a domain-derived brand.
+        headline_brand=(len(brand)>=5 and re.search(r"(?<![a-z0-9])"+r"[\s-]*".join(map(re.escape,brand))+r"(?![a-z0-9])",title,re.I))
+        paragraph_link=any(exact.search(paragraph) and issued.search(paragraph) for paragraph in paragraphs)
+        if not paragraph_link and not headline_brand:
             return None
         if research.hostname(final)=="gov.uk" and not re.search(r"Competition and Markets Authority|\bCMA\b",text,re.I):
             return None

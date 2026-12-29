@@ -1,5 +1,6 @@
 """Short, source-specific fallback even when a model is unavailable."""
 import math
+from decimal import Decimal, InvalidOperation
 from .research import publisher, clean
 
 SOURCE_NAMES={"trustpilot.com":"Trustpilot","reviews.io":"REVIEWS.io","sitejabber.com":"Sitejabber",
@@ -36,6 +37,40 @@ def _review_sentence(shopping,kind):
         if themes:
             text+=" Low-rated excerpts mention "+", ".join(themes[:3])+"."
     return text
+
+
+def _verified_lower_offer(shopping, original):
+    """Require the exact-match comparison record, not an unpriced candidate."""
+    if not original.get("currency") or original.get("condition")!="NewCondition":
+        return False
+    try:
+        original_price=Decimal(str(original.get("price")))
+        if not original_price.is_finite() or original_price<=0:
+            return False
+    except (InvalidOperation,ValueError,TypeError):
+        return False
+    for offer in shopping.get("offers",[]):
+        if offer.get("currency")!=original["currency"] or not offer.get("url"):
+            continue
+        try:
+            price=Decimal(str(offer.get("price")))
+            saving=Decimal(str(offer.get("saving")))
+            if not all(x.is_finite() for x in (price,saving)) or not 0<price<original_price or saving<=0 or (original_price-price).quantize(Decimal("0.01"))!=saving:
+                continue
+            # Both records are emitted by the upstream exact-match comparator;
+            # merely similar products, wholesale/unpriced leads and different
+            # currencies never carry a verified listed saving.
+            for row in shopping.get("listings",[]):
+                if (row.get("url")!=offer["url"] or row.get("candidate") or row.get("currency")!=original["currency"]
+                        or row.get("stock")!="InStock" or row.get("condition")!="NewCondition"):
+                    continue
+                listed=Decimal(str(row.get("price")))
+                listed_saving=Decimal(str(row.get("listed_saving")))
+                if listed.is_finite() and listed_saving.is_finite() and listed==price and listed_saving==saving:
+                    return True
+        except (InvalidOperation,ValueError,TypeError):
+            continue
+    return False
 
 
 def summary(shopping,evidence,assessment):
@@ -80,8 +115,8 @@ def summary(shopping,evidence,assessment):
             elif not review:
                 name=clean(listing.get("name"),100)
                 messages.append("The retailer identifies "+name+". Independent feedback for this exact item remains incomplete." if name else "The original product was identified, but independent product feedback remains incomplete.")
-            if shopping.get("offers") and not product_review:
-                messages.append("A matching lower listed price was found elsewhere; compare the delivered cost.")
+            if _verified_lower_offer(shopping,listing) and not product_review:
+                messages.append("A matching lower listed price was found in the same currency; compare the delivered cost and seller location.")
     elif identity=="corroborated":
         names=shopping.get("merchant",{}).get("identity",{}).get("names",[])
         name=clean(names[0],80) if len(names)==1 else ""
