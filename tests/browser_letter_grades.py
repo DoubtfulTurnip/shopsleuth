@@ -94,6 +94,28 @@ def run():
                             page.get_by_text("View all sources",exact=True).click()
                             expect(page.get_by_text("Sources reviewed",exact=True)).to_be_visible()
                             assert page.locator(".evidence-id").count()==0
+                # Reproduce live JB Hi-Fi result: a directly read manufacturer
+                # page without a price, plus a separately unverified retailer lead.
+                incomplete=copy.deepcopy(report)
+                incomplete["shopping"]["product"]["listing"]=None
+                incomplete["shopping"]["listings"]=[{"name":"Example kettle - matte black","retailer":"maker.example","url":"https://maker.example/kettle","candidate":True,"price":None,"currency":None,"region":"unknown"}]
+                incomplete["shopping"]["offers"]=[]
+                incomplete["shopping"]["possible_matches"]=[{"title":"Example kettle at independent shop","retailer":"other.example","url":"https://other.example/kettle","reason":"Search reference only; price and exact match unverified."}]
+                incomplete["buying_grade"]=grades.refine(grades.assess(incomplete["shopping"],[]),None)
+                incomplete["ai_explanation"]=None
+                page.evaluate("data=>showReport(data,null)",incomplete)
+                expect(page.locator(".value-section").get_by_text("Example kettle - matte black",exact=True)).to_be_visible(timeout=2500)
+                expect(page.locator(".value-section").get_by_text("Price not confirmed",exact=True)).to_be_visible()
+                expect(page.locator(".value-section").get_by_text("Example kettle at independent shop",exact=True)).to_be_visible()
+                expect(page.locator(".value-section").get_by_text("Listed saving",exact=False)).to_have_count(0)
+                assert not page.locator(".shopping-details").evaluate("element=>element.open")
+                page.locator("#report").screenshot(path=str(output/"unpriced-candidate.png"),animations="disabled")
+                page.set_viewport_size({"width":390,"height":844})
+                assert page.evaluate("document.documentElement.scrollWidth===innerWidth")
+                expect(page.locator(".value-section").get_by_text("Price not confirmed",exact=True)).to_be_visible()
+                page.evaluate("delete document.documentElement.dataset.theme")
+                page.locator("#report").screenshot(path=str(output/"unpriced-candidate-mobile.png"),animations="disabled")
+                page.set_viewport_size({"width":1440,"height":844})
                 risk=copy.deepcopy(report);risk["buying_grade"]=grades.refine(grades.assess({"trust":{"link_safety":{"status":"known_threat"}}},[]),None)
                 risk["recommendation"]="Avoid";risk["summary"]="A known-dangerous-link check flagged the address."
                 risk["evidence"][-1]["signals"]=["verified_threat"]

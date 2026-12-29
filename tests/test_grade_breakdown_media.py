@@ -23,7 +23,7 @@ class ThumbnailTests(TestCase):
     def test_same_publisher_raster_and_no_redirect(self):
         raw=io.BytesIO()
         Image.new("RGB",(64,64),"blue").save(raw,"PNG")
-        rows=[{"url":"https://shop.example/item/lamp","_image_url":"https://shop.example/images/lamp.png","price":"20","currency":"NZD","listed_saving":"10"}]
+        rows=[{"url":"https://shop.example/item/lamp","_image_url":"https://images.shop.example/images/lamp.png","price":"20","currency":"NZD","listed_saving":"10"}]
         with patch.object(comparison_media,"fetch",return_value=(rows[0]["_image_url"],raw.getvalue())) as fetch:
             comparison_media.attach(rows,(),{},limit=1)
         self.assertIn("thumbnail",rows[0])
@@ -36,6 +36,16 @@ class ThumbnailTests(TestCase):
             comparison_media.attach(rows,(),{})
         f.assert_not_called()
         self.assertTrue(all("_image_url" not in r for r in rows))
+
+    def test_select_first_same_publisher_raster_from_alternative_metadata(self):
+        from bs4 import BeautifulSoup
+        from shopsleuth import classification
+        row={"name":"Example kettle","brand":"Example","image":[
+             "https://tracker.example/pixel.png","https://images.shop.example/kettle.webp"]}
+        with patch.object(classification,"ordinary_product",return_value=True):
+            result=research.product(BeautifulSoup("<html></html>","html.parser"),
+                "https://shop.example/products/kettle",selected=(row,"schema"))
+        self.assertEqual(result["_image_url"],"https://images.shop.example/kettle.webp")
 
 class AlternativeSellerTests(TestCase):
     def test_one_review_publisher_is_not_reputable_seller_certificate(self):

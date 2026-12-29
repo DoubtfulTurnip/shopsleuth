@@ -1023,3 +1023,9 @@ body {
 .value-market { display:grid; align-content:start; gap:.45rem; min-width:0; }
 .value-market .value-grid { grid-template-columns:minmax(0,1fr); }
 @media (min-width:651px) { .value-markets:has(> :only-child) .value-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%, 19rem),1fr)); } }
+
+.value-unpriced { color:var(--muted); font-size:.95rem; }
+.value-leads { display:grid; gap:.35rem; }
+.value-lead { display:grid; gap:.15rem; padding:.5rem .65rem; border:1px solid var(--line); border-radius:.5rem; overflow-wrap:anywhere; }
+.value-lead a { font-weight:650; display:inline-flex; align-items:center; min-height:44px; }
+.value-lead small { color:var(--muted); }
