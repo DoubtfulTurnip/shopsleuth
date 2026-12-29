@@ -113,17 +113,23 @@ _RETURN_ACTION = (r"(?:return(?:\s+(?:(?:your|the|an?|this|any|eligible)\s+)?"
                   r"(?:items?|products?|purchases?|orders?))?"
                   r"(?:\s+to\s+(?:us|(?:our|any)\s+(?:store|warehouse|returns?\s+cent(?:re|er))))?"
                   r"|(?:request|initiate|submit)\s+(?:a\s+|the\s+)?return)")
+_RETURN_PURPOSE = r"(?:\s+for\s+(?:(?:a|an)\s+)?(?:(?:full|partial)\s+)?(?:refund|exchange|store credit)(?:\s+or\s+(?:(?:a|an)\s+)?(?:refund|exchange|store credit))?)?"
+_DENIED_RETURN_PREFIX = re.compile(
+    r"\b(?:(?:no|not|never|without)\s+(?:(?:a|any)\s+)?"
+    r"|(?:do(?:es)?\s+not|don['’]t|doesn['’]t|cannot|can['’]t|never)\s+"
+    r"(?:offer|provide|allow|accept|have|advertise)\s+(?:(?:a|any)\s+)?)$",re.I)
 _RETURN_WINDOWS = (
     re.compile(r"\b([1-9][0-9]{0,2})[ -]days?\s+(?:money[ -]back guarantee|returns?\s+(?:period|policy|window)|"
-               r"returns(?=\s*(?:$|[.,;!:]|(?:on|for|available|accepted|apply|subject to)\b)))\b", re.I),
+               r"returns?(?=\s*(?:$|[.,;!:]|(?:on|for|available|accepted|apply|subject to)\b)))\b", re.I),
     re.compile(r"\b(?:you\s+(?:can|may|must|should)\s+"+_RETURN_ACTION+
                r"|(?:items?|products?|purchases?|orders?)\s+(?:can|may|must|should)\s+be\s+returned"
                r"(?:\s+to\s+(?:us|our\s+store))?"
-               r"|returns?\s+(?:are|can be|may be|must be|should be)\s+(?:accepted|requested|initiated|submitted)"
-               r"|return\s+requests?\s+(?:must|may|can|should)\s+be\s+(?:made|submitted))"
+               r"|returns?\s+(?:(?:are|can be|may be|must be|should be)\s+)?(?:accepted|requested|initiated|submitted)"
+               r"|we\s+accept\s+returns?"
+               r"|return\s+requests?\s+(?:must|may|can|should)\s+be\s+(?:made|submitted))"+_RETURN_PURPOSE+
                r"\s+within\s+([1-9][0-9]{0,2})\s+days?\b",re.I),
     re.compile(r"\byou\s+have\s+([1-9][0-9]{0,2})\s+days?\s+to\s+"+_RETURN_ACTION+r"\b",re.I),
-    re.compile(r"(?:^|(?<=[.!?;]))\s*(?:please\s+)?"+_RETURN_ACTION+
+    re.compile(r"(?:^|(?<=[.!?;]))\s*(?:please\s+)?(?:"+_RETURN_ACTION+r"|returns)"+_RETURN_PURPOSE+
                r"\s+within\s+([1-9][0-9]{0,2})\s+days?\b",re.I),
 )
 
@@ -200,7 +206,7 @@ def listing_context(soup, record):
                     for m in pattern.finditer(text):
                         # A negated claim is not an advertised entitlement.
                         prefix=text[max(0,m.start()-40):m.start()]
-                        if re.search(r"\b(?:no|not|never|without)\b[^.,;:!?]{0,30}$",prefix,re.I):
+                        if _DENIED_RETURN_PREFIX.search(prefix):
                             continue
                         days=int(m[1])
                         if days<=365:

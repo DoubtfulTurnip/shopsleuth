@@ -67,7 +67,7 @@ class ListingDecisionQuality(TestCase):
         self.assertEqual(merchant.listing_context(soup, {"name":"Example toaster"}), {})
 
     def test_short_form_return_window(self):
-        for rule in ("30-day returns", "30-day returns on unused items"):
+        for rule in ("30-day returns", "30-day return", "30-day returns on unused items"):
             with self.subTest(rule=rule):
                 html = ("<h1>Example toaster</h1><section><h2>Returns Policy</h2>"
                         f"<p>{rule}</p></section>")
@@ -75,7 +75,10 @@ class ListingDecisionQuality(TestCase):
                 self.assertEqual(merchant.listing_context(soup, {"name":"Example toaster"}), {"return_days":30})
 
     def test_negative_and_processing_short_form_no_entitlement(self):
-        for rule in ("No 30-day returns.", "30-day returns processing time."):
+        for rule in ("No 30-day returns.", "30-day returns processing time.",
+                     "We do not offer a 30-day return policy.",
+                     "We don't have 30-day returns.",
+                     "We refund you within 30 days of receiving an item."):
             with self.subTest(rule=rule):
                 html = ("<h1>Example toaster</h1><section><h2>Returns Policy</h2>"
                         f"<p>{rule}</p></section>")
@@ -122,6 +125,15 @@ class ListingDecisionQuality(TestCase):
     def test_explicit_return_deadline_is_distinct_from_refund_processing(self):
         for rule in (
             "You can return your item within 30 days of delivery.",
+            "You can return your item for a refund within 30 days of delivery.",
+            "Items may be returned for a full refund within 30 days.",
+            "Please return your item for an exchange within 30 days.",
+            "If you are not satisfied you can return your item within 30 days.",
+            "No hassle 30-day returns.",
+            "No-hassle 30-day returns.",
+            "Returns within 30 days.",
+            "Returns accepted within 30 days.",
+            "We accept returns within 30 days.",
             "Items may be returned within 30 days of purchase.",
             "You may request a return within 30 days.",
             "You have 30 days to return your item.",
