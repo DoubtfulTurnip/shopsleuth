@@ -75,7 +75,7 @@ Use a dedicated token and choose one of the [official shared-fleet regions](http
 
 Admin → **Security & reputation** contains all known-threat, website-history and domain-context controls. Search and AI settings remain separate.
 
-A configured local SearXNG instance takes precedence over Brave Search. Provide either a deployment-pinned private origin or approved-origin allowlist and narrow egress to that service. Search snippets are metadata and unverified references, not independent verification of their claims.
+A configured local SearXNG instance takes precedence over Brave Search. For useful independent review research without API keys, run your own [SearXNG instance](https://docs.searxng.org/admin/installation.html), enable JSON output in its settings and enable the Search provider in ShopSleuth. The endpoint must be a fixed, deployment-approved private origin; do not use arbitrary public instances or add broader network access. If no local search or paid search is configured, reports can still assess directly retrieved public pages and deterministic available checks but cannot discover independent reviews. No paid provider or AI model is required. Provide either a deployment-pinned private origin or approved-origin allowlist and narrow egress to that service. Search snippets are metadata and unverified references, not independent verification of their claims.
 
 Google Web Risk Lookup excludes query-bearing and recognizably private URLs. Threat results are partial evidence; absence of a threat match does not certify a site.
 

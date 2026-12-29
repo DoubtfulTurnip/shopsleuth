@@ -35,10 +35,13 @@ def _review_sentence(shopping,kind):
     elif source in REVIEW_AGGREGATORS:
         text+=" This rating directory may republish other samples; review authenticity and independence are unverified."
     if not others and row.get("topics"):
-        allowed=("delivery","refunds","customer service","product description","availability")
+        allowed=("delivery","refunds","customer service","product description","availability","warranty")
         themes=[name for name in allowed if name in row["topics"]]
         if themes:
             text+=" Low-rated excerpts mention "+", ".join(themes[:3])+"."
+    high=[name for name in ("delivery","refunds","customer service","product description","availability","warranty") if name in row.get("recurring_higher_rated_topics",[])]
+    if high:
+        text+=" Higher-rated excerpts repeatedly mention "+", ".join(high[:3])+"."
     if row.get("recent_count",0)>0:
         text+=f' {row["recent_count"]} directly read review excerpts were dated within the past year; these are not the aggregate sample.'
     return text

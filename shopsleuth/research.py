@@ -28,6 +28,7 @@ REVIEW_PUBLISHERS = {"trustpilot.com","reviews.io","sitejabber.com",
                      "productreview.com.au","consumer.org.nz","bbb.org"}
 # Potentially republished rating samples must not count as independent reviews.
 REVIEW_AGGREGATORS = {"ratingfacts.com","webwiki.com","scamadviser.com","scam-detector.com"}
+MANUAL_REVIEW_PUBLISHERS = {"trustpilot.com"}
 
 
 def hostname(url):
@@ -407,7 +408,8 @@ REVIEW_TOPICS = {
     "refunds": re.compile(r"\b(?:refund|refunds|chargeback|returns?)\b",re.I),
     "customer service": re.compile(r"\b(?:customer service|customer support|no response|no reply|communication)\b",re.I),
     "product description": re.compile(r"\b(?:not as described|not as advertised|wrong item|wrong product|misleading description)\b",re.I),
-    "availability": re.compile(r"\b(?:out of stock|not in stock|stock unavailable)\b",re.I),
+    "availability": re.compile(r"\b(?:out of stock|not in stock|stock unavailable|in stock)\b",re.I),
+    "warranty": re.compile(r"\b(?:warranty|guarantee|repair|replacement)\b",re.I),
 }
 
 
@@ -417,7 +419,7 @@ def review_sample(supplied):
     import hashlib
     today=date.today()
     rows=supplied if isinstance(supplied,list) else [supplied]
-    bodies=set();dates=[];topic_counts={}
+    bodies=set();dates=[];topic_counts={};high_counts={};recent_low={};recent_high={}
     for item in rows[:40]:
         if not isinstance(item,dict) or "Review" not in types(item): continue
         body=item.get("reviewBody")
@@ -425,25 +427,37 @@ def review_sample(supplied):
         key=hashlib.sha256(" ".join(body[:1200].casefold().split()).encode()).digest()
         if key in bodies:continue
         bodies.add(key)
+        observed=None
         stamp=item.get("datePublished")
         try:
             if isinstance(stamp,str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T[^ ]{1,25})?",stamp):
                 observed=date.fromisoformat(stamp[:10])
                 if date(1995,1,1)<=observed<=today:dates.append(observed)
+                else:observed=None
         except ValueError:pass
         raw=item.get("reviewRating",{})
         try:
             stars=Decimal(str(raw["ratingValue"]));top=Decimal(str(raw.get("bestRating",5)))
-            if not stars.is_finite() or not top.is_finite() or not 0<=stars<=top<=10 or top<=0 or stars/top>.4:continue
+            if not stars.is_finite() or not top.is_finite() or not 0<=stars<=top<=10 or top<=0:continue
+            if stars/top<=Decimal("0.4"): counts,recent=topic_counts,recent_low
+            elif stars/top>=Decimal("0.8"): counts,recent=high_counts,recent_high
+            else:continue
         except (ValueError,TypeError,KeyError,InvalidOperation):continue
         for name,pattern in REVIEW_TOPICS.items():
-            if pattern.search(body[:1200]):topic_counts[name]=topic_counts.get(name,0)+1
+            if pattern.search(body[:1200]):
+                counts[name]=counts.get(name,0)+1
+                if observed and observed>=today-timedelta(days=365):recent[name]=recent.get(name,0)+1
     if not bodies:return {}
     result={"sample_count":len(bodies),"dated_count":len(dates),"recent_count":sum(x>=today-timedelta(days=365) for x in dates)}
     if dates:result.update(oldest_date=min(dates).isoformat(),newest_date=max(dates).isoformat())
     if topic_counts:result.update(topics=[name for name in REVIEW_TOPICS if name in topic_counts],
                                  recurring_topics=[name for name in REVIEW_TOPICS if topic_counts.get(name,0)>=2])
+    if high_counts:result["higher_rated_topics"]=[name for name in REVIEW_TOPICS if name in high_counts]
+    if high_counts:result["recurring_higher_rated_topics"]=[name for name in REVIEW_TOPICS if high_counts.get(name,0)>=2]
+    if recent_low:result["recent_low_rated_topics"]=[name for name in REVIEW_TOPICS if name in recent_low]
+    if recent_high:result["recent_higher_rated_topics"]=[name for name in REVIEW_TOPICS if name in recent_high]
     return result
+
 
 def _merchant_rating(soup,domain):
     candidates={}
@@ -481,7 +495,7 @@ def marketplace_feedback(evidence, domain, blocked):
     association=[{"source":"Retailer-linked marketplace storefront","url":url,
                   "facts":["The retailer's own published information links this separate Trade Me storefront. The marketplace feedback percentage could not be directly verified."],
                   "marketplace_linked":True}]
-    deny=tuple(dict.fromkeys((*blocked,domain,publisher(domain))))
+    deny=tuple(dict.fromkeys((*blocked,domain,publisher(domain),*MANUAL_REVIEW_PUBLISHERS)))
     try:
         url=normalise(url,deny)
         final,data=fetch(url,deny,read_seconds=3)
@@ -514,10 +528,11 @@ def marketplace_feedback(evidence, domain, blocked):
 
 def _verify(row,p,domain,blocked,scope):
     url=row["url"]
+    if publisher(hostname(url)) in MANUAL_REVIEW_PUBLISHERS:return None
     try:
         # Independent source redirects may never re-enter the target publisher.
         # Apply this guard before and during fetch, not merely afterwards.
-        deny=tuple(dict.fromkeys((*blocked,domain,publisher(domain))))
+        deny=tuple(dict.fromkeys((*blocked,domain,publisher(domain),*MANUAL_REVIEW_PUBLISHERS)))
         if not safe_public_url(url):
             return None
         url=normalise(url,deny)
@@ -585,7 +600,9 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
                     seen.add(key_host)
                     filtered.append(row)
                 cached=filtered
-            if not cached:
+            # Sparse merchant leads must not freeze discovery for 60 days.
+            refresh_sparse=bool(scope=="domain" and cached and len([row for row in cached if publisher(hostname(row["url"])) not in REVIEW_AGGREGATORS | MANUAL_REVIEW_PUBLISHERS])<2)
+            if not cached or refresh_sparse:
                 batches=[]
                 jobs=[pool.submit(query_links,q,blocked,settings) for q in queries]
                 for task in jobs:
@@ -612,9 +629,17 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
                                 "facts":["Search index title: "+title, "The original listing could not be confirmed. No product rating or price is inferred."]})
                             break
                 rows=_relevant(rows,scope,p,domain,blocked)
-                if scope=="domain" and searx.enabled(settings) and not any(publisher(hostname(row["url"])) in REVIEW_PUBLISHERS for row in rows):
+                if refresh_sparse:
+                    seen=set();merged=[]
+                    for row in [r for r in cached if publisher(hostname(r["url"])) not in REVIEW_AGGREGATORS | MANUAL_REVIEW_PUBLISHERS]+rows+cached:
+                        host=publisher(hostname(row["url"]))
+                        if host not in seen:
+                            seen.add(host);merged.append(row)
+                    rows=merged[:MAX_LINKS]
+                    available=True
+                if scope=="domain" and not refresh_sparse and searx.enabled(settings) and not any(publisher(hostname(row["url"])) in REVIEW_PUBLISHERS - MANUAL_REVIEW_PUBLISHERS for row in rows):
                     try:
-                        targeted=query_links('"'+domain+'" (site:trustpilot.com/review OR site:reviews.io/company-reviews/store OR site:sitejabber.com/reviews)',blocked,settings)
+                        targeted=query_links('"'+domain+'" (site:reviews.io/company-reviews/store OR site:sitejabber.com/reviews OR site:productreview.com.au)',blocked,settings)
                         targeted=[row for row in targeted if isinstance(row.get("url"),str) and publisher(hostname(row["url"])) in REVIEW_PUBLISHERS]
                         rows=_relevant(targeted+rows,scope,p,domain,blocked)
                         available=True
@@ -634,7 +659,7 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
         jobs=[]
         for scope in ("product","domain"):
             jobs.extend((row,pool.submit(_verify,row,p,domain,blocked,scope),scope)
-                        for s,row in [x for x in leads if x[0]==scope][:3])
+                        for s,row in [x for x in leads if x[0]==scope and publisher(hostname(x[1]["url"])) not in MANUAL_REVIEW_PUBLISHERS][:3])
         checks=[]
         for row,task,scope in jobs:
             try:
@@ -655,6 +680,8 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
     for scope,row in leads[:8]:
         check=next((x for x in checks if x["_requested_url"]==row["url"] and x["kind"]==("website" if scope=="domain" else "product")),None)
         facts=[row["title"] or hostname(row["url"])]
+        if publisher(hostname(row["url"])) in MANUAL_REVIEW_PUBLISHERS:
+            facts.append("Manual review reference only; this publisher restricts automated access.")
         if row.get("observed_at"):
             facts.append("Previously verified public reference. The current page was checked again where possible.")
         if check and check.get("rating") is not None:
@@ -694,7 +721,7 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
 def published_review(check):
     """Consistent provenance for initial and follow-up exact review observations."""
     vote={key:check[key] for key in ("kind","source_host","url","rating","count")}
-    for field in ("count_kind","sample_count","dated_count","recent_count","oldest_date","newest_date","topics","recurring_topics"):
+    for field in ("count_kind","sample_count","dated_count","recent_count","oldest_date","newest_date","topics","recurring_topics","higher_rated_topics","recurring_higher_rated_topics","recent_low_rated_topics","recent_higher_rated_topics"):
         if field in check: vote[field]=check[field]
     host=publisher(vote["source_host"])
     facts=[]
@@ -710,6 +737,10 @@ def published_review(check):
         facts.append("Low-rated published review excerpts mention: "+", ".join(vote["topics"])+". This is a sample of reported experiences, not verified complaints or representative of all purchases.")
     if vote.get("recurring_topics"):
         facts.append("Repeated issues in distinct low-rated excerpts: "+", ".join(vote["recurring_topics"])+". Not a verified or representative complaint rate.")
+    if vote.get("recurring_higher_rated_topics"):
+        facts.append("Repeated topics in distinct higher-rated excerpts: "+", ".join(vote["recurring_higher_rated_topics"])+". Topic mentions do not establish that each aspect was praised.")
+    for key,label in (("recent_low_rated_topics","low-rated"),("recent_higher_rated_topics","higher-rated")):
+        if vote.get(key):facts.append("Topics in "+label+" excerpts dated within the past year: "+", ".join(vote[key])+".")
     return vote,facts
 
 
@@ -748,7 +779,7 @@ def review_votes(votes,kind):
 
 
 def _rating(votes,kind):
-    rows=review_votes(votes,kind)
+    rows=[row for row in review_votes(votes,kind) if row.get("count",0)>=10]
     if len(rows)<2:
         detail="Not enough relevant published ratings to assign a score."
         if rows:

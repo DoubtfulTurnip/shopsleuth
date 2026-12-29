@@ -192,7 +192,7 @@ def run():
                 page.locator("#report").screenshot(path=str(output/"marketplace-homepage.png"),animations="disabled")
                 specific=copy.deepcopy(homepage)
                 specific["shopping"]["website"]={"sources":1,"score":None}
-                specific["shopping"]["reviews"]=[{"kind":"website","rating":2.5,"count":70,"source_host":"nz.trustpilot.com","url":"https://nz.trustpilot.com/review/shop.example"}]
+                specific["shopping"]["reviews"]=[{"kind":"website","rating":2.5,"count":70,"topics":["refunds"],"recurring_higher_rated_topics":["delivery"],"source_host":"nz.trustpilot.com","url":"https://nz.trustpilot.com/review/shop.example"}]
                 specific["reputation_grades"]=grades.refine(grades.assess(specific["shopping"],[]),None)
                 from shopsleuth import findings, trust
                 specific["research_summary"]=findings.summary(specific["shopping"],specific["evidence"],specific["reputation_grades"])
@@ -204,6 +204,7 @@ def run():
                 expect(page.locator(".grade-letter")).to_have_text("D")
                 expect(page.locator(".grade-observation")).to_contain_text("Trustpilot: 2.5/5 from 70")
                 expect(page.locator(".grade-review")).to_contain_text("Trustpilot publishes 2.5/5 from 70")
+                expect(page.locator(".grade-review")).to_contain_text("Higher-rated excerpts repeatedly mention delivery")
                 expect(page.locator(".warning-bar").filter(has_text="Customer experience")).to_contain_text("mostly negative")
                 assert page.evaluate("document.documentElement.scrollWidth===innerWidth")
                 page.locator("#report").screenshot(path=str(output/"specific-low-review.png"),animations="disabled")

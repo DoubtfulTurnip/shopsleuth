@@ -154,7 +154,7 @@ class ResearchCacheTests(unittest.TestCase):
                 product_data["offers"]["price"]="39.99"
                 b=research.collect(URL,extract(),(),settings,cache)
                 self.assertEqual(b[2][0]["price"],"39.99")
-                self.assertEqual(queries.call_count,initial)
+                self.assertEqual(queries.call_count,initial+1)
                 self.assertGreaterEqual(reads.call_count,4)
             with db.connection(path) as con:
                 stored=str([tuple(row) for row in con.execute("SELECT * FROM research_cache")])
