@@ -54,6 +54,34 @@ class ListingDecisionQuality(TestCase):
         soup = BeautifulSoup(html, "html.parser")
         self.assertEqual(merchant.listing_context(soup, {"name":"Example toaster"}), {"seller":"Selected Shop"})
 
+    def test_item_scoped_list_declaration_preserves_marketplace(self):
+        html = ("<main><div><h1>Example toaster</h1><ul>"
+                "<li>This product is sold by a third-party marketplace seller.</li></ul></div></main>")
+        soup = BeautifulSoup(html, "html.parser")
+        self.assertEqual(merchant.listing_context(soup, {"name":"Example toaster"}), {"marketplace":True})
+
+    def test_recommendation_list_declaration_not_marketplace(self):
+        html = ("<main><div><h1>Example toaster</h1><aside><ul>"
+                "<li>This product is sold by a third-party marketplace seller.</li></ul></aside></div></main>")
+        soup = BeautifulSoup(html, "html.parser")
+        self.assertEqual(merchant.listing_context(soup, {"name":"Example toaster"}), {})
+
+    def test_short_form_return_window(self):
+        for rule in ("30-day returns", "30-day returns on unused items"):
+            with self.subTest(rule=rule):
+                html = ("<h1>Example toaster</h1><section><h2>Returns Policy</h2>"
+                        f"<p>{rule}</p></section>")
+                soup = BeautifulSoup(html, "html.parser")
+                self.assertEqual(merchant.listing_context(soup, {"name":"Example toaster"}), {"return_days":30})
+
+    def test_negative_and_processing_short_form_no_entitlement(self):
+        for rule in ("No 30-day returns.", "30-day returns processing time."):
+            with self.subTest(rule=rule):
+                html = ("<h1>Example toaster</h1><section><h2>Returns Policy</h2>"
+                        f"<p>{rule}</p></section>")
+                soup = BeautifulSoup(html, "html.parser")
+                self.assertNotIn("return_days", merchant.listing_context(soup, {"name":"Example toaster"}))
+
     def test_refund_processing_deadline_is_not_return_window(self):
         html = ("<h1>Example toaster</h1><section><h2>Returns Policy</h2>"
                 "<p>We refund cancelled orders within 14 days.</p>"

@@ -110,7 +110,8 @@ def _offer_text(tag, parent):
 # Positive, explicit return deadline wording. "Refund within N days" is
 # ordinarily a processing deadline, not an entitlement to return an item.
 _RETURN_WINDOWS = (
-    re.compile(r"\b([1-9][0-9]{0,2})[ -]days?\s+(?:money[ -]back guarantee|returns?\s+(?:period|policy|window))\b", re.I),
+    re.compile(r"\b([1-9][0-9]{0,2})[ -]days?\s+(?:money[ -]back guarantee|returns?\s+(?:period|policy|window)|"
+               r"returns(?=\s*(?:$|[.,;!:]|(?:on|for|available|accepted|apply|subject to)\b)))\b", re.I),
     re.compile(r"\b(?:you\s+(?:can|may|must|should)\s+(?:(?:request|initiate|submit)\s+(?:a\s+)?return|return\s+(?:your|the|an?|this)\s+(?:items?|products?|purchases?|orders?))|"
                r"(?:items?|products?|purchases?|orders?)\s+(?:can|may|must|should)\s+be\s+returned|"
                r"return\s+requests?\s+(?:must|may|can|should)\s+be\s+(?:made|submitted))\s+within\s+([1-9][0-9]{0,2})\s+days?\b", re.I),
@@ -141,14 +142,14 @@ def listing_context(soup, record):
         # Never widen to the page-level grandparent just to find a seller.
         if parent.name not in ("body","html","main") and not any(
                 _recommendation(p) for p in (parent,*parent.parents)):
-            for tag in parent.find_all(("p","span","div","a"),limit=80):
+            for tag in parent.find_all(("p","li","span","div","a"),limit=80):
                 text=_offer_text(tag,parent)
                 found=re.fullmatch(r"Sold(?: and shipped)? by\s+(.{2,80})",text,re.I)
                 if found:
                     name=research.clean(found[1],80)
                     if name and not PERSONAL_DETAIL.search(name):
                         sellers.add(name)
-                if tag.name=="p":
+                if tag.name in ("p","li"):
                     item_claims.append(text)
             # A single adjacent explicit item declaration may follow the
             # heading wrapper. Do not walk arbitrary later page sections.
@@ -179,6 +180,10 @@ def listing_context(soup, record):
                 continue
             for pattern in _RETURN_WINDOWS:
                 for m in pattern.finditer(text):
+                    # A negated claim is not an advertised entitlement.
+                    prefix=text[max(0,m.start()-40):m.start()]
+                    if re.search(r"\b(?:no|not|never|without)\b[^.,;:!?]{0,30}$",prefix,re.I):
+                        continue
                     days=int(m[1])
                     if days<=365:
                         windows.add(days)
