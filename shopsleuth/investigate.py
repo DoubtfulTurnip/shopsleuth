@@ -225,6 +225,7 @@ def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classi
             from . import business_registry
             row["_registry_claims"]=business_registry.claims(soup,final)
             row["_marketplace_links"]=merchant.marketplace_links(soup,final)
+            row["_merchant_links"]=merchant.linked_disclosures(soup,final)
     return [row]
 
 
@@ -387,6 +388,8 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     actions_done=[]
     candidate=None
     if not matched: report_phase("research")
+    if not matched and safe and page_read and not private_intake and not hint and (homepage or ordinary):
+        evidence.extend(merchant.read_linked_disclosures(evidence,research.hostname(url),blocked))
     if not matched and safe:
         # Continue independent verification even when the target page refused
         # access. Never retry that URL through a different renderer.
@@ -484,7 +487,8 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
             report_phase("business")
             # Mandatory identity research cannot be replaced with complaints
             # just because the AI returned another focus.
-            focus=[] if has_identity else ["identity"]
+            independent_identity=any(set(row.get("signals",[])) & {"registry_domain_match","merchant_domain_corroborated"} for row in evidence)
+            focus=[] if independent_identity else ["identity"]
             if not has_policy: focus.append("policies")
             negative_shop_review=any(row.get("kind")=="website" and isinstance(row.get("rating"),(int,float))
                                      and row["rating"]<3 and row.get("count",0)>=10 for row in reviews)
@@ -593,7 +597,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         evidence.extend(research.compare_seller_reviews(listings,url,blocked,settings))
     # Provider responses can echo their credentials. Strip them before
     # forwarding any evidence to a separately configured AI provider.
-    evidence = redact_credentials([{k:v for k,v in row.items() if k not in {"merchant_nzbns","_registry_claims","_marketplace_links"}} for row in evidence], settings)
+    evidence = redact_credentials([{k:v for k,v in row.items() if k not in {"merchant_nzbns","_registry_claims","_marketplace_links","_merchant_links","_linked_disclosure_read","_linked_disclosure_attempts"}} for row in evidence], settings)
     for index, item in enumerate(evidence, 1):
         item.update(id=f"E{index}", checked=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     shopping = redact_credentials(research.assessment(evidence, identified, reviews, offers, possible, listings, region, region_source=region_source), settings)

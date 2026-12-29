@@ -28,7 +28,8 @@ def _ratings(shopping, kind):
     if count >= 2 and isinstance(score, (float, int)) and math.isfinite(score) and 0 <= score <= 100:
         return score, count, "Moderate" if rating.get("confidence") == "Moderate" else "Low"
     if count == 1:
-        votes = [row for row in shopping.get("reviews", []) if row.get("kind") == kind
+        from .research import review_votes
+        votes = [row for row in review_votes(shopping.get("reviews", []),kind) if row.get("kind") == kind
                  and isinstance(row.get("rating"), (int, float)) and math.isfinite(row["rating"])
                  and 0 <= row["rating"] <= 5 and isinstance(row.get("count"), int) and row["count"] >= 10
                  and row.get("source_host")]

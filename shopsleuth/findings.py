@@ -1,7 +1,7 @@
 """Short, source-specific fallback even when a model is unavailable."""
 import math
 from decimal import Decimal, InvalidOperation
-from .research import publisher, clean
+from .research import publisher, clean, review_votes, REVIEW_AGGREGATORS
 
 SOURCE_NAMES={"trustpilot.com":"Trustpilot","reviews.io":"REVIEWS.io","sitejabber.com":"Sitejabber",
               "productreview.com.au":"ProductReview","bbb.org":"BBB","consumer.org.nz":"Consumer NZ"}
@@ -9,7 +9,7 @@ SOURCE_NAMES={"trustpilot.com":"Trustpilot","reviews.io":"REVIEWS.io","sitejabbe
 
 def _review_sentence(shopping,kind):
     candidates={}
-    for row in shopping.get("reviews",[]):
+    for row in review_votes(shopping.get("reviews",[]),kind):
         if row.get("kind")!=kind:
             continue
         value,count,host=row.get("rating"),row.get("count"),row.get("source_host","")
@@ -31,7 +31,9 @@ def _review_sentence(shopping,kind):
     if others:
         other,(other_value,other_count,_)=max(others,key=lambda pair:pair[1][1])
         text+=f" {SOURCE_NAMES.get(other,other)} publishes {other_value:.1f}/5 from {other_count:,}; these are separate samples."
-    elif row.get("topics"):
+    elif source in REVIEW_AGGREGATORS:
+        text+=" This rating directory may republish other samples; review authenticity and independence are unverified."
+    if not others and row.get("topics"):
         allowed=("delivery","refunds","customer service","product description","availability")
         themes=[name for name in allowed if name in row["topics"]]
         if themes:
@@ -93,6 +95,8 @@ def summary(shopping,evidence,assessment):
         percent=market.get("positive_percent")
         if isinstance(percent,(int,float)) and math.isfinite(percent) and 0<=percent<=100:
             messages.append(f"The retailer-linked Trade Me store shows {percent:g}% positive marketplace feedback; this is a different buying channel.")
+    if not market and any(row.get("marketplace_linked") for row in evidence):
+        messages.append("The retailer links a separate Trade Me storefront; its feedback could not be directly verified.")
     advisory=next((row.get("consumer_advisory") for row in evidence if row.get("consumer_advisory")),None)
     if advisory:
         messages.append(f'{advisory["provider"]} issued a {advisory["date"]} warning about {advisory["topic"]}.'+
@@ -121,6 +125,15 @@ def summary(shopping,evidence,assessment):
         names=shopping.get("merchant",{}).get("identity",{}).get("names",[])
         name=clean(names[0],80) if len(names)==1 else ""
         messages.append(("Independent business records support "+name+" as the operator." if name else "Independent records support the shop's business identity.")+" That does not establish shopping reliability.")
+    elif identity=="reported":
+        names=shopping.get("merchant",{}).get("identity",{}).get("names",[])
+        normalized={clean(name,80).casefold():clean(name,80) for name in names if clean(name,80)}
+        if len(normalized)==1:
+            name=next(iter(normalized.values()))
+            directory=any(row.get("source")=="Third-party business directory" for row in evidence)
+            messages.append(name+" is named as the operator"+(" in a third-party directory" if directory else " in published business details")+". Official ownership remains unconfirmed.")
+        else:
+            messages.append("Published business details were found, but current ownership remains unconfirmed.")
     elif not market:
         messages.append("The current business operator remains unconfirmed.")
     if not messages:
