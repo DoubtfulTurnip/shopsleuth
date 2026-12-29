@@ -60,4 +60,18 @@ class CommunityResearchTests(unittest.TestCase):
         fetch.assert_called_once()
         self.assertEqual(query.call_args.args[0], '"shop.example" site:reddit.com/r/')
 
+    def test_domain_discussion_lookup_on_refused_public_product_but_not_sensitive_or_private(self):
+        from shopsleuth import investigate, merchant
+        public="https://shop.example/products/example-kettle-matte-black"
+        for url,private,expected in ((public,False,True),(public,True,False),
+                                    ("https://shop.example/products/adult-example",False,False)):
+            with self.subTest(url=url,private=private), patch.object(investigate,"site",side_effect=investigate.FetchFailure("HTTP 429")), \
+                    patch.object(research,"collect",return_value=([],[],[],[],[])), \
+                    patch.object(research,"discover_unconfirmed",return_value=([],None,[],[])), \
+                    patch.object(merchant,"collect",return_value=[]), \
+                    patch.object(research,"collect_discussions",return_value=[]) as discussions:
+                options={"seal_intake":lambda:(None,True,False)} if private else {}
+                investigate.investigate(url,(),settings={"SHOPSLEUTH_SEARXNG_ENABLED":"1"},**options)
+                self.assertEqual(discussions.called,expected)
+
 if __name__=="__main__": unittest.main()

@@ -200,11 +200,20 @@ def product(soup, url=None, *, selected=None):
         if ordinary_product(soup,url,url):
             images=row.get("image",[])
             images=images if isinstance(images,list) else [images]
-            if len(images)==1:
-                image=images[0]
+            for image in images[:4]:
                 image=image.get("url") if isinstance(image,dict) else image
-                if isinstance(image,str):
-                    p["_image_url"]=urljoin(url,image)
+                if not isinstance(image,str):
+                    continue
+                try:
+                    candidate=urljoin(url,image)
+                    target=urlsplit(candidate)
+                    if (target.scheme=="https" and safe_public_url(candidate) and target.hostname and
+                            publisher(hostname(candidate))==publisher(hostname(url)) and
+                            target.path.lower().endswith((".png",".jpg",".jpeg",".webp"))):
+                        p["_image_url"]=candidate
+                        break
+                except (TypeError,ValueError):
+                    continue
     return p
 
 

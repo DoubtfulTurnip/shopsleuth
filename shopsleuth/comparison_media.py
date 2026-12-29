@@ -17,13 +17,13 @@ def attach(rows, blocked, settings, *, limit=3):
             original=urlsplit(row["url"])
             target=urlsplit(image)
             if (target.scheme!="https" or not research.safe_public_url(image)
-                or target.hostname!=original.hostname or not target.path.lower().endswith((".png",".jpg",".jpeg",".webp"))):
+                or not target.hostname or not original.hostname or research.publisher(research.hostname(image))!=research.publisher(research.hostname(row["url"])) or not target.path.lower().endswith((".png",".jpg",".jpeg",".webp"))):
                 continue
             image=normalise(image,blocked)
             candidates.append((row,image))
         except (ValueError,TypeError,KeyError):
             continue
-    # Fetch only bounded same-host image URLs from verified listing metadata.
+    # Fetch only bounded same-publisher image URLs from verified listing metadata.
     # No redirects, cookies, credentials, third-party pixels or browser requests.
     def read(link):
         try:

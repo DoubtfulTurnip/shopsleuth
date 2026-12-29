@@ -113,7 +113,7 @@ def summary_messages(data, *, repair=False, allowed_ids=(), grade_context=None):
              "Synthesize the most significant independent evidence, explain the main strength or concern, and state what is missing if relevant. End with one practical next step. "
              "Weigh verified source content more strongly than anecdotes or search leads; community discussions are unverified experiences, never facts about fraud or representative ratings. "
              "Use only a grade from the supplied allowed list; plus/minus distinguishes nuance within the approved evidence tier, never upgrades the tier. 'unrated' means insufficient evidence, not low reputation. "
-             "Do not claim a purchase is safe, a shop is a scam, or authenticate reviews. Do not quote prices, numerical scores or product matches; those appear separately. "
+             "Do not claim a purchase is safe, a shop is a scam, or authenticate reviews. Do not quote prices or numerical scores; those appear separately. If a directly read possible product or a published business relationship is useful, name it as a lead, never a confirmed original listing or confirmed operator. "
              "Do not use evidence IDs, URLs, markdown or raw citations in the prose; return one to four actual supporting evidence IDs separately. "
              "Do not use prior knowledge as fact. If a direct source is unavailable, say so. "
              "Return exactly a JSON object with summary, evidence_ids and grade. "

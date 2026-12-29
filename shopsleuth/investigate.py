@@ -10,7 +10,7 @@ from urllib.parse import urlsplit, urlunsplit
 from bs4 import BeautifulSoup
 
 from . import domain_context, renderers, searx, research, urlscan, threat_feeds, regions, merchant, sources, trust, grades
-from .classification import ordinary_product
+from .classification import ordinary_product, SENSITIVE
 from .redaction import redact_credentials
 from .fetch import FetchFailure, UnsafeURL, fetch
 from .sources import provider_setting, search_links, synthesis, threat
@@ -504,7 +504,10 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                 gaps.append("Independent search returned no usable references.")
         except Exception:
             gaps.append("Independent search could not be checked.")
-    if not matched and safe and not private_intake and not hint and (homepage or ordinary) and searx.enabled(settings):
+    # Domain-only public community context can still be useful when an ordinary-looking
+    # product page is refused. Never include the path or private/sensitive details.
+    confirmed_or_public = homepage or ordinary or (not identified and not SENSITIVE.search(url))
+    if not matched and safe and not private_intake and not hint and confirmed_or_public and not SENSITIVE.search(research.hostname(url)) and searx.enabled(settings):
         try:
             discussions=research.collect_discussions(url, blocked, settings)
             evidence.extend(discussions)

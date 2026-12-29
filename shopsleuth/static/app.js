@@ -657,23 +657,25 @@ function betterValue(parent,shopping,threat,flags) {
   if (!shopping || shopping.mode==="merchant" || shopping.product?.applicable===false ||
       threat || flags.has("verified_product_recall") || flags.has("possible_product_recall")) return;
   const original=shopping.product?.listing;
-  const rows=(shopping.listings || []).filter(row => row && row.price && row.currency && row.name);
+  const rows=(shopping.listings || []).filter(row => row && row.url && row.name);
   const exact=rows.filter(row=>!row.candidate && original && row.currency===original.currency &&
     Number(row.listed_saving)>0 && Number(row.price)>0 && row.stock!=="OutOfStock");
-  const candidates=rows.filter(row=>row.candidate && Number(row.price)>0);
-  const otherCurrency=rows.filter(row=>!row.candidate && original && row.currency!==original.currency &&
+  const candidates=rows.filter(row=>row.candidate);
+  const otherCurrency=rows.filter(row=>!row.candidate && original && row.currency && row.currency!==original.currency &&
       Number(row.price)>0 && row.stock!=="OutOfStock");
   const list=original ? [...exact,...otherCurrency] : candidates;
-  if (!list.length) {
+  const knownURLs=new Set(list.map(row=>row.url));
+  const leads=(shopping.possible_matches || []).filter(row=>row && row.url && !knownURLs.has(row.url));
+  if (!list.length && !leads.length) {
     const section=append(parent,"section","","value-section");
     append(section,"h3","Other buying options");
     append(section,"p",original?"No cheaper matching listing was verified.":"No independently read matching listing was found.","field-help");
     return;
   }
   const section=append(parent,"section","","value-section");
-  append(section,"h3",exact.length?"Better-value matching products":original?"Matching products elsewhere":"Possible product alternatives");
+  append(section,"h3",exact.length?"Better-value matching products":original&&list.length?"Matching products elsewhere":"Possible product alternatives");
   append(section,"p",exact.length?"Same identified item. Compare listed prices, delivery and seller terms; different currencies are not compared.":
-    original?"Matching products in other currencies; we cannot compare the final cost.":"The original product or price was unconfirmed. These are possible matches, not confirmed savings.","field-help");
+    original&&list.length?"Matching products in other currencies; we cannot compare the final cost.":original?"No cheaper identical listing was verified. These related references may help you compare.":"The original product or price was unconfirmed. These are possible matches, not confirmed savings.","field-help");
   const markets=[["local","In your shopping country"],["worldwide","Worldwide alternatives"],["unknown","Seller country not confirmed"]];
   const marketGroups=append(section,"div","","value-markets");
   for(const [region,label] of markets) {
@@ -695,13 +697,24 @@ function betterValue(parent,shopping,threat,flags) {
       const body=append(card,"div","","value-copy");
       append(body,"strong",row.name);
       append(body,"span",row.retailer,"value-retailer");
-      append(body,"strong",money(row.currency,row.price),"value-price");
+      append(body,"strong",row.currency && Number(row.price)>0 ? money(row.currency,row.price) : "Price not confirmed",row.currency && Number(row.price)>0 ? "value-price":"value-unpriced");
+      if(row.candidate) append(body,"small","Independently read candidate; exact original item not confirmed.","value-reputation");
       if(Number(row.listed_saving)>0 && !row.candidate && row.currency===original?.currency) append(body,"span","Listed saving "+money(row.currency,row.listed_saving),"value-saving");
       else if(original && row.currency!==original.currency) append(body,"small","Different currency; saving not confirmed.");
       append(body,"small",row.seller_review_context?.supported?"Positive independent published ratings":
         row.seller_review_context?.label || "Seller reputation not independently confirmed","value-reputation");
       const link=safeEvidenceLink(body,"View listing",row.url);
       link.classList.add("button","secondary");
+    }
+  }
+  if(leads.length) {
+    const related=append(section,"div","","value-leads");
+    append(related,"h4","More places to check");
+    append(related,"p","These are possible references, not confirmed matches or prices.","field-help");
+    for(const row of leads.slice(0,2)) {
+      const item=append(related,"div","","value-lead");
+      safeEvidenceLink(item,row.title || row.retailer || "View product reference",row.url);
+      if(row.retailer && row.title && row.title!==row.retailer) append(item,"small",row.retailer);
     }
   }
 }
