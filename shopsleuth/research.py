@@ -26,6 +26,8 @@ MAX_LINKS = 5
 # are authentic. Other relevant sources remain eligible.
 REVIEW_PUBLISHERS = {"trustpilot.com","reviews.io","sitejabber.com",
                      "productreview.com.au","consumer.org.nz","bbb.org"}
+# Potentially republished rating samples must not count as independent reviews.
+REVIEW_AGGREGATORS = {"ratingfacts.com","webwiki.com","scamadviser.com","scam-detector.com"}
 
 
 def hostname(url):
@@ -343,6 +345,7 @@ def _relevant(rows,scope,p,domain,blocked):
         score += 3 if scope=="product" and id_match else 0
         score += 1 if domain in route else 0
         score += 4 if scope=="domain" and publisher(host) in REVIEW_PUBLISHERS else 0
+        score -= 1 if scope=="domain" and publisher(host) in REVIEW_AGGREGATORS else 0
         result.append((score, {"url":url,"title":title,"snippet":snippet,"identifier_match":bool(id_match) if scope=="product" else False}))
     chosen=[]
     for _, row in sorted(result, key=lambda pair:-pair[0]):
@@ -425,16 +428,19 @@ def marketplace_feedback(evidence, domain, blocked):
     if (parts.scheme!="https" or hostname(url)!="trademe.co.nz" or not safe_public_url(url)
             or not re.fullmatch(r"/a/marketplace/stores/[A-Za-z0-9_-]{1,80}/?",parts.path)):
         return []
+    association=[{"source":"Retailer-linked marketplace storefront","url":url,
+                  "facts":["The retailer's own published information links this separate Trade Me storefront. The marketplace feedback percentage could not be directly verified."],
+                  "marketplace_linked":True}]
     deny=tuple(dict.fromkeys((*blocked,domain,publisher(domain))))
     try:
         url=normalise(url,deny)
         final,data=fetch(url,deny,read_seconds=3)
         final=normalise(final,deny)
         if final!=url or not safe_public_url(final):
-            return []
+            return association
         page=BeautifulSoup(data,"html.parser")
         if renderers.is_challenge(page):
-            return []
+            return association
         # Use visible page text only, never JS state, feedback usernames, or
         # numerical reputation point totals as a transaction/review count.
         for tag in page.find_all(("script","style","noscript","svg","template")):
@@ -442,15 +448,15 @@ def marketplace_feedback(evidence, domain, blocked):
         from .merchant import _visible
         main=page.find("main") or page.find("body")
         if main is None:
-            return []
+            return association
         text=" ".join(part.strip() for part in main.find_all(string=True,limit=5000)
                       if part.strip() and part.parent and _visible(part.parent))
         values={Decimal(m) for m in re.findall(r"\bYou have\s+(\d{1,3}(?:\.\d{1,2})?)%\s+positive feedback\b",text,re.I)}
         if len(values)!=1 or not 0<=next(iter(values))<=100:
-            return []
+            return association
         rate=float(next(iter(values)))
     except (ValueError,TypeError,OSError,InvalidOperation):
-        return []
+        return association
     return [{"source":"Associated marketplace seller feedback","url":final,
              "facts":[f"Trade Me displays {rate:g}% positive feedback for the storefront linked by this retailer. This is marketplace feedback, not a website star rating or an audited review count."],
              "marketplace_feedback":{"provider":"Trade Me","positive_percent":rate}}]
@@ -606,6 +612,9 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
             if check.get("topics"):
                 vote["topics"]=check["topics"]
             reviews.append(vote)
+            if vote["kind"]=="website" and publisher(vote["source_host"]) in REVIEW_AGGREGATORS:
+                vote["source_kind"]="rating_directory"
+                facts.append("This third-party rating directory may republish other review samples. Its independence and review authenticity are unverified.")
             facts.append(f'Published rating {vote["rating"]:.1f}/5 from {vote["count"]} ratings or reviews. Not independently audited.')
             if vote.get("topics"):
                 facts.append("Low-rated published review excerpts mention: "+", ".join(vote["topics"])+". This is a sample of reported experiences, not verified complaints or representative of all purchases.")
@@ -637,14 +646,18 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
     return evidence,reviews,sorted(offers,key=lambda x:Decimal(x["price"])),possible,listings
 
 
-def _rating(votes,kind):
+def review_votes(votes,kind):
     unique={}
     for row in votes:
-        if row["kind"]==kind:
-            host=row["source_host"]
-            # Group subdomains rather than treating each as an independent
-            # publisher. Common multi-part country suffixes are handled.
-            unique.setdefault(publisher(host),row)
+        if row.get("kind")==kind and isinstance(row.get("source_host"),str) and row["source_host"]:
+            unique.setdefault(publisher(row["source_host"]),row)
+    if kind=="website":
+        original={host:row for host,row in unique.items() if host not in REVIEW_AGGREGATORS}
+        if original:
+            unique=original
+        elif unique:
+            host,row=max(unique.items(),key=lambda pair:pair[1].get("count",0))
+            unique={host:row}
     rows=[]
     seen_votes=set()
     for row in unique.values():
@@ -652,6 +665,11 @@ def _rating(votes,kind):
         if vote not in seen_votes:
             seen_votes.add(vote)
             rows.append(row)
+    return rows
+
+
+def _rating(votes,kind):
+    rows=review_votes(votes,kind)
     if len(rows)<2:
         detail="Not enough relevant published ratings to assign a score."
         if rows:

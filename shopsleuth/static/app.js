@@ -617,11 +617,13 @@ function reviewContext(assessment, shopping, kind) {
   const names={"trustpilot.com":"Trustpilot","reviews.io":"REVIEWS.io","sitejabber.com":"Sitejabber","productreview.com.au":"ProductReview"};
   const rows=(shopping.reviews || []).filter(row=>row.kind===kind && typeof row.source_host==="string" &&
     /^[a-z0-9.-]+$/i.test(row.source_host) && Number.isFinite(row.rating) && row.rating>=0 && row.rating<=5 && Number.isInteger(row.count) && row.count>=10);
-  rows.sort((a,b)=>b.count-a.count);
-  const shown=rows[0];
+  const original=kind==="website" ? rows.filter(row=>row.source_kind!=="rating_directory") : rows;
+  const eligible=original.length ? original : rows;
+  eligible.sort((a,b)=>b.count-a.count);
+  const shown=eligible[0];
   if(!shown) return "";
   const base=Object.keys(names).find(host=>shown.source_host===host || shown.source_host.endsWith("."+host));
-  return (base?names[base]:shown.source_host)+": "+shown.rating.toFixed(1)+"/5 from "+shown.count.toLocaleString("en-NZ")+" reviews or ratings";
+  return (base?names[base]:shown.source_host)+": "+shown.rating.toFixed(1)+"/5 from "+shown.count.toLocaleString("en-NZ")+" reviews or ratings"+(shown.source_kind==="rating_directory"?" (rating directory; sample unverified)":"");
 }
 
 

@@ -165,6 +165,17 @@ def run():
                 expect(page.locator(".warning-bar").filter(has_text="Customer experience")).to_contain_text("mostly negative")
                 assert page.evaluate("document.documentElement.scrollWidth===innerWidth")
                 page.locator("#report").screenshot(path=str(output/"specific-low-review.png"),animations="disabled")
+                directory_sample=copy.deepcopy(specific)
+                directory_sample["shopping"]["reviews"]=[{"kind":"website","rating":1.9,"count":26,"source_host":"ratingfacts.com","source_kind":"rating_directory","url":"https://ratingfacts.com/reviews/shop.example"}]
+                directory_sample["reputation_grades"]=grades.refine(grades.assess(directory_sample["shopping"],[]),None)
+                directory_sample["research_summary"]=findings.summary(directory_sample["shopping"],directory_sample["evidence"],directory_sample["reputation_grades"])
+                directory_sample["warning_breakdown"]=grades.breakdown(directory_sample["shopping"],directory_sample["evidence"])
+                page.evaluate("data=>showReport(data,null)",directory_sample)
+                expect(page.locator(".grade-letter")).to_have_text("E")
+                expect(page.locator(".grade-observation")).to_contain_text("sample unverified")
+                expect(page.locator(".grade-review")).to_contain_text("may republish")
+                assert page.evaluate("document.documentElement.scrollWidth===innerWidth")
+                page.locator("#report").screenshot(path=str(output/"rating-directory-review.png"),animations="disabled")
                 historical=copy.deepcopy(report)
                 historical.pop("reputation_grades")
                 historical["buying_grade"]={"grade":"A","label":"Old evidence grade"}

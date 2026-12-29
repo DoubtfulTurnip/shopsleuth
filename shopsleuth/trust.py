@@ -91,7 +91,13 @@ def review_concern(shopping):
         return score<75
     # A single directly-read publisher can inform advice, but isn't a cross-
     # publisher score. Keep the limited source distinct from a safety verdict.
-    rows=[r for r in shopping.get("reviews",[]) if r.get("kind")=="website"
+    from .research import review_votes
+    votes=review_votes(shopping.get("reviews",[]),"website")
+    # A legacy report may lack publisher metadata. Preserve its cautionary
+    # advice, but do not use unassociated ratings to assign a new grade.
+    if not votes:
+        votes=shopping.get("reviews",[])
+    rows=[r for r in votes if r.get("kind")=="website"
           and isinstance(r.get("rating"),(int,float)) and isinstance(r.get("count"),int)]
     return rating.get("sources")==1 and any(0<=r["rating"]<3.0 and r["count"]>=10 for r in rows)
 
