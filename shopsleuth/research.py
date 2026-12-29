@@ -192,6 +192,19 @@ def product(soup, url=None, *, selected=None):
     r=rating(row)
     if r:
         p["published_rating"]=r
+    # Only a positively ordinary unambiguous public listing can supply
+    # an optional raster picture. Image links stay private and transient.
+    if url and row.get("image"):
+        from .classification import ordinary_product
+        from urllib.parse import urljoin
+        if ordinary_product(soup,url,url):
+            images=row.get("image",[])
+            images=images if isinstance(images,list) else [images]
+            if len(images)==1:
+                image=images[0]
+                image=image.get("url") if isinstance(image,dict) else image
+                if isinstance(image,str):
+                    p["_image_url"]=urljoin(url,image)
     return p
 
 
@@ -272,7 +285,7 @@ def comparable_offer(a,b,url):
 def listing_record(original,other,url,region):
     country=other.get("seller_country","")
     offer=comparable_offer(original,other,url)
-    return {"url":url,"retailer":hostname(url),"region":regions.group(region,country),
+    return {**({"_image_url":other["_image_url"]} if other.get("_image_url") else {}),"name":other.get("name",""),"url":url,"retailer":hostname(url),"region":regions.group(region,country),
             "seller_country":regions.REGIONS.get(country,""),"delivery_listed":region in other.get("delivery_countries",[]),
             "currency":other.get("currency"),"price":other.get("price"),
             "stock":other.get("stock"),"condition":other.get("condition"),
@@ -604,3 +617,112 @@ def discover_unconfirmed(url,blocked,settings,*,region="WORLD",index_title=None,
 def followup_identified(url,p,blocked,settings,*,region="WORLD",focus=(),existing=()):
     from .product_discovery import followup_identified as followup
     return followup(url,p,blocked,settings,region=region,focus=focus,existing=existing)
+
+
+def collect_discussions(url, blocked, settings):
+    """One keyless configured search; directly read only relevant public Reddit threads.
+
+    An anecdote is never a verified review, a fact about the merchant, or a
+    positive/negative rating input. No user content, path or product is queried.
+    """
+    if not searx.enabled(settings) or not safe_public_url(url):
+        return []
+    try:
+        url = normalise(url, blocked)
+    except (TypeError, ValueError):
+        return []
+    domain = hostname(url)
+    deny = tuple(dict.fromkeys((*blocked, domain, publisher(domain))))
+    found = query_links('"' + domain + '" site:reddit.com/r/', blocked, settings)
+    def thread(link):
+        parts = urlsplit(link)
+        return (parts.scheme == "https" and parts.hostname in ("www.reddit.com", "reddit.com")
+                and safe_public_url(link) and re.fullmatch(r"/r/[A-Za-z0-9_]+/comments/[a-z0-9]+(?:/[A-Za-z0-9_-]+)?/?", parts.path))
+    def clean_preview(value):
+        text = " ".join(str(value or "").split())
+        text = re.sub(r"https?://[^\s<>]+|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?<!\w)(?:u/|@)[A-Za-z0-9_-]+|\+?\d[\d ()-]{7,}\d", "[omitted]", text, flags=re.I)
+        return text[:240]
+    exact = re.compile(r"(?<![a-z0-9.-])" + re.escape(domain) + r"(?![a-z0-9.-])", re.I)
+    links = []
+    for item in found[:20]:
+        try:
+            link = normalise(item["url"], deny)
+            if thread(link) and exact.search(str(item.get("title",""))+" "+str(item.get("snippet",""))) and link not in links:
+                links.append(link)
+        except (TypeError, ValueError, KeyError):
+            continue
+        if len(links) == 2:
+            break
+    result = []
+    for link in links:
+        try:
+            final, html = fetch(link, deny, read_seconds=3)
+            final = normalise(final, deny)
+            if not thread(final) or urlsplit(final).path.rstrip("/") != urlsplit(link).path.rstrip("/"):
+                continue
+            soup = BeautifulSoup(html, "html.parser")
+            if renderers.is_challenge(soup):
+                continue
+            title = clean_preview(soup.title.get_text(" ", strip=True) if soup.title else "")
+            meta = soup.find("meta", attrs={"property":"og:description"})
+            preview = clean_preview(meta.get("content") if meta else "")
+            if not exact.search(title+" "+preview):
+                continue
+            facts = ["Public discussion title: "+title] if title else []
+            if preview: facts.append("Public discussion preview: "+preview)
+            facts.append("Community discussion: individual experiences and allegations are unverified, not representative customer ratings.")
+            result.append({"source":"Public community discussion","url":final,"facts":facts,"signals":[]})
+        except (ValueError, OSError, TypeError, KeyError):
+            continue
+        except Exception:
+            # A denied or unavailable public thread is not a reason to retry.
+            continue
+    return result
+
+
+def compare_seller_reviews(listings, original_url, blocked, settings):
+    """Bounded independent reviews for up to two directly read lower offers.
+
+    Separate the alternative retailer from the submitted shop. No reputation
+    is implied by a price or brand, and no paid provider or active scan runs.
+    """
+    if not searx.enabled(settings):
+        return []
+    origin=publisher(hostname(original_url))
+    deny=tuple(dict.fromkeys((*blocked,origin)))
+    candidates=[]
+    seen=set()
+    for row in sorted(listings,key=lambda row: not bool(row.get("listed_saving"))):
+        if not row.get("listed_saving") or not safe_public_url(row.get("url","")):
+            continue
+        host=hostname(row["url"])
+        pub=publisher(host)
+        if pub==origin or pub in seen: continue
+        seen.add(pub)
+        candidates.append((row,host))
+        if len(candidates)>=2: break
+    evidence=[]
+    def check(row,domain):
+        try:
+            leads=_relevant(query_links('"'+domain+'" customer reviews retailer',deny,settings),"domain",None,domain,deny)[:2]
+            votes=[]
+            for lead in leads:
+                vote=_verify(lead,None,domain,deny,"domain")
+                if vote and vote.get("kind")=="website" and vote.get("rating") is not None:
+                    votes.append(vote)
+            rating=_rating(votes,"website")
+            return rating,votes
+        except Exception:
+            return None,[]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        tasks=[(row,domain,pool.submit(check,row,domain)) for row,domain in candidates]
+        for row,domain,task in tasks:
+            rating,votes=task.result()
+            if rating and votes:
+                strong=rating["sources"]>=2 and rating["score"] is not None and rating["score"]>=80 and rating["confidence"]=="Moderate"
+                row["seller_review_context"]={"label":"Positive independent ratings" if strong else "Mixed or limited published reviews",
+                    "sources":rating["sources"],"supported":strong,"urls":[vote["url"] for vote in votes]}
+                for vote in votes:
+                    evidence.append({"source":"Alternative seller review context","url":vote["url"],
+                                     "facts":[f'Alternative seller {domain}: published customer rating {vote["rating"]:.1f}/5 from {vote["count"]} ratings or reviews. Not independently audited or a safety verdict.']})
+    return evidence

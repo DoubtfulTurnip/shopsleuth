@@ -9,7 +9,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
 
-from . import domain_context, renderers, searx, research, urlscan, threat_feeds, regions, merchant, sources, trust
+from . import domain_context, renderers, searx, research, urlscan, threat_feeds, regions, merchant, sources, trust, grades
 from .classification import ordinary_product
 from .redaction import redact_credentials
 from .fetch import FetchFailure, UnsafeURL, fetch
@@ -504,6 +504,13 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                 gaps.append("Independent search returned no usable references.")
         except Exception:
             gaps.append("Independent search could not be checked.")
+    if not matched and safe and not private_intake and not hint and (homepage or ordinary) and searx.enabled(settings):
+        try:
+            discussions=research.collect_discussions(url, blocked, settings)
+            evidence.extend(discussions)
+            if not discussions: gaps.append("No relevant public community discussions could be read.")
+        except Exception:
+            gaps.append("Public community discussions could not be checked.")
     if not matched and safe: report_phase("business")
     # Optional official business registration lookup. Only one directly
     # published, exactly attributed NZBN is eligible; no guessing or name search.
@@ -563,56 +570,13 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
             evidence.extend(recalls.lookup(identified,blocked,settings=settings,region=region))
         except Exception:
             gaps.append("Product recall information could not be checked.")
+    if not matched and ordinary and not private_intake and not hint and listings:
+        evidence.extend(research.compare_seller_reviews(listings,url,blocked,settings))
     # Provider responses can echo their credentials. Strip them before
     # forwarding any evidence to a separately configured AI provider.
     evidence = redact_credentials([{k:v for k,v in row.items() if k not in {"merchant_nzbns","_registry_claims"}} for row in evidence], settings)
     for index, item in enumerate(evidence, 1):
         item.update(id=f"E{index}", checked=datetime.now(timezone.utc).isoformat(timespec="seconds"))
-    ai_diagnostics=[]
-    ai_options={"settings":settings}
-    if not matched and sources.ai_configured(settings): report_phase("ai")
-    if sources.ai_configured(settings):
-        ai_options["diagnostics"]=ai_diagnostics
-        if ai_usage is not None: ai_options["usage"]=ai_usage
-    if plan_attempted:
-        ai_options["budget_fraction"]=0.75
-    terminal_plan_errors={"auth","rate_limit","account_limit","timeout","network","provider_unavailable","routing_unavailable","refused","configuration"}
-    plan_failure=next((reason for reason in plan_diagnostics if reason in terminal_plan_errors),None)
-    # Do not immediately call a provider again after authentication, quota,
-    # transport or refusal prevented planning. Deterministic research still
-    # completes. Malformed output and preflight budget refusals are not
-    # transport failures, so the existing bounded summary path may proceed.
-    try:
-        if plan_failure:
-            commentary=None
-            ai_diagnostics.append(plan_failure)
-        else:
-            commentary = None if matched else redact_credentials(synthesis(evidence,**ai_options),settings)
-    except Exception as exc:
-        commentary = None
-        ai_diagnostics.append(_ai_failure(exc))
-        gaps.append("AI-assisted explanation is unavailable.")
-    ai_status="available" if commentary else ("skipped" if matched else "unavailable" if sources.ai_configured(settings) else "not_configured")
-    ai_reason=ai_diagnostics[0] if ai_status=="unavailable" and ai_diagnostics else None
-    if record_fetch and ai_status in ("available", "unavailable"):
-        record_fetch("ai", "success" if ai_status=="available" else ai_reason or "unavailable")
-    if ai_status=="unavailable":
-        reason_labels={"budget":"The estimated request exceeds the configured cost limit.",
-                       "output_limit":"The model used its completion-token allowance before returning a full answer.",
-                       "empty_response":"The model did not return a visible explanation.",
-                       "invalid_response":"The model returned an invalid or uncited explanation.",
-                       "configuration":"The configured AI model or pricing is incomplete.",
-                       "refused":"The model did not complete this request.",
-                       "provider_unavailable":"The AI provider could not complete the request.",
-                       "routing_unavailable":"No AI route meeting the selected model, supported response controls and price limit was available.",
-                       "auth":"The AI provider rejected access.",
-                       "rate_limit":"The AI provider reported a request limit.",
-                       "account_limit":"The AI provider reported an account allowance problem.",
-                       "timeout":"The AI provider did not respond within the time limit.",
-                       "network":"The AI provider connection could not complete.",
-                       "no_evidence":"There was no evidence to summarize."}
-        gaps.append("AI explanation not completed: "+reason_labels.get(ai_reason,"The configured AI did not return a usable response.")+" Evidence ratings remain independent.")
-    report_phase("report")
     shopping = redact_credentials(research.assessment(evidence, identified, reviews, offers, possible, listings, region, region_source=region_source), settings)
     shopping["mode"]="merchant" if homepage and not identified and not hint else "product"
     shopping["product"]["applicable"]=shopping["mode"]=="product"
@@ -713,11 +677,64 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         decision_ids.extend(row["id"] for row in evidence if "registry_domain_match" in row.get("signals",[]))
     decision_ids.extend(row["id"] for row in evidence if "merchant_directory_match" in row.get("signals",[]))
     decision["evidence_ids"]=list(dict.fromkeys(decision_ids+merchant_details["identity"]["evidence_ids"]+merchant_details["policies"]["evidence_ids"]+merchant_details["history"]["evidence_ids"]+review_ids))
+    from . import comparison_media
+    if not matched and not private_intake and not hint:
+        comparison_media.attach(shopping["listings"], blocked, settings)
+    else:
+        for row in shopping["listings"]: row.pop("_image_url",None)
+    grade_base = grades.assess(shopping,evidence)
+    ai_diagnostics=[]
+    ai_options={"settings":settings}
+    if not matched and sources.ai_configured(settings): report_phase("ai")
+    if sources.ai_configured(settings):
+        ai_options["grade_context"]={**grade_base, "scope":shopping["mode"]}
+        ai_options["diagnostics"]=ai_diagnostics
+        if ai_usage is not None: ai_options["usage"]=ai_usage
+    if plan_attempted:
+        ai_options["budget_fraction"]=0.75
+    terminal_plan_errors={"auth","rate_limit","account_limit","timeout","network","provider_unavailable","routing_unavailable","refused","configuration"}
+    plan_failure=next((reason for reason in plan_diagnostics if reason in terminal_plan_errors),None)
+    # Do not immediately call a provider again after authentication, quota,
+    # transport or refusal prevented planning. Deterministic research still
+    # completes. Malformed output and preflight budget refusals are not
+    # transport failures, so the existing bounded summary path may proceed.
+    try:
+        if plan_failure:
+            commentary=None
+            ai_diagnostics.append(plan_failure)
+        else:
+            commentary = None if matched else redact_credentials(synthesis(evidence,**ai_options),settings)
+    except Exception as exc:
+        commentary = None
+        ai_diagnostics.append(_ai_failure(exc))
+        gaps.append("AI-assisted explanation is unavailable.")
+    ai_status="available" if commentary else ("skipped" if matched else "unavailable" if sources.ai_configured(settings) else "not_configured")
+    ai_reason=ai_diagnostics[0] if ai_status=="unavailable" and ai_diagnostics else None
+    if record_fetch and ai_status in ("available", "unavailable"):
+        record_fetch("ai", "success" if ai_status=="available" else ai_reason or "unavailable")
+    if ai_status=="unavailable":
+        reason_labels={"budget":"The estimated request exceeds the configured cost limit.",
+                       "output_limit":"The model used its completion-token allowance before returning a full answer.",
+                       "empty_response":"The model did not return a visible explanation.",
+                       "invalid_response":"The model returned an invalid or uncited explanation.",
+                       "configuration":"The configured AI model or pricing is incomplete.",
+                       "refused":"The model did not complete this request.",
+                       "provider_unavailable":"The AI provider could not complete the request.",
+                       "routing_unavailable":"No AI route meeting the selected model, supported response controls and price limit was available.",
+                       "auth":"The AI provider rejected access.",
+                       "rate_limit":"The AI provider reported a request limit.",
+                       "account_limit":"The AI provider reported an account allowance problem.",
+                       "timeout":"The AI provider did not respond within the time limit.",
+                       "network":"The AI provider connection could not complete.",
+                       "no_evidence":"There was no evidence to summarize."}
+        gaps.append("AI explanation not completed: "+reason_labels.get(ai_reason,"The configured AI did not return a usable response.")+" Evidence ratings remain independent.")
+    report_phase("report")
+    grade = grades.refine(grade_base,commentary)
     return {
         "recommendation": "Avoid" if matched else "Caution" if concern or registration_concern or recall_signals.intersection({"verified_product_recall","possible_product_recall"}) else "Insufficient information",
         "confidence": "High" if matched else shopping["website"]["confidence"],
         "summary": summary,
-        "decision":decision,"ai_explanation": commentary, "ai_status":ai_status,"ai_reason":ai_reason,"research_plan_status":"available" if ai_focus else "unavailable" if plan_attempted else "skipped" if matched else "not_needed" if sources.ai_configured(settings) else "not_configured",
+        "decision":decision,"buying_grade":grade,"warning_breakdown":grades.breakdown(shopping,evidence),"ai_explanation": commentary, "ai_status":ai_status,"ai_reason":ai_reason,"research_plan_status":"available" if ai_focus else "unavailable" if plan_attempted else "skipped" if matched else "not_needed" if sources.ai_configured(settings) else "not_configured",
         "research_actions_executed":sorted(set(a for a in actions_done if a in ("identity","policies","complaints","product_identity","reviews","alternatives"))), "shopping": shopping,
         "evidence": evidence, "limitations": gaps, "checked_at": int(time.time()),
     }

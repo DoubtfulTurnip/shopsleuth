@@ -1,0 +1,118 @@
+"""Real authenticated browser layout and image privacy checks; synthetic data only."""
+import base64,copy,io,json,os,sys,tempfile,threading,time
+from pathlib import Path
+from cryptography.fernet import Fernet
+from PIL import Image,ImageDraw
+from playwright.sync_api import expect,sync_playwright
+from werkzeug.serving import make_server
+from browser_ui import REPORT,SID,CSRF
+from shopsleuth.db import connection,enqueue,claim,finish
+from shopsleuth.web import create_app
+from shopsleuth import grades
+
+def sample():
+    result=copy.deepcopy(REPORT)
+    result["shopping"]["mode"]="product"
+    result["shopping"]["product"].update(applicable=True,score=85,sources=2)
+    result["shopping"]["trust"]={"identity":{"status":"corroborated"},"link_safety":{"status":"no_known_threat"}}
+    result["shopping"]["merchant"]={"policies":{"status":"reported","source_level":"retailer"}}
+    result["buying_grade"]=grades.refine(grades.assess(result["shopping"],[]),{"grade":"B+"})
+    result["ai_explanation"]={"summary":"Independent reviews are generally positive and published business details agree. Check the named seller and refund terms before paying.","evidence_ids":["E1"],"grade":"B+"}
+    result["ai_status"]="available"
+    result["evidence"].append({"source":"Google Web Risk","url":"https://cloud.google.com/web-risk","id":"E2","facts":["The submitted URL did not match the threat categories checked."],"checked":"2026-12-29T00:00:00Z"})
+    result["warning_breakdown"]=grades.breakdown(result["shopping"],result["evidence"])
+    result["shopping"]["listings"][1]["name"]="Example desk lamp"
+    first=result["shopping"]["listings"][0]
+    first.update(name="Example desk lamp",seller_review_context={"supported":True,"label":"Positive independent ratings","sources":2})
+    # Synthetic visual fixture, not a claimed real product picture.
+    im=Image.new("RGB",(144,144),"#ede9e4");d=ImageDraw.Draw(im)
+    d.rounded_rectangle((30,118,114,128),radius=5,fill="#29394a")
+    d.line((75,121,75,47),fill="#29394a",width=7)
+    d.polygon([(47,25),(104,25),(121,57),(30,57)],fill="#63a7aa")
+    buf=io.BytesIO();im.save(buf,format="PNG")
+    first["thumbnail"]=base64.b64encode(buf.getvalue()).decode()
+    return result
+
+def run():
+    with tempfile.TemporaryDirectory() as temp:
+        path=str(Path(temp)/"preview.db")
+        app=create_app({"TESTING":True,"DATABASE":path,"APP_URL":"https://app.example",
+            "OIDC_ISSUER":"https://auth.example/application/o/shop/","OIDC_CLIENT_ID":"fixture","OIDC_CLIENT_SECRET":"fixture",
+            "ALLOWED_GROUPS":None,"OIDC_ALLOWED_MEMBER_GROUPS":("users",),"OIDC_ADMIN_GROUPS":("admins",),
+            "SECRET_KEY":"s"*40,"SHOPSLEUTH_SETTINGS_KEY":Fernet.generate_key().decode()})
+        with connection(path) as db:
+            db.execute("INSERT INTO sessions VALUES (?, ?, ?)",(SID,json.dumps({"owner":"fixture-user","csrf":CSRF,
+                "admin_group":"admins","admin_until":int(time.time())+300}),int(time.time())+300))
+            db.execute("INSERT INTO sessions VALUES (?, ?, ?)",("b"*43,json.dumps({"owner":"other-user","csrf":CSRF}),int(time.time())+300))
+        job=enqueue(path,"fixture-user","https://shop.example/products/desk-lamp")
+        claim(path)
+        result=sample()
+        finish(path,job,result)
+        route=f"/api/jobs/{job}/thumbnail/0"
+        owner=app.test_client();owner.set_cookie("__Host-shopsleuth",SID,secure=True)
+        other=app.test_client();other.set_cookie("__Host-shopsleuth","b"*43,secure=True)
+        assert owner.get(route).status_code==200
+        assert owner.get(route).mimetype=="image/png"
+        assert other.get(route).status_code==404
+        assert app.test_client().get(route).status_code==401
+        report=owner.get(f"/api/jobs/{job}").get_json()["report"]
+        assert report["shopping"]["listings"][0]["thumbnail_url"]==route
+        assert "thumbnail" not in report["shopping"]["listings"][0]
+        server=make_server("127.0.0.1",0,app,ssl_context="adhoc")
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        base=f"https://127.0.0.1:{server.server_port}"
+        output=Path(os.environ["SHOP_UI_SCREENSHOTS"]);output.mkdir(parents=True,exist_ok=True)
+        try:
+            with sync_playwright() as p:
+                browser=p.chromium.launch(channel="msedge")
+                context=browser.new_context(ignore_https_errors=True,viewport={"width":390,"height":844})
+                context.add_cookies([{"name":"__Host-shopsleuth","value":SID,"url":base,"secure":True}])
+                page=context.new_page();errors=[]
+                page.on("pageerror",lambda err:errors.append(str(err)))
+                page.goto(base)
+                for width in (320,390,1440):
+                    page.set_viewport_size({"width":width,"height":844})
+                    for mode in ("dark","light"):
+                        for palette in ("sage","blue","amber","evergreen","plum"):
+                            page.evaluate("([mode,palette])=>{document.documentElement.dataset.palette=palette;if(mode==='light') document.documentElement.dataset.theme=mode;else delete document.documentElement.dataset.theme}",[mode,palette])
+                            page.evaluate("data=>showReport(data,null)",report)
+                            expect(page.locator(".grade-letter")).to_have_text("B+")
+                            expect(page.get_by_role("heading",name="AI assessment")).to_be_visible()
+                            expect(page.locator(".warning-bar")).to_have_count(6)
+                            expect(page.get_by_text("View all sources",exact=True)).to_be_visible()
+                            expect(page.get_by_text("Sources reviewed",exact=True)).to_be_hidden()
+                            expect(page.locator(".value-media img")).to_be_visible()
+                            expect(page.get_by_text("Worldwide alternatives",exact=True)).to_be_visible()
+                            expect(page.get_by_text("Different currency; saving not confirmed.",exact=True)).to_be_visible()
+                            page.locator(".value-media img").evaluate("img=>img.scrollIntoView()")
+                            expect(page.locator(".value-media img")).to_have_js_property("complete",True)
+                            assert page.locator(".value-media img").evaluate("img=>img.naturalWidth")>0
+                            assert page.evaluate("document.documentElement.scrollWidth===innerWidth"),(width,mode,palette)
+                            assert page.locator(".value-section").bounding_box()["y"] < page.locator(".shopping-details").bounding_box()["y"]
+                            if palette in ("sage","plum"):
+                                page.locator("#report").screenshot(path=str(output/f"grade-{width}-{mode}-{palette}.png"),animations="disabled")
+                            page.get_by_text("View all sources",exact=True).click()
+                            expect(page.get_by_text("Sources reviewed",exact=True)).to_be_visible()
+                            assert page.locator(".evidence-id").count()==0
+                risk=copy.deepcopy(report);risk["buying_grade"]=grades.refine(grades.assess({"trust":{"link_safety":{"status":"known_threat"}}},[]),None)
+                risk["recommendation"]="Avoid";risk["summary"]="A known-dangerous-link check flagged the address."
+                risk["evidence"][-1]["signals"]=["verified_threat"]
+                risk["evidence"][-1]["facts"]=["The submitted URL matched: malware."]
+                risk["warning_breakdown"]=grades.breakdown(risk["shopping"],risk["evidence"])
+                page.evaluate("data=>showReport(data,null)",risk)
+                expect(page.locator(".grade-letter")).to_have_text("F")
+                expect(page.get_by_role("heading",name="AI assessment")).to_have_count(0)
+                expect(page.locator(".value-section")).to_have_count(0)
+                expect(page.locator(".warning-bar").filter(has_text="Malware")).to_have_attribute("data-level","high")
+                page.locator("#report").screenshot(path=str(output/"danger.png"),animations="disabled")
+                unknown=copy.deepcopy(report);unknown["buying_grade"]=grades.refine(grades.assess({"trust":{}},[]),None)
+                unknown["ai_explanation"]=None;unknown["ai_status"]="unavailable"
+                page.evaluate("data=>showReport(data,null)",unknown)
+                expect(page.locator(".grade-letter")).to_have_text("—")
+                expect(page.get_by_role("heading",name="Not enough information")).to_be_visible()
+                page.locator("#report").screenshot(path=str(output/"unknown.png"),animations="disabled")
+                assert not errors,errors
+                browser.close()
+        finally: server.shutdown()
+    print("30 report layouts, owner-only thumbnails, safety and unknown states passed")
+if __name__=="__main__": run()
