@@ -69,6 +69,70 @@ def _safe_text(value):
     return value[:240] if len(value)>=25 else ""
 
 
+# Recommendation and promotional sections cannot establish the selected
+# listing's seller, even when wrapped in the same product-detail container.
+_RECOMMENDATION = re.compile(
+    r"recommend|related[-_\s]?(?:products?|items?)|similar[-_\s]?(?:products?|items?)"
+    r"|cross[-_\s]?sell|up[-_\s]?sell|you[-_\s]?may[-_\s]?also|carousel", re.I)
+
+
+def _recommendation(tag):
+    return (tag.name in ("aside", "nav", "footer") or
+            getattr(tag, "attrs", None) and bool(_RECOMMENDATION.search(
+                " ".join(str(tag.get(key, "")) for key in ("class", "id", "aria-label", "role")))))
+
+
+def _item_text(tag):
+    # Also exclude wrappers whose aggregate text contains a recommendation.
+    if any(_recommendation(parent) for parent in (tag, *tag.parents)):
+        return ""
+    if any(_recommendation(child) or child.name in ("h1", "h2", "h3")
+           for child in tag.find_all(limit=80)):
+        return ""
+    return _paragraph(tag)
+
+
+def _offer_text(tag, parent):
+    # No unmarked nested product card or separately headed content area can
+    # establish the selected listing's seller. Keep the selected parent itself.
+    for node in (tag,*tag.parents):
+        if node is parent:
+            break
+        if (node.name == "article" or
+                node.has_attr("itemscope") and str(node.get("itemtype","")).rstrip("/").endswith("/Product") or
+                node.find(("h1","h2","h3"))):
+            return ""
+    else:
+        return ""
+    return _item_text(tag)
+
+
+# Positive, explicit return deadline wording. "Refund within N days" is
+# ordinarily a processing deadline, not an entitlement to return an item.
+_RETURN_ACTION = (r"(?:return(?:\s+(?:(?:your|the|an?|this|any|eligible)\s+)?"
+                  r"(?:items?|products?|purchases?|orders?))?"
+                  r"(?:\s+to\s+(?:us|(?:our|any)\s+(?:store|warehouse|returns?\s+cent(?:re|er))))?"
+                  r"|(?:request|initiate|submit)\s+(?:a\s+|the\s+)?return)")
+_RETURN_PURPOSE = r"(?:\s+for\s+(?:(?:a|an)\s+)?(?:(?:full|partial)\s+)?(?:refund|exchange|store credit)(?:\s+or\s+(?:(?:a|an)\s+)?(?:refund|exchange|store credit))?)?"
+_DENIED_RETURN_PREFIX = re.compile(
+    r"\b(?:(?:no|not|never|without)\s+(?:(?:a|any)\s+)?"
+    r"|(?:do(?:es)?\s+not|don['’]t|doesn['’]t|cannot|can['’]t|never)\s+"
+    r"(?:offer|provide|allow|accept|have|advertise)\s+(?:(?:a|any)\s+)?)$",re.I)
+_RETURN_WINDOWS = (
+    re.compile(r"\b([1-9][0-9]{0,2})[ -]days?\s+(?:money[ -]back guarantee|returns?\s+(?:period|policy|window)|"
+               r"returns?(?=\s*(?:$|[.,;!:]|(?:on|for|available|accepted|apply|subject to)\b)))\b", re.I),
+    re.compile(r"\b(?:you\s+(?:can|may|must|should)\s+"+_RETURN_ACTION+
+               r"|(?:items?|products?|purchases?|orders?)\s+(?:can|may|must|should)\s+be\s+returned"
+               r"(?:\s+to\s+(?:us|our\s+store))?"
+               r"|returns?\s+(?:(?:are|can be|may be|must be|should be)\s+)?(?:accepted|requested|initiated|submitted)"
+               r"|we\s+accept\s+returns?"
+               r"|return\s+requests?\s+(?:must|may|can|should)\s+be\s+(?:made|submitted))"+_RETURN_PURPOSE+
+               r"\s+within\s+([1-9][0-9]{0,2})\s+days?\b",re.I),
+    re.compile(r"\byou\s+have\s+([1-9][0-9]{0,2})\s+days?\s+to\s+"+_RETURN_ACTION+r"\b",re.I),
+    re.compile(r"(?:^|(?<=[.!?;]))\s*(?:please\s+)?(?:"+_RETURN_ACTION+r"|returns)"+_RETURN_PURPOSE+
+               r"\s+within\s+([1-9][0-9]{0,2})\s+days?\b",re.I),
+)
+
 def listing_context(soup, record):
     """Item-specific claims only; generic marketplace footer/policy is not seller evidence."""
     context={}
@@ -86,26 +150,39 @@ def listing_context(soup, record):
     # generic marketplace copy are not this item's offer.
     headings=[h for h in soup.find_all("h1",limit=8) if _visible(h) and
               research.norm(_paragraph(h))==research.norm(record.get("name",""))]
+    item_claims=[]
     if len(headings)==1:
-        parents=list(headings[0].parents)[:2]
-        for parent in parents:
-            if parent.name in ("body","html","main"):
-                continue
-            for tag in parent.find_all(("p","span","div","a"),limit=80):
-                text=_paragraph(tag)
+        parent=headings[0].parent
+        # Never widen to the page-level grandparent just to find a seller.
+        if parent.name not in ("body","html","main") and not any(
+                _recommendation(p) for p in (parent,*parent.parents)):
+            for tag in parent.find_all(("p","li","span","div","a"),limit=80):
+                text=_offer_text(tag,parent)
                 found=re.fullmatch(r"Sold(?: and shipped)? by\s+(.{2,80})",text,re.I)
                 if found:
                     name=research.clean(found[1],80)
                     if name and not PERSONAL_DETAIL.search(name):
                         sellers.add(name)
+                if tag.name in ("p","li"):
+                    item_claims.append(text)
+            # A single adjacent explicit item declaration may follow the
+            # heading wrapper. Do not walk arbitrary later page sections.
+            adjacent=parent.find_next_sibling()
+            if adjacent and adjacent.name in ("p","li"):
+                item_claims.append(_item_text(adjacent))
+        elif parent.name=="main":
+            # A matching main-level heading may have its item's explicit
+            # declaration directly beside it; do not scan the whole main.
+            adjacent=headings[0].find_next_sibling()
+            if adjacent and adjacent.name in ("p","li"):
+                item_claims.append(_item_text(adjacent))
     if len({research.norm(n) for n in sellers})==1:
         context["seller"]=sorted(sellers)[0]
     elif sellers:
         context["seller_conflict"]=True
     # A product-specific declaration (not a general policy or menu) can
     # establish a marketplace claim. Do not infer it solely from the site.
-    for tag in soup.find_all(("p","li"),limit=240):
-        text=_paragraph(tag)
+    for text in item_claims:
         if re.search(r"\b(?:this|the) (?:product|item|listing) is sold(?: and shipped)? by\b.{0,90}\b(?:marketplace|third.party)\b",text,re.I):
             context["marketplace"]=True
             break
@@ -113,18 +190,27 @@ def listing_context(soup, record):
     # section. Product warranty length and external pages cannot establish it.
     windows=set()
     for h in soup.find_all(("h2","h3","h4","h5","h6"),limit=100):
-        if not _visible(h) or not re.fullmatch(r"(?:returns?|refunds?)\s+(?:policy|and refunds?)",_paragraph(h),re.I):
+        if not _item_text(h) or not re.fullmatch(r"(?:returns?|refunds?)\s+(?:policy|and refunds?)",_paragraph(h),re.I):
             continue
         for tag in h.find_next_siblings(limit=8):
             if tag.name in ("h1","h2","h3","h4","h5","h6"):
                 break
-            text=_paragraph(tag)
-            if not text or len(text)>1800:
-                continue
-            for m in re.finditer(r"\b([1-9][0-9]{0,2})[ -]days?\s+(?:money[ -]back guarantee|return(?:s)?(?: period| policy)?)\b|\b(?:return|refund)\b.{0,70}\bwithin\s+([1-9][0-9]{0,2})\s+days?\b",text,re.I):
-                days=int(m[1] or m[2])
-                if days<=365:
-                    windows.add(days)
+            # A legitimate policy wrapper may have nested subheadings.
+            # Examine bounded paragraphs within it individually, rather than
+            # treating unrelated recommendation wrappers as evidence.
+            for part in (tag,*tag.find_all(("p","li","dd","div"),limit=40)):
+                text=_item_text(part)
+                if not text or len(text)>1800:
+                    continue
+                for pattern in _RETURN_WINDOWS:
+                    for m in pattern.finditer(text):
+                        # A negated claim is not an advertised entitlement.
+                        prefix=text[max(0,m.start()-40):m.start()]
+                        if _DENIED_RETURN_PREFIX.search(prefix):
+                            continue
+                        days=int(m[1])
+                        if days<=365:
+                            windows.add(days)
     if len(windows)==1:
         context["return_days"]=next(iter(windows))
     return context
