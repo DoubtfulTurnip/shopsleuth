@@ -113,7 +113,7 @@ def run(browser, base, output):
     simple["shopping"]["reviews"]=[{"kind":"website","url":"https://reviews.example/shop","source_host":"reviews.example","rating":2.1,"count":292}]
     simple["shopping"]["product"]["listing"].update(name="Example massage tool", listing_context={"return_days":60})
     simple["shopping"].update(offers=[],listings=[],possible_matches=[],warnings=["Published information indicates a marketplace. Check the individual seller and its return policy."],
-                              advice="Read recent complaints about delivery and refunds. Check the seller's refund policy and use a payment method with buyer protection.")
+                              advice="Read published complaints about delivery and refunds. Check the seller's refund policy and use a payment method with buyer protection.")
     for width in (320,390,1440):
         for theme in ("light","dark"):
             for palette in ("sage","blue","amber","plum","evergreen"):

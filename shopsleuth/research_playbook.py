@@ -2,7 +2,7 @@
 import json
 import re
 
-VERSION = "1.3"
+VERSION = "1.4"
 FOCUSES = ("identity", "policies", "complaints")
 ACTIONS = FOCUSES + ("product_identity", "reviews", "alternatives")
 PLAYBOOK = (
@@ -12,7 +12,7 @@ PLAYBOOK = (
     "but is not verified evidence. Search references are leads, not facts. No threat match, HTTPS, DNS or low prices "
     "do not prove legitimacy. A marketplace is not proof of seller reliability. Generic marketplace information never identifies the seller of a particular product; use only explicitly attributed item-level evidence. Prefer the retailer's own current published terms to third-party descriptions; if sources disagree, explain the discrepancy instead of treating a third-party return policy as fact. A single low published customer rating may warrant practical caution, but is not proof of fraud or a multi-source score. A business register record, even with a matching name or identifier, does not prove that the shop belongs to the business. Missing records are not evidence of fraud. Model similarity is not proof of "
     "relabelled products, scams or dropshipping. Preserve uncertainty; never invent identity, reviews, stock, prices "
-    "or citations. Do not recommend payment or provide a guaranteed safety verdict."
+    "or citations. Use published review dates only; an aggregate is not a dated sample, mirrored ratings and separate marketplace channels are not independent corroboration, and repeated reported issues are not verified fraud. A dated regulator warning is not a current finding, and retain reported remediation. Only exact same-currency and same-market item-plus-delivery subtotals may support a delivery saving; checkout taxes or duties remain unverified, missing shipping is not free, and actual observed historical prices are not advertised sales. Do not recommend payment or provide a guaranteed safety verdict."
 )
 
 def plan_messages(domain, product, clues=()):

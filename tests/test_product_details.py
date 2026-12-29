@@ -173,5 +173,8 @@ class ProductDetailsTests(unittest.TestCase):
                             and item["currency"] == "NZD" for item in history))
         stored = db.get_job(self.path, "alice", current)
         self.assertNotIn("price_history", stored["report"]["shopping"])
+        self.assertNotIn("price_history_summary", stored["report"]["shopping"])
+        self.assertEqual(api.json["report"]["shopping"]["price_history_summary"]["direction"],"lower")
+        self.assertEqual(api.json["report"]["shopping"]["price_history_summary"]["change"],"49.00")
         self.assertEqual(self.bob.get("/api/jobs/" + current).status_code, 404)
         self.assertEqual(self.guest.get("/api/jobs/" + current).status_code, 401)

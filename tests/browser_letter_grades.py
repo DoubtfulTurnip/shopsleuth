@@ -24,7 +24,9 @@ def sample():
     result["buying_guidance"]=buying_guidance.assess(result["shopping"],result["evidence"],result["reputation_grades"])
     result["shopping"]["listings"][1]["name"]="Example desk lamp"
     first=result["shopping"]["listings"][0]
-    first.update(name="Example desk lamp",seller_review_context={"supported":True,"label":"Positive independent ratings","sources":2})
+    first.update(name="Example desk lamp",seller_review_context={"supported":True,"label":"Positive independent ratings","sources":2},shipping_rate="5.00",listed_delivery_total="54.99",delivery_comparison="lower",delivery_saving="15.00",return_days=30)
+    result["shopping"]["product"]["listing"].update(shipping_rate="0.00",listed_delivery_total="69.99")
+    result["shopping"]["consumer_help"]={"name":"New Zealand Consumer Protection","url":"https://www.consumerprotection.govt.nz/general-help/ways-to-buy-and-pay/online-shopping/report-a-scam","region":"NZ"}
     # Synthetic visual fixture, not a claimed real product picture.
     im=Image.new("RGB",(144,144),"#ede9e4");d=ImageDraw.Draw(im)
     d.rounded_rectangle((30,118,114,128),radius=5,fill="#29394a")
@@ -89,6 +91,9 @@ def run():
                             expect(page.get_by_text("Sources reviewed",exact=True)).to_be_hidden()
                             expect(page.locator(".value-media img")).to_be_visible()
                             expect(page.get_by_text("Worldwide alternatives",exact=True)).to_be_visible()
+                            expect(page.locator(".value-section").get_by_text("Subtotal saving NZD 15.00",exact=True)).to_be_visible()
+                            expect(page.locator(".value-section").get_by_text("Item + listed delivery: NZD 54.99",exact=True)).to_be_visible()
+                            expect(page.get_by_text("Already paid and worried?",exact=True)).to_be_hidden()
                             expect(page.get_by_text("Different currency; saving not confirmed.",exact=True)).to_be_visible()
                             page.locator(".value-media img").evaluate("img=>img.scrollIntoView()")
                             expect(page.locator(".value-media img")).to_have_js_property("complete",True)
@@ -100,6 +105,25 @@ def run():
                             page.get_by_text("View all sources",exact=True).click()
                             expect(page.get_by_text("Sources reviewed",exact=True)).to_be_visible()
                             assert page.locator(".evidence-id").count()==0
+                crossborder=copy.deepcopy(report)
+                crossborder["shopping"]["listings"][0].pop("delivery_comparison",None)
+                crossborder["shopping"]["listings"][0].pop("delivery_saving",None)
+                page.evaluate("data=>showReport(data,null)",crossborder)
+                expect(page.locator(".value-section").get_by_text("Listed delivery totals do not include any unconfirmed taxes, import duties or checkout charges.",exact=True)).to_be_visible()
+                expect(page.locator(".value-section").get_by_text("Subtotal saving",exact=False)).to_have_count(0)
+                higher=copy.deepcopy(report)
+                higher["shopping"]["listings"][0].update(delivery_comparison="higher",delivery_saving=None,listed_delivery_total="94.99")
+                higher["shopping"]["price_history"]=[{"currency":"NZD","price":"89.99","observed_at":1798000000,"retailer":"shop.example"},{"currency":"NZD","price":"69.99","observed_at":1798086400,"retailer":"shop.example"}]
+                higher["shopping"]["price_history_summary"]={"count":2,"currency":"NZD","direction":"lower","change":"20.00","minimum":"69.99","maximum":"89.99"}
+                higher["shopping"]["reviews"][0].update(count_kind="reviews",source_kind="review_publisher",sample_count=4,dated_count=3,recent_count=2,recurring_topics=["delivery"])
+                page.evaluate("data=>showReport(data,null)",higher)
+                expect(page.locator(".value-section").get_by_text("Subtotal saving",exact=False)).to_have_count(0)
+                expect(page.locator(".value-section").get_by_text("Example desk lamp",exact=True)).to_have_count(1)
+                page.get_by_text("View all sources",exact=True).click()
+                expect(page.get_by_text("Already paid and worried?",exact=True)).to_be_visible()
+                expect(page.get_by_text("Listed price lower by NZD 20.00 since your first observation.",exact=True)).to_be_visible()
+                expect(page.get_by_text("4 distinct excerpts read; 3 dated, 2 within the past year. Not the aggregate sample.",exact=True)).to_be_visible()
+                page.locator("#report").screenshot(path=str(output/"delivery-higher-and-sources.png"),animations="disabled")
                 # Reproduce live JB Hi-Fi result: a directly read manufacturer
                 # page without a price, plus a separately unverified retailer lead.
                 incomplete=copy.deepcopy(report)
@@ -168,7 +192,7 @@ def run():
                 page.locator("#report").screenshot(path=str(output/"marketplace-homepage.png"),animations="disabled")
                 specific=copy.deepcopy(homepage)
                 specific["shopping"]["website"]={"sources":1,"score":None}
-                specific["shopping"]["reviews"]=[{"kind":"website","rating":2.5,"count":70,"source_host":"nz.trustpilot.com","url":"https://nz.trustpilot.com/review/shop.example"}]
+                specific["shopping"]["reviews"]=[{"kind":"website","rating":2.5,"count":70,"topics":["refunds"],"recurring_higher_rated_topics":["delivery"],"source_host":"nz.trustpilot.com","url":"https://nz.trustpilot.com/review/shop.example"}]
                 specific["reputation_grades"]=grades.refine(grades.assess(specific["shopping"],[]),None)
                 from shopsleuth import findings, trust
                 specific["research_summary"]=findings.summary(specific["shopping"],specific["evidence"],specific["reputation_grades"])
@@ -180,6 +204,7 @@ def run():
                 expect(page.locator(".grade-letter")).to_have_text("D")
                 expect(page.locator(".grade-observation")).to_contain_text("Trustpilot: 2.5/5 from 70")
                 expect(page.locator(".grade-review")).to_contain_text("Trustpilot publishes 2.5/5 from 70")
+                expect(page.locator(".grade-review")).to_contain_text("Higher-rated excerpts repeatedly mention delivery")
                 expect(page.locator(".warning-bar").filter(has_text="Customer experience")).to_contain_text("mostly negative")
                 assert page.evaluate("document.documentElement.scrollWidth===innerWidth")
                 page.locator("#report").screenshot(path=str(output/"specific-low-review.png"),animations="disabled")

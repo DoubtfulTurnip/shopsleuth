@@ -52,9 +52,9 @@ class QualityTests(unittest.TestCase):
             shopping={"mode":"product","website":{},"product":{"applicable":True,"listing":listing},
                       "reviews":[],"listings":[row],"offers":[proposed]}
             return findings.summary(shopping,[],grades.assess(shopping,[]))
-        self.assertIn("lower listed price",result(alt,offer))
+        self.assertIn("lower listed item price",result(alt,offer))
         self.assertIn("delivered cost",result(alt,offer))
-        self.assertIn("lower listed price",result({**alt,"region":"unknown"},offer))
+        self.assertIn("lower listed item price",result({**alt,"region":"unknown"},offer))
         for row,proposed,listing in (
                 ({**alt,"candidate":True},offer,original),
                 ({**alt,"price":None},offer,original),
@@ -67,7 +67,7 @@ class QualityTests(unittest.TestCase):
                 (alt,{**offer,"saving":"100.00"},original),
                 (alt,offer,{**original,"price":None}),
                 (alt,offer,None)):
-            self.assertNotIn("lower listed price",result(row,proposed,listing))
+            self.assertNotIn("lower listed item price",result(row,proposed,listing))
 
     def test_more_specific_negative_review_topics_from_exact_low_rated_reviews(self):
         row=review_row()
@@ -92,11 +92,38 @@ class QualityTests(unittest.TestCase):
         with patch.object(research.searx,"enabled",return_value=True),patch.object(research,"query_links",return_value=[]) as queries:
             research.collect("https://shop.example/",None,(),{})
         self.assertEqual(queries.call_count,2)
-        self.assertIn("site:trustpilot.com/review",queries.call_args.args[0])
+        self.assertIn("site:reviews.io/company-reviews/store",queries.call_args.args[0])
         self.assertNotIn("https://shop.example/",queries.call_args.args[0])
         with patch.object(research.searx,"enabled",return_value=False),patch.object(research,"query_links",return_value=[]) as queries:
             research.collect("https://shop.example/",None,(),{"BRAVE_SEARCH_API_KEY":"fixture"})
         self.assertEqual(queries.call_count,1)
+
+    def test_no_optional_keys_and_manual_only_source(self):
+        row={"url":REVIEW,"title":"shop.example reviews","snippet":"shop.example"}
+        with patch.object(research,"fetch") as reads, patch.object(research.searx,"enabled",return_value=True), patch.object(research,"query_links",return_value=[row]),patch.object(research,"normalise",side_effect=lambda url,*args:url):
+            evidence,votes,*_=research.collect("https://shop.example/",None,(),{})
+            self.assertFalse(votes)
+            reads.assert_not_called()
+            self.assertTrue(evidence)
+
+    def test_tiny_second_sample_does_not_create_consensus(self):
+        votes=[{"kind":"website","source_host":"reviews.example","url":"https://reviews.example/r","rating":1,"count":2},
+               {"kind":"website","source_host":"other.example","url":"https://other.example/r","rating":4.5,"count":500}]
+        scored=research._rating(votes,"website")
+        self.assertEqual(scored["sources"],1)
+        self.assertIsNone(scored["score"])
+
+    def test_sample_separates_high_and_low_mention_dates(self):
+        from datetime import date,timedelta
+        def one(body,stars,days):
+            return {"@type":"Review","reviewBody":body,"reviewRating":{"ratingValue":stars},"datePublished":(date.today()-timedelta(days=days)).isoformat()}
+        rows=[one("Delivery was delayed",1,20),one("Delivery excellent",5,20),one("Fast delivery",4,500)]
+        sample=research.review_sample(rows)
+        self.assertEqual(sample["topics"],["delivery"])
+        self.assertEqual(sample["recurring_higher_rated_topics"],["delivery"])
+        self.assertEqual(sample["recent_higher_rated_topics"],["delivery"])
+        self.assertEqual(sample["recent_low_rated_topics"],["delivery"])
+        self.assertNotIn("Fast delivery",str(sample))
 
     def test_official_historical_advisory_requires_exact_domain_and_explicit_action(self):
         notice="https://www.comcom.govt.nz/news-and-media/news-and-events/2024/fixture-warning/"

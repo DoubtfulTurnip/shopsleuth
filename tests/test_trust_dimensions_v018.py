@@ -58,7 +58,7 @@ class TrustDimensionsTests(TestCase):
     def test_advice_mixed_reviews_points_to_specific_buying_protection(self):
         shopping={"trust":{"identity":{"status":"corroborated"},"link_safety":{"status":"no_known_threat"}},
                   "website":{"score":51},"product":{"listing":{"name":"Example"}}}
-        self.assertIn("recent complaints",trust.next_step(shopping,set()))
+        self.assertIn("published complaints",trust.next_step(shopping,set()))
         self.assertIn("refund",trust.next_step(shopping,set()))
 
     def test_advice_unknown_operator_never_concludes_legitimacy(self):

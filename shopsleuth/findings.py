@@ -26,7 +26,8 @@ def _review_sentence(shopping,kind):
     source,(value,count,row)=max(candidates.items(),key=lambda pair:pair[1][1])
     label=SOURCE_NAMES.get(source,source)
     subject="this website" if kind=="website" else "this identified product"
-    text=f"{label} publishes {value:.1f}/5 from {count:,} ratings or reviews for {subject}."
+    count_kind=row.get("count_kind","ratings or reviews")
+    text=f"{label} publishes {value:.1f}/5 from {count:,} {count_kind} for {subject}."
     others=[(name,data) for name,data in candidates.items() if name!=source]
     if others:
         other,(other_value,other_count,_)=max(others,key=lambda pair:pair[1][1])
@@ -34,10 +35,15 @@ def _review_sentence(shopping,kind):
     elif source in REVIEW_AGGREGATORS:
         text+=" This rating directory may republish other samples; review authenticity and independence are unverified."
     if not others and row.get("topics"):
-        allowed=("delivery","refunds","customer service","product description","availability")
+        allowed=("delivery","refunds","customer service","product description","availability","warranty")
         themes=[name for name in allowed if name in row["topics"]]
         if themes:
             text+=" Low-rated excerpts mention "+", ".join(themes[:3])+"."
+    high=[name for name in ("delivery","refunds","customer service","product description","availability","warranty") if name in row.get("recurring_higher_rated_topics",[])]
+    if high:
+        text+=" Higher-rated excerpts repeatedly mention "+", ".join(high[:3])+"."
+    if row.get("recent_count",0)>0:
+        text+=f' {row["recent_count"]} directly read review excerpts were dated within the past year; these are not the aggregate sample.'
     return text
 
 
@@ -119,8 +125,12 @@ def summary(shopping,evidence,assessment):
             elif not review:
                 name=clean(listing.get("name"),100)
                 messages.append("The retailer identifies "+name+". Independent feedback for this exact item remains incomplete." if name else "The original product was identified, but independent product feedback remains incomplete.")
-            if _verified_lower_offer(shopping,listing) and not product_review:
-                messages.append("A matching lower listed price was found in the same currency; compare the delivered cost and seller location.")
+            if any(row.get("delivery_comparison")=="lower" and row.get("delivery_saving") for row in shopping.get("listings",[])):
+                messages.append("A matching lower item-and-delivery subtotal was published for the same shopping country; checkout and taxes are unverified.")
+            elif any(row.get("delivery_comparison")=="higher" and row.get("listed_saving") for row in shopping.get("listings",[])):
+                messages.append("A lower listed item price was offset by published delivery charges; check the full cost before buying.")
+            elif _verified_lower_offer(shopping,listing) and not product_review:
+                messages.append("A matching lower listed item price was found in the same currency; compare the delivered cost and seller location.")
     elif identity=="corroborated":
         names=shopping.get("merchant",{}).get("identity",{}).get("names",[])
         name=clean(names[0],80) if len(names)==1 else ""

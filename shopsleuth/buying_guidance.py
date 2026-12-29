@@ -29,7 +29,7 @@ def assess(shopping,evidence,ratings):
     if (product.get("grade") or "")[:1] in ("D","E"):
         return _result("caution","Check carefully","Published feedback raises concerns about the identified product.")
     if (website.get("grade") or "")[:1]=="C":
-        return _result("caution","Check carefully","Published customer experiences are mixed; check recent reviews and buyer protection.")
+        return _result("caution","Check carefully","Published customer experiences are mixed; check published reviews and buyer protection.")
     if (product.get("grade") or "")[:1]=="C":
         return _result("caution","Check carefully","Published product experiences are mixed; check whether the reported issues matter to you.")
     if shopping.get("product",{}).get("applicable") and not listing:

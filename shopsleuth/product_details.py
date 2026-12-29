@@ -162,7 +162,7 @@ def price_history(path, owner, job_id, report, now=None):
             continue
         price = observation[1]
         event = (int(row["finished"]), price)
-        if event in seen:
+        if event in seen or observations and observations[-1]["price"]==price and observations[-1]["observed_at"]-event[0]<3600:
             continue
         seen.add(event)
         observations.append({"price": price, "currency": target[0][1], "observed_at": event[0],
@@ -170,3 +170,17 @@ def price_history(path, owner, job_id, report, now=None):
         if len(observations) >= 30:
             break
     return list(reversed(observations))
+
+def history_summary(points):
+    """Summarise actual owner-only repeated observations, not retailer sale claims."""
+    if len(points)<2:return None
+    try:
+        first,last=points[0],points[-1]
+        if first["currency"]!=last["currency"] or first["observed_at"]==last["observed_at"]:return None
+        if any(x["currency"]!=last["currency"] for x in points):return None
+        prices=[Decimal(x["price"]) for x in points]
+        if any(not x.is_finite() or x<=0 for x in prices):return None
+        change=prices[-1]-prices[0]
+        return {"count":len(points),"currency":last["currency"],"direction":"lower" if change<0 else "higher" if change>0 else "same",
+                "change":format(abs(change),".2f"),"minimum":format(min(prices),".2f"),"maximum":format(max(prices),".2f")}
+    except (InvalidOperation,TypeError,ValueError,KeyError):return None
