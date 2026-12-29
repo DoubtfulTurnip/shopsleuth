@@ -8,7 +8,7 @@ from werkzeug.serving import make_server
 from browser_ui import REPORT,SID,CSRF
 from shopsleuth.db import connection,enqueue,claim,finish
 from shopsleuth.web import create_app
-from shopsleuth import grades
+from shopsleuth import grades, buying_guidance
 
 def sample():
     result=copy.deepcopy(REPORT)
@@ -21,6 +21,7 @@ def sample():
     result["ai_status"]="available"
     result["evidence"].append({"source":"Google Web Risk","url":"https://cloud.google.com/web-risk","id":"E2","facts":["The submitted URL did not match the threat categories checked."],"checked":"2026-12-29T00:00:00Z"})
     result["warning_breakdown"]=grades.breakdown(result["shopping"],result["evidence"])
+    result["buying_guidance"]=buying_guidance.assess(result["shopping"],result["evidence"],result["reputation_grades"])
     result["shopping"]["listings"][1]["name"]="Example desk lamp"
     first=result["shopping"]["listings"][0]
     first.update(name="Example desk lamp",seller_review_context={"supported":True,"label":"Positive independent ratings","sources":2})
@@ -77,6 +78,8 @@ def run():
                             page.evaluate("([mode,palette])=>{document.documentElement.dataset.palette=palette;if(mode==='light') document.documentElement.dataset.theme=mode;else delete document.documentElement.dataset.theme}",[mode,palette])
                             page.evaluate("data=>showReport(data,null)",report)
                             expect(page.locator(".grade-letter")).to_have_text(["B+","A-"])
+                            expect(page.locator(".buying-guidance")).to_have_attribute("data-level","normal")
+                            assert page.locator(".buying-guidance").bounding_box()["y"] < page.locator(".reputation-grades").bounding_box()["y"]
                             expect(page.get_by_text("Website reputation",exact=True)).to_be_visible()
                             expect(page.get_by_text("Product reputation",exact=True)).to_be_visible()
                             expect(page.locator(".grade-meta").first).to_contain_text("Confidence: Moderate")
@@ -107,6 +110,7 @@ def run():
                 incomplete["reputation_grades"]=grades.refine(grades.assess(incomplete["shopping"],[]),None)
                 incomplete["ai_explanation"]=None
                 incomplete["warning_breakdown"]=grades.breakdown(incomplete["shopping"],incomplete["evidence"])
+                incomplete["buying_guidance"]=buying_guidance.assess(incomplete["shopping"],incomplete["evidence"],incomplete["reputation_grades"])
                 page.evaluate("data=>showReport(data,null)",incomplete)
                 expect(page.locator(".value-section").get_by_text("Example kettle - matte black",exact=True)).to_be_visible(timeout=2500)
                 expect(page.locator(".value-section").get_by_text("Price not confirmed",exact=True)).to_be_visible()
@@ -125,8 +129,10 @@ def run():
                 risk["evidence"][-1]["signals"]=["verified_threat"]
                 risk["evidence"][-1]["facts"]=["The submitted URL matched: malware."]
                 risk["warning_breakdown"]=grades.breakdown(risk["shopping"],risk["evidence"])
+                risk["buying_guidance"]=buying_guidance.assess(risk["shopping"],risk["evidence"],risk["reputation_grades"])
                 page.evaluate("data=>showReport(data,null)",risk)
                 expect(page.locator(".grade-letter")).to_have_text(["F","-"])
+                expect(page.locator(".buying-guidance")).to_have_attribute("data-level","avoid")
                 expect(page.get_by_role("heading",name="AI assessment")).to_have_count(0)
                 expect(page.locator(".value-section")).to_have_count(0)
                 expect(page.locator(".warning-bar").filter(has_text="Malware")).to_have_attribute("data-level","high")
@@ -134,9 +140,11 @@ def run():
                 unknown=copy.deepcopy(report);unknown["shopping"]["website"]={};unknown["shopping"]["product"]={"applicable":True,"listing":None};unknown["reputation_grades"]=grades.refine(grades.assess(unknown["shopping"],[]),None)
                 unknown["ai_explanation"]=None;unknown["ai_status"]="unavailable"
                 unknown["warning_breakdown"]=grades.breakdown(unknown["shopping"],unknown["evidence"])
+                unknown["buying_guidance"]=buying_guidance.assess(unknown["shopping"],unknown["evidence"],unknown["reputation_grades"])
                 page.evaluate("data=>showReport(data,null)",unknown)
                 expect(page.locator(".grade-letter")).to_have_text(["-","-"])
-                expect(page.get_by_role("heading",name="Not enough information",exact=True)).to_be_visible()
+                expect(page.locator(".buying-guidance")).to_have_attribute("data-level","unknown")
+                expect(page.locator(".grade-copy h3").filter(has_text="Not enough information")).to_be_visible()
                 page.locator("#report").screenshot(path=str(output/"unknown.png"),animations="disabled")
                 homepage=copy.deepcopy(report)
                 homepage["shopping"]["mode"]="merchant"
@@ -144,11 +152,20 @@ def run():
                 homepage["reputation_grades"]=grades.refine(grades.assess(homepage["shopping"],[]),{"website_grade":"B+"})
                 homepage["ai_explanation"]=None
                 homepage["warning_breakdown"]=grades.breakdown(homepage["shopping"],homepage["evidence"])
+                homepage["buying_guidance"]=buying_guidance.assess(homepage["shopping"],homepage["evidence"],homepage["reputation_grades"])
                 page.evaluate("data=>showReport(data,null)",homepage)
                 expect(page.locator(".grade-letter")).to_have_text("B+")
                 expect(page.get_by_text("Product reputation",exact=True)).to_have_count(0)
                 expect(page.get_by_text("Product reviews",exact=True)).to_have_count(0)
                 page.locator("#report").screenshot(path=str(output/"homepage.png"),animations="disabled")
+                marketplace=copy.deepcopy(homepage)
+                marketplace["shopping"]["merchant"]["marketplace"]={"status":"reported"}
+                marketplace["shopping"]["product"]={"applicable":False,"listing":None}
+                marketplace["buying_guidance"]=buying_guidance.assess(marketplace["shopping"],marketplace["evidence"],marketplace["reputation_grades"])
+                page.evaluate("data=>showReport(data,null)",marketplace)
+                expect(page.locator(".buying-guidance")).to_have_attribute("data-level","unknown")
+                expect(page.locator(".buying-guidance")).to_contain_text("Check the actual seller")
+                page.locator("#report").screenshot(path=str(output/"marketplace-homepage.png"),animations="disabled")
                 specific=copy.deepcopy(homepage)
                 specific["shopping"]["website"]={"sources":1,"score":None}
                 specific["shopping"]["reviews"]=[{"kind":"website","rating":2.5,"count":70,"source_host":"nz.trustpilot.com","url":"https://nz.trustpilot.com/review/shop.example"}]
@@ -156,6 +173,7 @@ def run():
                 from shopsleuth import findings, trust
                 specific["research_summary"]=findings.summary(specific["shopping"],specific["evidence"],specific["reputation_grades"])
                 specific["warning_breakdown"]=grades.breakdown(specific["shopping"],specific["evidence"])
+                specific["buying_guidance"]=buying_guidance.assess(specific["shopping"],specific["evidence"],specific["reputation_grades"])
                 specific["shopping"]["advice"]=trust.next_step(specific["shopping"],set())
                 page.set_viewport_size({"width":390,"height":844})
                 page.evaluate("data=>showReport(data,null)",specific)
@@ -170,6 +188,7 @@ def run():
                 directory_sample["reputation_grades"]=grades.refine(grades.assess(directory_sample["shopping"],[]),None)
                 directory_sample["research_summary"]=findings.summary(directory_sample["shopping"],directory_sample["evidence"],directory_sample["reputation_grades"])
                 directory_sample["warning_breakdown"]=grades.breakdown(directory_sample["shopping"],directory_sample["evidence"])
+                directory_sample["buying_guidance"]=buying_guidance.assess(directory_sample["shopping"],directory_sample["evidence"],directory_sample["reputation_grades"])
                 page.evaluate("data=>showReport(data,null)",directory_sample)
                 expect(page.locator(".grade-letter")).to_have_text("E")
                 expect(page.locator(".grade-observation")).to_contain_text("sample unverified")

@@ -3,7 +3,7 @@ from . import domain_context, searx, settings
 from .db import connection
 from .sources import ProviderHTTPError, provider_json
 
-PROVIDERS = ("searxng", "brave", "web_risk", "urlscan", "phishtank", "urlhaus", "checkphish", "urlscan_private", "nzbn", "gleif", "companies_house", "abn", "siren", "us_ny", "us_co", "us_tx", "dns_context", "rdap_context", "openrouter", "openai", "groq", "ollama")
+PROVIDERS = ("searxng", "brave", "web_risk", "urlscan", "phishtank", "urlhaus", "checkphish", "urlscan_private", "nzbn", "gleif", "companies_house", "abn", "siren", "us_ny", "us_co", "us_tx", "dns_context", "rdap_context", "archive_context", "openrouter", "openai", "groq", "ollama")
 QUOTA = ("brave", "web_risk", "urlscan", "phishtank", "urlhaus", "checkphish", "urlscan_private", "nzbn", "gleif", "companies_house", "abn", "siren", "us_ny", "us_co","us_tx")
 FIXTURE_DOMAIN = "example.com"
 FIXTURE_URL = "https://example.com/"
@@ -79,6 +79,12 @@ def probe(path, storage_key, name):
         if not domain_context.rdap(FIXTURE_DOMAIN):
             raise ValueError("No usable records")
         return "Domain registration lookup is connected. A test lookup worked."
+    if name == "archive_context":
+        if not settings.reserve_security(path,storage_key,name):
+            raise ProbeUnavailable("Daily archive lookup allowance used.",429)
+        if not domain_context.archive_observation(FIXTURE_DOMAIN):
+            raise ValueError("The public archive returned no usable homepage observation.")
+        return "Archive lookup is connected. An existing public homepage capture was found; no scan was submitted."
     if name in ("gleif","siren","us_ny","us_co","us_tx"):
         from . import business_registry
         if not settings.reserve_security(path,storage_key,name):
