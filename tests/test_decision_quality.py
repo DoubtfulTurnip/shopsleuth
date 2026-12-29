@@ -158,7 +158,7 @@ class ListingDecisionQuality(TestCase):
                   "trust":{"identity":{"status":"corroborated"},"link_safety":{"status":"no_known_threat"}},
                   "product":{"listing":{"name":"Example"},"applicable":True}}
         self.assertTrue(trust.review_concern(shopping))
-        self.assertIn("recent complaints",trust.next_step(shopping,set()))
+        self.assertIn("published complaints",trust.next_step(shopping,set()))
         self.assertIsNone(shopping["website"]["score"])
         self.assertEqual(shopping["trust"]["link_safety"]["status"],"no_known_threat")
 

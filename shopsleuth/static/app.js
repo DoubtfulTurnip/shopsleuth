@@ -66,13 +66,24 @@ function money(currency, amount) {
   }
 }
 
+function deliveryDetails(parent,row,original,compact=false) {
+  if(row?.listed_delivery_total && row.currency && row.shipping_rate!==undefined) {
+    append(parent,"small","Item + listed delivery: "+money(row.currency,row.listed_delivery_total));
+    if(row.delivery_comparison==="lower") append(parent,"strong","Subtotal saving "+money(row.currency,row.delivery_saving),"value-saving");
+    else if(row.delivery_comparison==="higher") append(parent,"small","Published item + delivery costs more than the original.");
+    else if(row.delivery_comparison==="same") append(parent,"small","Published item + delivery costs the same.");
+    if(!compact) append(parent,"small","Taxes, duties and checkout total not verified.");
+  } else if(row?.listed_saving && original) append(parent,"small","Delivery cost not confirmed.");
+  if(!compact && Number.isInteger(row?.return_days)) append(parent,"small","Seller lists "+row.return_days+" days for returns in this shopping country; check conditions.");
+}
+
 function bestAlternative(parent, shopping) {
   const original = shopping.product?.listing;
   if (!original || !original.currency || !Number.isFinite(Number(original.price))) return;
   const candidates = (Array.isArray(shopping.listings) ? shopping.listings : shopping.offers || [])
     .filter(row => row.currency === original.currency && Number.isFinite(Number(row.price)) &&
       Number(row.price) > 0 && Number(row.price) < Number(original.price) &&
-      Number(row.listed_saving || row.saving) > 0 && row.stock !== "OutOfStock");
+      Number(row.listed_saving || row.saving) > 0 && row.stock !== "OutOfStock" && !["higher","same"].includes(row.delivery_comparison));
   if (!candidates.length) return;
   // Local matching listings are preferred, not compared across currencies.
   const local = shopping.region !== "WORLD" ? candidates.filter(row => row.region === "local") : [];
@@ -84,7 +95,7 @@ function bestAlternative(parent, shopping) {
   append(row, "span", "Listed saving " + money(best.currency, best.listed_saving || best.saving));
   const link = safeEvidenceLink(section, "View listing at " + best.retailer, best.url);
   link.classList.add("button", "secondary");
-  append(section, "small", "Delivery and checkout total not verified.");
+  deliveryDetails(section,best,original);
   return true;
 }
 
@@ -131,6 +142,7 @@ function regionalListings(parent, shopping, priceApplicable = true) {
       if (priceApplicable && offer.listed_saving) append(row, "small", "Listed item price lower by " + money(offer.currency, offer.listed_saving) + " (not including shipping)");
       if (offer.stock === "OutOfStock") append(row, "small", "Listed as out of stock");
       append(row, "small", offer.delivery_listed ? "Delivery to your chosen country is listed. Check at checkout." : "Delivery to your chosen country and total cost are not confirmed.");
+      deliveryDetails(row,offer,shopping.product?.listing);
       append(row, "small", offer.note);
     }
     for (const match of leads) {
@@ -388,6 +400,7 @@ function shoppingOverview(parent, detailsParent, shopping, evidence) {
       append(price, "strong", money(listing.currency, listing.price), "shopping-score");
       append(price, "p", listing.name);
       if (listing.stock === "InStock") append(price, "small", "Listed in stock; checkout unverified.");
+      deliveryDetails(price,listing);
     } else {
       append(price, "strong", "Price not confirmed", "shopping-score");
       if (listing?.name) append(price, "p", listing.name);
@@ -423,6 +436,12 @@ function shoppingOverview(parent, detailsParent, shopping, evidence) {
     const section = append(investigationDetails, "section", "", "shopping-list price-history");
     append(section, "h3", "Your observed prices");
     append(section, "p", "Your observations from the last seven days for the same verified listing and variant. Delivery and checkout totals were not confirmed.");
+    const summary=shopping.price_history_summary;
+    if(summary && summary.count>=2) {
+      append(section,"strong",summary.direction==="same"?"Same listed price as your first observation":
+        "Listed price "+summary.direction+" by "+money(summary.currency,summary.change)+" since your first observation.");
+      append(section,"small","Observed range: "+money(summary.currency,summary.minimum)+" to "+money(summary.currency,summary.maximum)+". Not a claimed sale or continuous price history.");
+    }
     const groups = new Map();
     for (const item of shopping.price_history) {
       if (typeof item.currency !== "string" || typeof item.price !== "string") continue;
@@ -507,7 +526,13 @@ function shoppingOverview(parent, detailsParent, shopping, evidence) {
       const row = append(list, "article", "", "shopping-row");
       safeEvidenceLink(row, review.source_host, review.url);
       append(row, "strong", (review.kind === "website" ? "Shop: " : "Product: ") + review.rating.toFixed(1) + "/5");
-      append(row, "small", review.count + " published ratings or reviews. Authenticity not verified.");
+      append(row, "small", review.count + " published " + (review.count_kind || "ratings or reviews") + ". Authenticity not verified.");
+      if(review.source_kind==="rating_directory") append(row,"small","Rating directory; may republish other sources.");
+      if(review.source_kind==="retailer_listing_rating") append(row,"small","Published on a retailer listing, not an independent review service.");
+      if(Number.isInteger(review.sample_count)) {
+        append(row,"small",review.sample_count+" distinct excerpts read; "+review.dated_count+" dated, "+review.recent_count+" within the past year. Not the aggregate sample.");
+        if(review.recurring_topics?.length) append(row,"small","Repeated low-rated themes: "+review.recurring_topics.join(", ")+".");
+      }
     }
   }
   if (productApplicable && !Array.isArray(shopping.listings) && shopping.possible_matches.length) {
@@ -623,7 +648,7 @@ function reviewContext(assessment, shopping, kind) {
   const shown=eligible[0];
   if(!shown) return "";
   const base=Object.keys(names).find(host=>shown.source_host===host || shown.source_host.endsWith("."+host));
-  return (base?names[base]:shown.source_host)+": "+shown.rating.toFixed(1)+"/5 from "+shown.count.toLocaleString("en-NZ")+" reviews or ratings"+(shown.source_kind==="rating_directory"?" (rating directory; sample unverified)":"");
+  return (base?names[base]:shown.source_host)+": "+shown.rating.toFixed(1)+"/5 from "+shown.count.toLocaleString("en-NZ")+" "+(shown.count_kind || "reviews or ratings")+(shown.source_kind==="rating_directory"?" (rating directory; sample unverified)":"");
 }
 
 
@@ -682,7 +707,7 @@ function betterValue(parent,shopping,threat,flags) {
   const original=shopping.product?.listing;
   const rows=(shopping.listings || []).filter(row => row && row.url && row.name);
   const exact=rows.filter(row=>!row.candidate && original && row.currency===original.currency &&
-    Number(row.listed_saving)>0 && Number(row.price)>0 && row.stock!=="OutOfStock");
+    (Number(row.delivery_saving)>0 || Number(row.listed_saving)>0 && !["higher","same"].includes(row.delivery_comparison)) && Number(row.price)>0 && row.stock!=="OutOfStock");
   const candidates=rows.filter(row=>row.candidate);
   const otherCurrency=rows.filter(row=>!row.candidate && original && row.currency && row.currency!==original.currency &&
       Number(row.price)>0 && row.stock!=="OutOfStock");
@@ -699,12 +724,17 @@ function betterValue(parent,shopping,threat,flags) {
   append(section,"h3",exact.length?"Better-value matching products":original&&list.length?"Matching products elsewhere":"Possible product alternatives");
   append(section,"p",exact.length?"Same identified item. Compare listed prices, delivery and seller terms; different currencies are not compared.":
     original&&list.length?"Matching products in other currencies; we cannot compare the final cost.":original?"No cheaper identical listing was verified. These related references may help you compare.":"The original product or price was unconfirmed. These are possible matches, not confirmed savings.","field-help");
+  if(original?.listed_delivery_total && list.some(row=>row.delivery_comparison)) {
+    append(section,"small","Original item + listed delivery: "+money(original.currency,original.listed_delivery_total)+". Taxes, duties and checkout not verified.");
+  } else if(list.some(row=>row.listed_delivery_total)) {
+    append(section,"small","Listed delivery totals do not include any unconfirmed taxes, import duties or checkout charges.");
+  }
   const markets=[["local","In your shopping country"],["worldwide","Worldwide alternatives"],["unknown","Seller country not confirmed"]];
   const marketGroups=append(section,"div","","value-markets");
   for(const [region,label] of markets) {
     const group=list.filter(row=>(["local","worldwide"].includes(row.region)?row.region:"unknown")===region);
-    group.sort((a,b)=>Number(Boolean(b.seller_review_context?.supported))-Number(Boolean(a.seller_review_context?.supported)) ||
-      (a.currency===b.currency?Number(a.price)-Number(b.price):0));
+    group.sort((a,b)=>Number(Boolean(b.delivery_saving))-Number(Boolean(a.delivery_saving)) || Number(Boolean(b.seller_review_context?.supported))-Number(Boolean(a.seller_review_context?.supported)) ||
+      (a.currency===b.currency?Number(a.listed_delivery_total||a.price)-Number(b.listed_delivery_total||b.price):0));
     if (!group.length) continue;
     const market=append(marketGroups,"div","","value-market");
     append(market,"h4",label);
@@ -723,8 +753,9 @@ function betterValue(parent,shopping,threat,flags) {
       append(body,"strong",row.currency && Number(row.price)>0 ? money(row.currency,row.price) : "Price not confirmed",row.currency && Number(row.price)>0 ? "value-price":"value-unpriced");
       if(row.candidate) append(body,"small","Independently read candidate; exact original item not confirmed.","value-reputation");
       if(row.similar_image) append(body,"small","Similar product image; not proof of an identical item.","value-reputation");
-      if(Number(row.listed_saving)>0 && !row.candidate && row.currency===original?.currency) append(body,"span","Listed saving "+money(row.currency,row.listed_saving),"value-saving");
+      if(Number(row.listed_saving)>0 && !row.candidate && row.currency===original?.currency && !row.delivery_comparison) append(body,"span","Listed item saving "+money(row.currency,row.listed_saving),"value-saving");
       else if(original && row.currency!==original.currency) append(body,"small","Different currency; saving not confirmed.");
+      if(!row.candidate) deliveryDetails(body,row,original,true);
       append(body,"small",row.seller_review_context?.supported?"Positive independent published ratings":
         row.seller_review_context?.label || "Seller reputation not independently confirmed","value-reputation");
       const link=safeEvidenceLink(body,"View listing",row.url);
@@ -812,6 +843,12 @@ function showReport(result, context) {
   }
   const evidenceParent = append(report, "details", "", "shopping-details");
   append(evidenceParent, "summary", gradeReport ? "View all sources" : "See all sources and checks");
+  if (result.shopping?.consumer_help?.url) {
+    const help=append(evidenceParent,"section","","research-context");
+    append(help,"h3","Already paid and worried?");
+    append(help,"p","Contact your bank or payment provider promptly. This official guidance is for the shopping country, not necessarily where you live.");
+    safeEvidenceLink(help,result.shopping.consumer_help.name,result.shopping.consumer_help.url);
+  }
   if (result.ai_status === "unavailable") {
     append(evidenceParent, "p", "AI analysis was unavailable. The report uses the evidence we could gather.", "field-help");
   }

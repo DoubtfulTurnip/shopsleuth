@@ -118,7 +118,7 @@ def next_step(shopping, signals):
     if identity=="conflicting" or {"registry_registration_concern", "redirected_host", "recent_domain", "merchant_identity_conflict"} & signals:
         return "Verify the business name, intended website and actual seller independently before paying."
     if review_concern(shopping):
-        return "Read recent complaints about delivery and refunds. Check the seller's refund policy and use a payment method with buyer protection."
+        return "Read published complaints about delivery and refunds. Check the seller's refund policy and use a payment method with buyer protection."
     if product.get("applicable") and not product.get("listing") and (shopping.get("listings") or shopping.get("possible_matches")):
         return "Verify the seller and returns first. Open possible matches and compare the exact model, pack size and delivered price."
     if identity!="corroborated":

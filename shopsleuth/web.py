@@ -697,6 +697,7 @@ def create_app(settings=None):
         if isinstance(result.get("report"), dict) and isinstance(result["report"].get("shopping"), dict):
             result["report"]["shopping"]["price_history"] = product_details.price_history(
                 database, session["owner"], job_id, result["report"])
+            result["report"]["shopping"]["price_history_summary"] = product_details.history_summary(result["report"]["shopping"]["price_history"])
             for index,row in enumerate(result["report"]["shopping"].get("listings",[])):
                 if row.pop("thumbnail",None):
                     row["thumbnail_url"]=url_for("job_thumbnail",job_id=job_id,index=index)

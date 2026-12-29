@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
-from . import searx, renderers, regions
+from . import searx, renderers, regions, commerce
 from .fetch import fetch, normalise
 from .sources import search_links, provider_setting
 
@@ -101,7 +101,7 @@ def rating(row):
         return None
     # Source's rating scale: normalize using bestRating, not count-weighted
     # pooling, because published votes are not independently audited.
-    return {"rating":float(value/top*5),"count":count}
+    return {"rating":float(value/top*5),"count":count,"count_kind":"reviews" if "reviewCount" in aggregate else "ratings"}
 
 
 def offer_geography(offer):
@@ -191,9 +191,11 @@ def product(soup, url=None, *, selected=None):
         if price:
             p.update(currency=price[0],price=price[1],stock=_schema_name(offers.get("availability")),
                      condition=_schema_name(offers.get("itemCondition")))
+            p["shipping_rates"]=commerce.shipping_rates(offers,price[0])
+            p["return_days_by_country"]={code:days for code in regions.REGIONS if code!="WORLD" and (days:=commerce.published_return_days(offers,code)) is not None}
     r=rating(row)
     if r:
-        p["published_rating"]=r
+        p["published_rating"]={**r,**review_sample(row.get("review",[]))}
     # Only a positively ordinary unambiguous public listing can supply
     # an optional raster picture. Image links stay private and transient.
     if url:
@@ -340,6 +342,8 @@ def listing_record(original,other,url,region):
             "currency":other.get("currency"),"price":other.get("price"),
             "stock":other.get("stock"),"condition":other.get("condition"),
             "listed_saving":offer["saving"] if offer else None,
+            **(commerce.compare_delivery(original,other,region) if match(original,other)=="exact" else {}),
+            **({"return_days":other["return_days_by_country"][region]} if region in other.get("return_days_by_country",{}) else {}),
             "note":"Listed item price only. Verify seller, shipping, stock and checkout total."}
 
 
@@ -407,52 +411,59 @@ REVIEW_TOPICS = {
 }
 
 
+def review_sample(supplied):
+    """Bounded deduplicated sample, not an aggregate or a verified complaint."""
+    from datetime import date,timedelta
+    import hashlib
+    today=date.today()
+    rows=supplied if isinstance(supplied,list) else [supplied]
+    bodies=set();dates=[];topic_counts={}
+    for item in rows[:40]:
+        if not isinstance(item,dict) or "Review" not in types(item): continue
+        body=item.get("reviewBody")
+        if not isinstance(body,str) or not body.strip():continue
+        key=hashlib.sha256(" ".join(body[:1200].casefold().split()).encode()).digest()
+        if key in bodies:continue
+        bodies.add(key)
+        stamp=item.get("datePublished")
+        try:
+            if isinstance(stamp,str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T[^ ]{1,25})?",stamp):
+                observed=date.fromisoformat(stamp[:10])
+                if date(1995,1,1)<=observed<=today:dates.append(observed)
+        except ValueError:pass
+        raw=item.get("reviewRating",{})
+        try:
+            stars=Decimal(str(raw["ratingValue"]));top=Decimal(str(raw.get("bestRating",5)))
+            if not stars.is_finite() or not top.is_finite() or not 0<=stars<=top<=10 or top<=0 or stars/top>.4:continue
+        except (ValueError,TypeError,KeyError,InvalidOperation):continue
+        for name,pattern in REVIEW_TOPICS.items():
+            if pattern.search(body[:1200]):topic_counts[name]=topic_counts.get(name,0)+1
+    if not bodies:return {}
+    result={"sample_count":len(bodies),"dated_count":len(dates),"recent_count":sum(x>=today-timedelta(days=365) for x in dates)}
+    if dates:result.update(oldest_date=min(dates).isoformat(),newest_date=max(dates).isoformat())
+    if topic_counts:result.update(topics=[name for name in REVIEW_TOPICS if name in topic_counts],
+                                 recurring_topics=[name for name in REVIEW_TOPICS if topic_counts.get(name,0)>=2])
+    return result
+
 def _merchant_rating(soup,domain):
     candidates={}
     for row in records(soup):
         subject=row.get("itemReviewed",row)
-        if not isinstance(subject,dict) or not types(subject)&{"Organization","LocalBusiness","Store","OnlineStore"}:
-            continue
+        if not isinstance(subject,dict) or not types(subject)&{"Organization","LocalBusiness","Store","OnlineStore"}:continue
         target=subject.get("url")
         try:
-            if not isinstance(target,str) or urlsplit(target).scheme not in ("http","https") or urlsplit(target).username is not None or urlsplit(target).password is not None or hostname(target)!=domain:
-                continue
-        except ValueError:
-            continue
+            if not isinstance(target,str) or urlsplit(target).scheme not in ("http","https") or urlsplit(target).username is not None or urlsplit(target).password is not None or hostname(target)!=domain:continue
+        except ValueError:continue
         r=rating(row) or rating(subject)
-        if not r:
-            continue
-        topics=candidates.setdefault((r["rating"],r["count"]),set())
-        # Retain only fixed topic labels from low-rated review excerpts
-        # attached to the exact organization. Never retain author or review body.
+        if not r:continue
+        key=(r["rating"],r["count"],r["count_kind"])
+        rows=candidates.setdefault(key,[])
         supplied=subject.get("review",row.get("review",[]))
-        if isinstance(supplied,dict):
-            supplied=[supplied]
-        if not isinstance(supplied,list):
-            continue
-        for item in supplied[:20]:
-            if not isinstance(item,dict) or "Review" not in types(item):
-                continue
-            raw=item.get("reviewRating",{})
-            try:
-                stars=Decimal(str(raw["ratingValue"]))
-                top=Decimal(str(raw.get("bestRating",5)))
-                if not stars.is_finite() or not top.is_finite() or not 0<=stars<=top<=10 or top<=0 or stars/top>.4:
-                    continue
-            except (ValueError,TypeError,KeyError,InvalidOperation):
-                continue
-            body=item.get("reviewBody")
-            if isinstance(body,str):
-                topics.update(key for key,pattern in REVIEW_TOPICS.items() if pattern.search(body[:1200]))
-    # Identical repeated structured data is normal; contradictory aggregate
-    # values from the same page cannot be selected by convenience.
-    if len(candidates)!=1:
-        return None
-    (value,count),topics=next(iter(candidates.items()))
-    result={"rating":value,"count":count}
-    if topics:
-        result["topics"]=[name for name in REVIEW_TOPICS if name in topics]
-    return result
+        if isinstance(supplied,dict):supplied=[supplied]
+        if isinstance(supplied,list):rows.extend(supplied[:20])
+    if len(candidates)!=1:return None
+    (value,count,kind),rows=next(iter(candidates.items()))
+    return {"rating":value,"count":count,"count_kind":kind,**review_sample(rows)}
 
 
 def marketplace_feedback(evidence, domain, blocked):
@@ -647,16 +658,9 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
         if row.get("observed_at"):
             facts.append("Previously verified public reference. The current page was checked again where possible.")
         if check and check.get("rating") is not None:
-            vote={key:check[key] for key in ("kind","source_host","url","rating","count")}
-            if check.get("topics"):
-                vote["topics"]=check["topics"]
+            vote,review_facts=published_review(check)
             reviews.append(vote)
-            if vote["kind"]=="website" and publisher(vote["source_host"]) in REVIEW_AGGREGATORS:
-                vote["source_kind"]="rating_directory"
-                facts.append("This third-party rating directory may republish other review samples. Its independence and review authenticity are unverified.")
-            facts.append(f'Published rating {vote["rating"]:.1f}/5 from {vote["count"]} ratings or reviews. Not independently audited.')
-            if vote.get("topics"):
-                facts.append("Low-rated published review excerpts mention: "+", ".join(vote["topics"])+". This is a sample of reported experiences, not verified complaints or representative of all purchases.")
+            facts.extend(review_facts)
         if check and check["kind"]=="product":
             if check["match"]=="exact":
                 facts.append("Matching product identifiers on the page.")
@@ -664,10 +668,12 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
                 # A supplier/wholesale lead is not a single-item retail offer.
                 wholesale=bool(re.search(r"\b(?:wholesale|MOQ|minimum order|bulk quantity)\b",row["title"]+" "+row["snippet"],re.I))
                 if wholesale:
+                    for key in ("shipping_rate","listed_delivery_total","delivery_comparison","delivery_saving","return_days"):row_listing.pop(key,None)
                     row_listing["listed_saving"]=None
                     row_listing["note"]="Possible trade or wholesale listing. Minimum quantity and shipping may differ; not a verified retail comparison."
                     facts.append("Possible wholesale listing; not a comparable retail price.")
                 listings.append(row_listing)
+                if not wholesale:facts.extend(delivery_facts(row_listing))
                 found=None if wholesale else comparable_offer(p,check["product"],check["url"])
                 if found:
                     offers.append(found)
@@ -685,12 +691,46 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
     return evidence,reviews,sorted(offers,key=lambda x:Decimal(x["price"])),possible,listings
 
 
+def published_review(check):
+    """Consistent provenance for initial and follow-up exact review observations."""
+    vote={key:check[key] for key in ("kind","source_host","url","rating","count")}
+    for field in ("count_kind","sample_count","dated_count","recent_count","oldest_date","newest_date","topics","recurring_topics"):
+        if field in check: vote[field]=check[field]
+    host=publisher(vote["source_host"])
+    facts=[]
+    if host in REVIEW_AGGREGATORS:
+        vote["source_kind"]="rating_directory"
+        facts.append("This third-party rating directory may republish other review samples. Its independence and review authenticity are unverified.")
+    else:
+        vote["source_kind"]="review_publisher" if host in REVIEW_PUBLISHERS else ("retailer_listing_rating" if vote["kind"]=="product" else "published_rating")
+    facts.append(f'Published rating {vote["rating"]:.1f}/5 from {vote["count"]} {vote.get("count_kind","ratings or reviews")}. Not independently audited.')
+    if vote.get("sample_count"):
+        facts.append(f'{vote["sample_count"]} distinct published excerpts read; {vote["dated_count"]} have a usable publication date, {vote["recent_count"]} within the past year. These are not the aggregate sample.')
+    if vote.get("topics"):
+        facts.append("Low-rated published review excerpts mention: "+", ".join(vote["topics"])+". This is a sample of reported experiences, not verified complaints or representative of all purchases.")
+    if vote.get("recurring_topics"):
+        facts.append("Repeated issues in distinct low-rated excerpts: "+", ".join(vote["recurring_topics"])+". Not a verified or representative complaint rate.")
+    return vote,facts
+
+
+def delivery_facts(record):
+    facts=[]
+    if record.get("listed_delivery_total"):
+        facts.append(f'Listed item plus delivery subtotal: {record["currency"]} {record["listed_delivery_total"]}; taxes, duties and checkout not verified.')
+        state=record.get("delivery_comparison")
+        if state in ("lower","higher","same"):
+            facts.append("The same-market published item-plus-delivery subtotal is "+state+" than the original listing's subtotal." if state!="same" else "The same-market published item-plus-delivery subtotal equals the original listing's subtotal.")
+    if record.get("return_days"):
+        facts.append(f'The seller publishes a {record["return_days"]}-day return window for this shopping country; conditions remain unverified.')
+    return facts
+
+
 def review_votes(votes,kind):
     unique={}
     for row in votes:
         if row.get("kind")==kind and isinstance(row.get("source_host"),str) and row["source_host"]:
             unique.setdefault(publisher(row["source_host"]),row)
-    if kind=="website":
+    if kind in ("website","product"):
         original={host:row for host,row in unique.items() if host not in REVIEW_AGGREGATORS}
         if original:
             unique=original
@@ -718,7 +758,7 @@ def _rating(votes,kind):
     score=round(sum(values)/len(values)*20)
     return {"score":score,"label":"Mostly positive" if score>=75 else "Mixed" if score>=50 else "Mostly negative",
             "confidence":"Moderate" if max(values)-min(values)<=1 else "Low","sources":len(rows),
-            "detail":"Published review ratings from separate sites. Publisher independence and review authenticity are not verified."}
+            "detail":"Published ratings from separate sites. Publisher independence, possible syndicated samples and review authenticity are not verified."}
 
 
 def assessment(evidence,p,reviews,offers=None,possible=None,listings=None,region="NZ",*,region_source="selected"):
@@ -734,7 +774,7 @@ def assessment(evidence,p,reviews,offers=None,possible=None,listings=None,region
     product_rating=_rating(reviews,"product")
     if not p:
         product_rating["detail"]="No single identifiable product listing was confirmed."
-    product_rating["listing"]=({k:p[k] for k in ("name","brand","mpn","gtin","sku","identity_basis","price","currency","stock","published_rating","variants","condition","listing_context") if k in p} if p else None)
+    product_rating["listing"]=({**{k:p[k] for k in ("name","brand","mpn","gtin","sku","identity_basis","price","currency","stock","published_rating","variants","condition","listing_context") if k in p},**commerce.delivered(p,region),**({"return_days":p["return_days_by_country"][region]} if region in p.get("return_days_by_country",{}) else {})} if p else None)
     signals={signal for row in evidence for signal in row.get("signals",[])}
     warnings=[]
     if "active_scan_concern" in signals:
@@ -755,7 +795,7 @@ def assessment(evidence,p,reviews,offers=None,possible=None,listings=None,region
     if website["label"]=="Dangerous link":
         advice="Avoid opening this link or paying. If you already paid, contact your payment provider."
     elif website["score"] is not None and website["score"]<75:
-        advice="Read recent customer complaints and check the seller's refund policy and payment protection."
+        advice="Read published customer complaints and check the seller's refund policy and payment protection."
     elif offers:
         advice="Compare total prices, shipping, seller and returns before choosing an offer."
     return {"website":website,"product":product_rating,"offers":offers or [],"possible_matches":possible or [],

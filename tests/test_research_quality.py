@@ -52,9 +52,9 @@ class QualityTests(unittest.TestCase):
             shopping={"mode":"product","website":{},"product":{"applicable":True,"listing":listing},
                       "reviews":[],"listings":[row],"offers":[proposed]}
             return findings.summary(shopping,[],grades.assess(shopping,[]))
-        self.assertIn("lower listed price",result(alt,offer))
+        self.assertIn("lower listed item price",result(alt,offer))
         self.assertIn("delivered cost",result(alt,offer))
-        self.assertIn("lower listed price",result({**alt,"region":"unknown"},offer))
+        self.assertIn("lower listed item price",result({**alt,"region":"unknown"},offer))
         for row,proposed,listing in (
                 ({**alt,"candidate":True},offer,original),
                 ({**alt,"price":None},offer,original),
@@ -67,7 +67,7 @@ class QualityTests(unittest.TestCase):
                 (alt,{**offer,"saving":"100.00"},original),
                 (alt,offer,{**original,"price":None}),
                 (alt,offer,None)):
-            self.assertNotIn("lower listed price",result(row,proposed,listing))
+            self.assertNotIn("lower listed item price",result(row,proposed,listing))
 
     def test_more_specific_negative_review_topics_from_exact_low_rated_reviews(self):
         row=review_row()

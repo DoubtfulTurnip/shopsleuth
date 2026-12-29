@@ -658,6 +658,8 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     if recall_signals.intersection({"verified_product_recall","possible_product_recall"}):
         shopping["warnings"].append("An official product recall notice may apply. Check its exact batch, model and jurisdiction before buying or using the product.")
     shopping["merchant"]=merchant_details
+    from . import public_advisories
+    shopping["consumer_help"]=public_advisories.consumer_help(region)
     domain_context.corporate_comparison(evidence,merchant_details)
     shopping["trust"]=trust.assessment(evidence,merchant_details,shopping["website"])
     shopping["coverage"].update(merchant_identity=merchant_details["identity"]["status"]=="reported",
@@ -701,7 +703,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         decision={"label":"Avoid this link","confidence":"High","detail":"A configured safety source reported this exact link."}
     elif concern or conflict or registration_concern or decision_ids or trust.review_concern(shopping):
         decision={"label":"Check carefully","confidence":"Moderate" if concern or conflict or registration_concern else "Low",
-                  "detail":("Published customer reviews suggest checking recent complaints and buyer protection. This is not evidence that a business is a scam."
+                  "detail":("Published customer reviews suggest checking published complaints and buyer protection. This is not evidence that a business is a scam."
                             if not (concern or conflict or registration_concern or decision_ids) else
                             "There are concerns or conflicting signals. Check the actual seller and buyer protection before paying.")}
     elif any("merchant_directory_match" in row.get("signals",[]) for row in evidence) or shopping["trust"]["identity"]["status"]=="corroborated" or (merchant_details["identity"]["status"]=="reported" and (merchant_details["identity"]["names"] or merchant_details["coverage"]["registry_verified"])) or merchant_details["history"]["status"]=="reported" or shopping["website"]["sources"] or shopping["product"]["sources"]:

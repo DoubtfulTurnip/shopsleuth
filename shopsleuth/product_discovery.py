@@ -443,16 +443,18 @@ def followup_identified(url,p,blocked,settings,*,region="WORLD",focus=(),existin
             if check and check.get("match")=="exact":
                 verified=check["product"]
                 if check.get("rating") is not None:
-                    vote={k:check[k] for k in ("kind","source_host","url","rating","count")}
+                    vote,review_facts=research.published_review(check)
                     reviews.append(vote)
-                    facts.append(f'Published rating {vote["rating"]:.1f}/5 from {vote["count"]} ratings or reviews. Not independently audited.')
+                    facts.extend(review_facts)
                 facts.append("Matching product identifiers on the page.")
                 listing=research.listing_record(p,verified,check["url"],region)
                 if WHOLESALE.search(row["title"]+" "+row["snippet"]):
+                    for key in ("shipping_rate","listed_delivery_total","delivery_comparison","delivery_saving","return_days"):listing.pop(key,None)
                     listing["listed_saving"]=None
                     listing["note"]="Possible trade or wholesale listing; not a verified retail price comparison."
                     facts.append("Possible wholesale listing; not a comparable retail price.")
                 else:
+                    facts.extend(research.delivery_facts(listing))
                     offer=research.comparable_offer(p,verified,check["url"])
                     if offer:
                         offers.append(offer)
