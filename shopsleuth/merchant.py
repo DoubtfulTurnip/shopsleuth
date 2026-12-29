@@ -61,6 +61,28 @@ def _context(tag):
         return _paragraph(p)
     return ""
 
+def marketplace_links(soup,page_url):
+    """Only explicit visible retailer claims that purchases cover its store."""
+    path=urlsplit(page_url).path
+    if path not in ("","/") and not (IDENTITY_PATH.search(path) or POLICY_PATH.search(path)):
+        return []
+    found=set()
+    for anchor in soup.find_all("a",href=True,limit=600):
+        label=_paragraph(anchor)
+        context=_context(anchor)
+        url=anchor.get("href","")
+        try:
+            parsed=urlsplit(url)
+            if (parsed.scheme!="https" or research.hostname(url)!="trademe.co.nz" or not research.safe_public_url(url)
+                    or not re.fullmatch(r"/a/marketplace/stores/[A-Za-z0-9_-]{1,80}/?",parsed.path)):
+                continue
+        except ValueError:
+            continue
+        if re.search(r"\b(?:our|we (?:sell|trade)|purchases? (?:made|from)|returns policy)\b",context,re.I) and re.search(r"\bTrade Me (?:store|shop)\b",label,re.I):
+            found.add(url)
+    return sorted(found) if len(found)==1 else []
+
+
 def _safe_text(value):
     if PERSONAL_DETAIL.search(value):
         return ""
@@ -645,6 +667,9 @@ def _read(url,own,domain,blocked,*,follow=False):
                     return _read(next_url,False,domain,blocked)
     except Exception:
         return None
+    linked_marketplaces=marketplace_links(soup,final) if own else []
+    if linked_marketplaces:
+        facts.append("The retailer links its own marketplace storefront from this page.")
     if not facts and (numbers or registry_claims.get("ids") or registry_claims.get("names")):
         facts=["The page publishes a business name or registration identifier; it has not yet been independently confirmed."]
     if not facts:
@@ -653,7 +678,7 @@ def _read(url,own,domain,blocked,*,follow=False):
             "url":final,"facts":facts+["Published claims, not independent confirmation of ownership or reliability."],
             "signals":signals,"merchant_names":names,"merchant_nzbns":numbers,"_registry_claims":registry_claims,
             "merchant_source_level":"official_record" if authority_names else "retailer_disclosure" if own else "external_disclosure",
-            "merchant_authority_names":sorted(authority_names)}
+            "merchant_authority_names":sorted(authority_names),"_marketplace_links":linked_marketplaces}
 
 def collect(url,blocked,settings,focus,allow_own,*,existing=(),actions_done=None):
     # Only configured fixed SearXNG. Never use paid Brave for additional

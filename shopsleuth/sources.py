@@ -211,13 +211,13 @@ def synthesis(evidence, deadline=15, *, settings=None, budget_fraction=1, diagno
     # Prioritize the most actionable directly observed facts, then bounded
     # unverified leads. Source text remains untrusted, never a tool instruction.
     def priority(item):
-        if set(item.get("signals",[])).intersection({"verified_threat","verified_product_recall","possible_product_recall","registry_domain_match","merchant_domain_corroborated","active_scan_concern","redirected_host","unencrypted_page","registry_registration_concern"}):
+        if item.get("consumer_advisory") or set(item.get("signals",[])).intersection({"verified_threat","verified_product_recall","possible_product_recall","registry_domain_match","merchant_domain_corroborated","active_scan_concern","redirected_host","unencrypted_page","registry_registration_concern"}):
             return 0
         if item.get("source","").startswith("Retailer website") or any(s.startswith("merchant_") or s=="registry_record_found" for s in item.get("signals",[])):
             return 1
         facts=" ".join(item.get("facts", []))
         if ("Matching product identifiers" in facts or "Published rating " in facts
-                or item.get("source") in ("Independent product candidate","Public community discussion")):
+                or item.get("source") in ("Independent product candidate","Public community discussion","Associated marketplace seller feedback")):
             return 2
         if ("Possible shared model" in facts or "Search result mentions an identifier" in facts
                 or item.get("source") in ("Unverified product discovery lead","Unverified merchant identity lead","Independent product reference")):
@@ -554,10 +554,11 @@ def _validated_explanation(content, evidence, grades=None):
         answer = json.loads(fenced.group(1) if fenced else content, object_pairs_hook=strict_object)
     except (ValueError, TypeError, RecursionError):
         return None
-    fields = {"summary","evidence_ids","grade"} if grades is not None else {"summary","evidence_ids"}
+    grade_fields = grades if isinstance(grades, dict) else {"grade": grades} if grades is not None else {}
+    fields = {"summary","evidence_ids",*grade_fields}
     if not isinstance(answer, dict) or set(answer) != fields:
         return None
-    if grades is not None and (not isinstance(answer.get("grade"),str) or answer["grade"] not in grades):
+    if any(not isinstance(answer.get(key),str) or answer[key] not in allowed for key,allowed in grade_fields.items()):
         return None
     references = answer.get("evidence_ids")
     summary = answer.get("summary")
@@ -576,7 +577,7 @@ def _validated_explanation(content, evidence, grades=None):
                 return None
             if re.search(r"\b\d+(?:\.\d+)?\s*%|\b(?:guaranteed|definitely|certainly)\s+(?:safe|legitimate|fraudulent|a scam)|\b(?:is|are)\s+(?:a scam|fraudulent|safe to (?:buy|shop))\b",summary,re.I):
                 return None
-            return {"summary":summary,"evidence_ids":references,"grade":answer["grade"]}
+            return {"summary":summary,"evidence_ids":references,**{key:answer[key] for key in grade_fields}}
         return {"summary": summary, "evidence_ids": references}
     return None
 

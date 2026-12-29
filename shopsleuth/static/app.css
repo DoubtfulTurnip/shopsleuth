@@ -1029,3 +1029,21 @@ body {
 .value-lead { display:grid; gap:.15rem; padding:.5rem .65rem; border:1px solid var(--line); border-radius:.5rem; overflow-wrap:anywhere; }
 .value-lead a { font-weight:650; display:inline-flex; align-items:center; min-height:44px; }
 .value-lead small { color:var(--muted); }
+
+/* Separate scorecards: rating measures reputation; confidence is supporting context. */
+.report-summary > .rating-heading { font-size:clamp(1.3rem,2.2vw,1.8rem); margin:0 0 .15rem; }
+.reputation-grades { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.7rem; }
+.reputation-grades:has(> :only-child) { grid-template-columns:1fr; }
+.reputation-grades .grade-hero { min-width:0; grid-template-columns:4.5rem minmax(0,1fr); align-items:start; gap:.75rem; padding:.8rem; }
+.reputation-grades .grade-mark { min-height:4.5rem; }
+.reputation-grades .grade-letter { font-size:2.55rem; letter-spacing:-.055em; }
+.reputation-grades .grade-copy h3 { margin:0; font-size:1.12rem; line-height:1.2; }
+.reputation-grades .grade-copy p { font-size:.92rem; }
+.reputation-grades .grade-copy .section-label { font-size:.72rem; }
+@media (max-width:650px) {
+  .reputation-grades { grid-template-columns:1fr; gap:.5rem; }
+  .reputation-grades .grade-hero { grid-template-columns:3.8rem minmax(0,1fr); padding:.6rem; gap:.6rem; }
+  .reputation-grades .grade-mark { min-height:3.8rem; }
+  .reputation-grades .grade-letter { font-size:2.2rem; }
+}
+\n.grade-observation { font-size:.8rem; font-weight:650; color:var(--ink); overflow-wrap:anywhere; }\n
