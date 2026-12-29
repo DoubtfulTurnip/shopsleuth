@@ -13,11 +13,11 @@ from shopsleuth import grades
 def sample():
     result=copy.deepcopy(REPORT)
     result["shopping"]["mode"]="product"
-    result["shopping"]["product"].update(applicable=True,score=85,sources=2)
+    result["shopping"]["product"].update(applicable=True,score=92,sources=2,confidence="Moderate")
     result["shopping"]["trust"]={"identity":{"status":"corroborated"},"link_safety":{"status":"no_known_threat"}}
     result["shopping"]["merchant"]={"policies":{"status":"reported","source_level":"retailer"}}
-    result["buying_grade"]=grades.refine(grades.assess(result["shopping"],[]),{"grade":"B+"})
-    result["ai_explanation"]={"summary":"Independent reviews are generally positive and published business details agree. Check the named seller and refund terms before paying.","evidence_ids":["E1"],"grade":"B+"}
+    result["reputation_grades"]=grades.refine(grades.assess(result["shopping"],[]),{"website_grade":"B+","product_grade":"A-"})
+    result["ai_explanation"]={"summary":"Independent reviews are generally positive and published business details agree. Check the named seller and refund terms before paying.","evidence_ids":["E1"],"website_grade":"B+","product_grade":"A-"}
     result["ai_status"]="available"
     result["evidence"].append({"source":"Google Web Risk","url":"https://cloud.google.com/web-risk","id":"E2","facts":["The submitted URL did not match the threat categories checked."],"checked":"2026-12-29T00:00:00Z"})
     result["warning_breakdown"]=grades.breakdown(result["shopping"],result["evidence"])
@@ -76,7 +76,10 @@ def run():
                         for palette in ("sage","blue","amber","evergreen","plum"):
                             page.evaluate("([mode,palette])=>{document.documentElement.dataset.palette=palette;if(mode==='light') document.documentElement.dataset.theme=mode;else delete document.documentElement.dataset.theme}",[mode,palette])
                             page.evaluate("data=>showReport(data,null)",report)
-                            expect(page.locator(".grade-letter")).to_have_text("B+")
+                            expect(page.locator(".grade-letter")).to_have_text(["B+","A-"])
+                            expect(page.get_by_text("Website reputation",exact=True)).to_be_visible()
+                            expect(page.get_by_text("Product reputation",exact=True)).to_be_visible()
+                            expect(page.locator(".grade-meta").first).to_contain_text("Confidence: Moderate")
                             expect(page.get_by_role("heading",name="AI assessment")).to_be_visible()
                             expect(page.locator(".warning-bar")).to_have_count(6)
                             expect(page.get_by_text("View all sources",exact=True)).to_be_visible()
@@ -101,8 +104,9 @@ def run():
                 incomplete["shopping"]["listings"]=[{"name":"Example kettle - matte black","retailer":"maker.example","url":"https://maker.example/kettle","candidate":True,"price":None,"currency":None,"region":"unknown"}]
                 incomplete["shopping"]["offers"]=[]
                 incomplete["shopping"]["possible_matches"]=[{"title":"Example kettle at independent shop","retailer":"other.example","url":"https://other.example/kettle","reason":"Search reference only; price and exact match unverified."}]
-                incomplete["buying_grade"]=grades.refine(grades.assess(incomplete["shopping"],[]),None)
+                incomplete["reputation_grades"]=grades.refine(grades.assess(incomplete["shopping"],[]),None)
                 incomplete["ai_explanation"]=None
+                incomplete["warning_breakdown"]=grades.breakdown(incomplete["shopping"],incomplete["evidence"])
                 page.evaluate("data=>showReport(data,null)",incomplete)
                 expect(page.locator(".value-section").get_by_text("Example kettle - matte black",exact=True)).to_be_visible(timeout=2500)
                 expect(page.locator(".value-section").get_by_text("Price not confirmed",exact=True)).to_be_visible()
@@ -116,23 +120,42 @@ def run():
                 page.evaluate("delete document.documentElement.dataset.theme")
                 page.locator("#report").screenshot(path=str(output/"unpriced-candidate-mobile.png"),animations="disabled")
                 page.set_viewport_size({"width":1440,"height":844})
-                risk=copy.deepcopy(report);risk["buying_grade"]=grades.refine(grades.assess({"trust":{"link_safety":{"status":"known_threat"}}},[]),None)
+                risk=copy.deepcopy(report);risk["shopping"]["product"]["listing"]=None; risk["reputation_grades"]=grades.refine(grades.assess({**risk["shopping"],"trust":{"link_safety":{"status":"known_threat"}}},[]),None)
                 risk["recommendation"]="Avoid";risk["summary"]="A known-dangerous-link check flagged the address."
                 risk["evidence"][-1]["signals"]=["verified_threat"]
                 risk["evidence"][-1]["facts"]=["The submitted URL matched: malware."]
                 risk["warning_breakdown"]=grades.breakdown(risk["shopping"],risk["evidence"])
                 page.evaluate("data=>showReport(data,null)",risk)
-                expect(page.locator(".grade-letter")).to_have_text("F")
+                expect(page.locator(".grade-letter")).to_have_text(["F","-"])
                 expect(page.get_by_role("heading",name="AI assessment")).to_have_count(0)
                 expect(page.locator(".value-section")).to_have_count(0)
                 expect(page.locator(".warning-bar").filter(has_text="Malware")).to_have_attribute("data-level","high")
                 page.locator("#report").screenshot(path=str(output/"danger.png"),animations="disabled")
-                unknown=copy.deepcopy(report);unknown["buying_grade"]=grades.refine(grades.assess({"trust":{}},[]),None)
+                unknown=copy.deepcopy(report);unknown["shopping"]["website"]={};unknown["shopping"]["product"]={"applicable":True,"listing":None};unknown["reputation_grades"]=grades.refine(grades.assess(unknown["shopping"],[]),None)
                 unknown["ai_explanation"]=None;unknown["ai_status"]="unavailable"
+                unknown["warning_breakdown"]=grades.breakdown(unknown["shopping"],unknown["evidence"])
                 page.evaluate("data=>showReport(data,null)",unknown)
-                expect(page.locator(".grade-letter")).to_have_text("—")
-                expect(page.get_by_role("heading",name="Not enough information")).to_be_visible()
+                expect(page.locator(".grade-letter")).to_have_text(["-","-"])
+                expect(page.get_by_role("heading",name="Not enough information",exact=True)).to_be_visible()
                 page.locator("#report").screenshot(path=str(output/"unknown.png"),animations="disabled")
+                homepage=copy.deepcopy(report)
+                homepage["shopping"]["mode"]="merchant"
+                homepage["shopping"]["product"]["applicable"]=False
+                homepage["reputation_grades"]=grades.refine(grades.assess(homepage["shopping"],[]),{"website_grade":"B+"})
+                homepage["ai_explanation"]=None
+                homepage["warning_breakdown"]=grades.breakdown(homepage["shopping"],homepage["evidence"])
+                page.evaluate("data=>showReport(data,null)",homepage)
+                expect(page.locator(".grade-letter")).to_have_text("B+")
+                expect(page.get_by_text("Product reputation",exact=True)).to_have_count(0)
+                expect(page.get_by_text("Product reviews",exact=True)).to_have_count(0)
+                page.locator("#report").screenshot(path=str(output/"homepage.png"),animations="disabled")
+                historical=copy.deepcopy(report)
+                historical.pop("reputation_grades")
+                historical["buying_grade"]={"grade":"A","label":"Old evidence grade"}
+                historical["ai_explanation"]=None
+                page.evaluate("data=>showReport(data,null)",historical)
+                expect(page.locator(".grade-letter")).to_have_count(0)
+                expect(page.get_by_text("This older report predates separate website and product ratings.",exact=False)).to_be_visible()
                 assert not errors,errors
                 browser.close()
         finally: server.shutdown()

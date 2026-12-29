@@ -690,7 +690,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     ai_options={"settings":settings}
     if not matched and sources.ai_configured(settings): report_phase("ai")
     if sources.ai_configured(settings):
-        ai_options["grade_context"]={**grade_base, "scope":shopping["mode"]}
+        ai_options["grade_context"]={**grade_base, "scope":shopping["mode"], "allowed":grades.allowed_fields(grade_base)}
         ai_options["diagnostics"]=ai_diagnostics
         if ai_usage is not None: ai_options["usage"]=ai_usage
     if plan_attempted:
@@ -737,7 +737,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         "recommendation": "Avoid" if matched else "Caution" if concern or registration_concern or recall_signals.intersection({"verified_product_recall","possible_product_recall"}) else "Insufficient information",
         "confidence": "High" if matched else shopping["website"]["confidence"],
         "summary": summary,
-        "decision":decision,"buying_grade":grade,"warning_breakdown":grades.breakdown(shopping,evidence),"ai_explanation": commentary, "ai_status":ai_status,"ai_reason":ai_reason,"research_plan_status":"available" if ai_focus else "unavailable" if plan_attempted else "skipped" if matched else "not_needed" if sources.ai_configured(settings) else "not_configured",
+        "decision":decision,"reputation_grades":grade,"warning_breakdown":grades.breakdown(shopping,evidence),"ai_explanation": commentary, "ai_status":ai_status,"ai_reason":ai_reason,"research_plan_status":"available" if ai_focus else "unavailable" if plan_attempted else "skipped" if matched else "not_needed" if sources.ai_configured(settings) else "not_configured",
         "research_actions_executed":sorted(set(a for a in actions_done if a in ("identity","policies","complaints","product_identity","reviews","alternatives"))), "shopping": shopping,
         "evidence": evidence, "limitations": gaps, "checked_at": int(time.time()),
     }

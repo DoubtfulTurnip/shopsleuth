@@ -612,28 +612,34 @@ function shopperBrief(parent, result, threat) {
 }
 
 
-function buyingGrade(summary, assessment) {
-  const grade = typeof assessment.grade === "string" && /^[A-F][+-]?$/.test(assessment.grade) ? assessment.grade : null;
-  const hero = append(summary, "section", "", "grade-hero");
-  hero.dataset.grade = grade ? grade[0] : "unknown";
-  const mark = append(hero,"div","","grade-mark");
-  mark.setAttribute("aria-label",grade ? "Buying grade "+grade : "Not rated");
-  append(mark,"span",grade || "—","grade-letter");
-  const copy = append(hero,"div","","grade-copy");
-  append(copy,"span",grade ? "Overall buying grade" : "Overall assessment","section-label");
-  const headline = append(copy,"h2",assessment.label || "Not enough information");
-  append(copy,"p",assessment.meaning || "We could not give this purchase a fair grade.");
-  const confidence = assessment.confidence === "High" ? "Strong evidence" : assessment.confidence === "Moderate" ? "Moderate evidence" : "Limited evidence";
-  append(copy,"small",confidence+" · "+(assessment.basis==="ai-assisted"?"AI-assisted assessment":"Evidence-based assessment"),"grade-meta");
-  const scale=append(hero,"div","","grade-scale");
-  scale.setAttribute("aria-hidden","true");
-  for (const letter of "ABCDEF") {
-    const segment=append(scale,"span",letter,"grade-segment");
-    segment.dataset.grade=letter;
-    if (grade?.[0]===letter) segment.classList.add("selected");
+function reputationGrades(parent, assessment, shopping) {
+  const heading=append(parent,"h2","Reputation ratings","rating-heading");
+  const grid=append(parent,"div","","reputation-grades");
+  const categories=[["website","Website reputation"],["product","Product reputation"]];
+  for(const [kind,title] of categories) {
+    const rating=assessment[kind];
+    if(!rating || typeof rating!=="object") continue;
+    const grade=typeof rating.grade==="string" && /^[A-F][+-]?$/.test(rating.grade) ? rating.grade : null;
+    const hero=append(grid,"section","","grade-hero");
+    hero.dataset.grade=grade ? grade[0] : "unknown";
+    hero.dataset.rating=kind;
+    const mark=append(hero,"div","","grade-mark");
+    mark.setAttribute("aria-label",grade ? title+" grade "+grade : title+" not rated");
+    append(mark,"span",grade || "-","grade-letter");
+    const copy=append(hero,"div","","grade-copy");
+    append(copy,"span",title,"section-label");
+    append(copy,"h3",grade ? rating.label : rating.label || "Not rated");
+    append(copy,"p",rating.meaning || "Not enough information to rate.");
+    const confidence=rating.confidence==="High"?"Strong":rating.confidence==="Moderate"?"Moderate":"Limited";
+    const sources=rating.sources===1?"1 review source":rating.sources>1?rating.sources+" review sources":null;
+    append(copy,"small","Confidence: "+confidence+(sources?" • "+sources:""),"grade-meta");
+    if(kind==="website" && shopping.product?.listing?.listing_context?.marketplace)
+      append(copy,"small","This rates the website, not every marketplace seller.","grade-meta");
   }
-  return headline;
+  append(parent,"small","Ratings reflect published reviews and known warnings, not a guarantee of safety.","field-help");
+  return heading;
 }
+
 
 function warningBreakdown(parent, items) {
   if (!Array.isArray(items) || !items.length) return;
@@ -740,13 +746,16 @@ function showReport(result, context) {
   report.dataset.tone = threat ? "danger" : result.decision?.label === "Check carefully" || result.recommendation === "Caution" || warningFlags.some(flag=>flags.has(flag)) ? "caution" : "neutral";
   const generalHeadline = result.shopping && result.decision?.label === "Some useful evidence" ?
     (trustDimensions(result.shopping,result.evidence).identity.status === "corroborated" ? "Shop identified; check the purchase" : "Verify the shop before buying") : "";
-  const gradeReport = result.buying_grade && typeof result.buying_grade === "object";
+  const dualReport = result.reputation_grades && typeof result.reputation_grades.website === "object";
+  const oldGrade = result.buying_grade && typeof result.buying_grade === "object";
+  const gradeReport = dualReport || oldGrade;
   if(gradeReport && result.shopping?.product?.applicable!==false && result.shopping?.mode!=="merchant") {
     const original=result.shopping?.product?.listing;
     const target=original?.name ? original.name+(original.price && original.currency?" · "+money(original.currency,original.price):"") : "Original product not confirmed";
     append(summary,"p",target,"grade-target");
   }
-  const headline = gradeReport ? buyingGrade(summary,result.buying_grade) : append(summary, "h2", reviewHeadline ? "Check customer reviews first" : threat ? "Avoid this link" : generalHeadline ? generalHeadline : result.decision?.label || (result.shopping ? (result.recommendation === "Avoid" ? "Avoid this link" : result.recommendation === "Caution" ? "Be cautious about this link" : "Check before you buy") : result.recommendation));
+  if(oldGrade && !dualReport) append(summary,"p","This older report predates separate website and product ratings. Check again for the new ratings.","field-help");
+  const headline = dualReport ? reputationGrades(summary,result.reputation_grades,result.shopping) : append(summary, "h2", reviewHeadline ? "Check customer reviews first" : threat ? "Avoid this link" : generalHeadline ? generalHeadline : result.decision?.label || (result.shopping ? (result.recommendation === "Avoid" ? "Avoid this link" : result.recommendation === "Caution" ? "Be cautious about this link" : "Check before you buy") : result.recommendation));
   headline.id = "headline";
   headline.tabIndex = -1;
   const safetyConcern = threat || result.recommendation === "Caution" ||
@@ -779,7 +788,7 @@ function showReport(result, context) {
   }
   if (result.shopping && gradeReport) {
     const review = append(summary,"section","","grade-review");
-    const validNewAi = typeof aiSummary==="string" && result.ai_explanation?.grade && !safetyConcern &&
+    const validNewAi = typeof aiSummary==="string" && (dualReport ? result.ai_explanation?.website_grade : result.ai_explanation?.grade) && !safetyConcern &&
       !/[$€£]|\b(?:NZD|AUD|USD|GBP|EUR|CNY|CAD|JPY)\b/i.test(aiSummary) && (!originalUnconfirmed || /(?:not|couldn.t|unable|unconfirmed|cannot) (?:[^.]{0,50})?(?:confirm|verify|establish|identify|verified|confirmed)/i.test(aiSummary));
     append(review,"h3",validNewAi ? "AI assessment" : "Evidence summary");
     append(review,"p",validNewAi ? aiSummary : safeSummary);

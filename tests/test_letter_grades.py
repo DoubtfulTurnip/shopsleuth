@@ -10,37 +10,102 @@ def report(identity="unknown", risk="unavailable", score=None, count=0, policies
             "merchant":{"policies":{"source_level":"retailer" if policies else "", "status":"reported" if policies else "unknown"}}}
 
 class GradeTests(unittest.TestCase):
-    def test_clean_security_alone_cannot_rate_shop(self):
-        self.assertIsNone(grades.assess(report(risk="no_known_threat"), [])["grade"])
-    def test_proven_threat_overrides_good_reviews(self):
-        r=report("corroborated","known_threat",96,3,True)
-        self.assertEqual(grades.assess(r,[{"signals":["verified_threat"]}])["grade"],"F")
-    def test_grade_requires_multiple_distinct_dimensions(self):
-        r=report("corroborated","no_known_threat",92,3,True)
-        self.assertEqual(grades.assess(r,[])["grade"],"A")
-        self.assertNotEqual(grades.assess(report("unknown","no_known_threat",92,3,True),[])["grade"],"A")
-    def test_safety_and_missing_product_cannot_be_overruled(self):
-        r=report("corroborated","no_known_threat",92,3,True)
-        r["product"]={"applicable":True,"listing":None}
-        self.assertEqual(grades.assess(r,[])["grade"],"C")
-        self.assertEqual(grades.assess(r,[{"signals":["verified_product_recall"]}])["grade"],"E")
-    def test_marketplace_platform_rating_does_not_verify_item_seller(self):
-        r=report("corroborated","no_known_threat",92,3,True)
-        r["product"]={"applicable":True,"listing":{"listing_context":{"marketplace":True,"seller":"Seller A"}},"score":90,"sources":2}
-        self.assertEqual(grades.assess(r,[])["grade"],"C")
-    def test_ai_can_refine_only_approved_grade(self):
-        base=grades.assess(report("corroborated","no_known_threat",85,2,True),[])
-        self.assertEqual(grades.refine(base,{"grade":"B+"})["grade"],"B+")
-        self.assertEqual(grades.refine(base,{"grade":"A+"})["grade"],"B")
-        self.assertEqual(grades.refine(grades.assess(report(),[]),{"grade":"F"})["grade"],None)
+    def test_no_reputation_evidence_is_unrated_even_when_identity_corroborated(self):
+        for identity in ("unknown","corroborated"):
+            found=grades.assess(report(identity,"no_known_threat",None,0,True),[])
+            self.assertIsNone(found["website"]["grade"])
+            self.assertIsNone(found["product"])
+
+    def test_single_rating_measures_reputation_not_coverage(self):
+        for stars,expected in ((4.5,"A"),(2.1,"D")):
+            data=report(count=1)
+            data["reviews"]=[{"kind":"website","rating":stars,"count":100,"source_host":"review.example"}]
+            rated=grades.assess(data,[])["website"]
+            self.assertEqual(rated["grade"],expected)
+            self.assertEqual(rated["confidence"],"Low")
+            self.assertEqual(rated["sources"],1)
+
+    def test_product_and_website_grades_are_independent(self):
+        data=report("corroborated","no_known_threat",92,3,True)
+        data["product"]={"applicable":True,"listing":{"name":"Test lamp"},"score":42,"sources":2,"confidence":"Moderate"}
+        grades_found=grades.assess(data,[])
+        self.assertEqual(grades_found["website"]["grade"],"A")
+        self.assertEqual(grades_found["product"]["grade"],"D")
+        data["product"]["listing"]=None
+        self.assertIsNone(grades.assess(data,[])["product"]["grade"])
+
+    def test_single_identified_product_rating_does_not_grade_website(self):
+        data=report()
+        data["product"]={"applicable":True,"listing":{"name":"Test lamp"},"sources":1}
+        data["reviews"]=[{"kind":"product","rating":4.5,"count":30,"source_host":"review.example"}]
+        result=grades.assess(data,[])
+        self.assertIsNone(result["website"]["grade"])
+        self.assertEqual(result["product"]["grade"],"A")
+        self.assertEqual(result["product"]["confidence"],"Low")
+
+    def test_product_review_bar_does_not_rate_unconfirmed_original(self):
+        data=report()
+        data["product"]={"applicable":True,"listing":None,"score":90,"sources":2}
+        result={r["name"]:r for r in grades.breakdown(data,[])}
+        self.assertEqual(result["Product reviews"]["level"],"unknown")
+
+    def test_non_reputation_signals_never_rate_a_shop(self):
+        data=report("corroborated","no_known_threat",None,0,True)
+        self.assertIsNone(grades.assess(data,[{"signals":["recent_domain","merchant_directory_match","registry_domain_match"]}])["website"]["grade"])
+
+    def test_known_danger_does_not_rate_unidentified_product(self):
+        data=report("corroborated","known_threat",96,3,True)
+        data["product"]={"applicable":True,"listing":None,"score":90,"sources":2}
+        result=grades.assess(data,[{"signals":["verified_threat"]}])
+        self.assertEqual(result["website"]["grade"],"F")
+        self.assertIsNone(result["product"]["grade"])
+
+    def test_exact_recall_affects_product_only(self):
+        data=report("corroborated","no_known_threat",92,3,True)
+        data["product"]={"applicable":True,"listing":{"name":"Test lamp"},"score":90,"sources":2}
+        result=grades.assess(data,[{"signals":["verified_product_recall"]}])
+        self.assertEqual(result["website"]["grade"],"A")
+        self.assertEqual(result["product"]["grade"],"F")
+        self.assertEqual(result["product"]["allowed"],["F"])
+
+    def test_unknown_product_cannot_borrow_candidate_reputation_or_recall(self):
+        data=report()
+        data["product"]={"applicable":True,"listing":None,"score":95,"sources":2}
+        data["listings"]=[{"candidate":True,"name":"Other lamp"}]
+        self.assertIsNone(grades.assess(data,[{"signals":["verified_product_recall"]}])["product"]["grade"])
+
+    def test_conflicting_identity_warning_not_proof_of_fraud(self):
+        data=report("conflicting","no_known_threat",92,3,True)
+        grade=grades.assess(data,[])["website"]
+        self.assertEqual(grade["grade"],"D")
+        self.assertNotIn("scam", grade["meaning"].lower())
+        self.assertEqual(grade["allowed"],["D"])
+
+    def test_ai_can_refine_only_each_approved_grade(self):
+        data=report(score=85,count=2)
+        data["product"]={"applicable":True,"listing":{"name":"Test lamp"},"score":60,"sources":2}
+        base=grades.assess(data,[])
+        result=grades.refine(base,{"website_grade":"B+","product_grade":"C-"})
+        self.assertEqual(result["website"]["grade"],"B+")
+        self.assertEqual(result["product"]["grade"],"C-")
+        rejected=grades.refine(base,{"website_grade":"A+","product_grade":"F"})
+        self.assertEqual(rejected["website"]["grade"],"B")
+        self.assertEqual(rejected["product"]["grade"],"C")
+        self.assertIsNone(grades.refine(grades.assess(report(),[]),{"website_grade":"F"})["website"]["grade"])
+
     def test_forum_anecdotes_never_rate_without_corroboration(self):
-        self.assertIsNone(grades.assess(report(),[{"source":"Public community discussion","facts":["Unverified experience."],"signals":[]}])["grade"])
-    def test_grade_response_schema_rejects_arbitrary_grade(self):
+        self.assertIsNone(grades.assess(report(),[{"source":"Public community discussion","facts":["Unverified experience."],"signals":[]}])["website"]["grade"])
+
+    def test_grade_response_schema_rejects_arbitrary_or_missing_grade(self):
         evidence=[{"id":"E1","facts":["fixture"]}]
-        self.assertEqual(sources._validated_explanation('{"summary":"Read the buyer terms.","evidence_ids":["E1"],"grade":"B+"}',evidence,["B-","B","B+"])["grade"],"B+")
-        self.assertIsNone(sources._validated_explanation('{"summary":"Shop is perfect.","evidence_ids":["E1"],"grade":"A+"}',evidence,["B-","B","B+"]))
-        self.assertIsNone(sources._validated_explanation('{"summary":"This is definitely safe.","evidence_ids":["E1"],"grade":"B+"}',evidence,["B-","B","B+"]))
-        self.assertIsNone(sources._validated_explanation('{"summary":"There is a 12% risk.","evidence_ids":["E1"],"grade":"B+"}',evidence,["B-","B","B+"]))
+        allowed={"website_grade":["B-","B","B+"],"product_grade":["unrated"]}
+        good='{"summary":"Read the buyer terms.","evidence_ids":["E1"],"website_grade":"B+","product_grade":"unrated"}'
+        self.assertEqual(sources._validated_explanation(good,evidence,allowed)["website_grade"],"B+")
+        self.assertIsNone(sources._validated_explanation(good.replace("B+","A+"),evidence,allowed))
+        self.assertIsNone(sources._validated_explanation(good.replace("unrated","F"),evidence,allowed))
+        self.assertIsNone(sources._validated_explanation(good.replace(',"product_grade":"unrated"',''),evidence,allowed))
+        self.assertIsNone(sources._validated_explanation(good.replace("Read the buyer terms.","This is definitely safe."),evidence,allowed))
+        self.assertIsNone(sources._validated_explanation(good.replace("Read the buyer terms.","There is a 12% risk."),evidence,allowed))
 
 class CommunityResearchTests(unittest.TestCase):
     @patch.object(research.searx,"enabled",return_value=True)

@@ -94,11 +94,12 @@ def choice_schema(field, allowed):
 
 def explanation_schema(ids, grades=None):
     if grades is not None:
+        grade_fields = grades if isinstance(grades, dict) else {"grade": grades}
         return {"type":"object","properties":{
             "summary":{"type":"string","maxLength":480},
             "evidence_ids":{"type":"array","items":{"type":"string","enum":list(ids)}},
-            "grade":{"type":"string","enum":list(grades)}},
-            "required":["summary","evidence_ids","grade"],"additionalProperties":False}
+            **{key:{"type":"string","enum":list(values)} for key,values in grade_fields.items()}},
+            "required":["summary","evidence_ids",*grade_fields],"additionalProperties":False}
     return {"type": "object", "properties": {
         "summary": {"type": "string", "maxLength": 260, "description": "One short sentence, ideally 120-180 characters. Explain the single most useful observation or contradiction."},
         "evidence_ids": {"type": "array", "items": {"type": "string", "enum": list(ids)}}
@@ -112,12 +113,14 @@ def summary_messages(data, *, repair=False, allowed_ids=(), grade_context=None):
              " Give a concise, useful buying assessment in two or three short plain-English sentences (maximum 480 characters). "
              "Synthesize the most significant independent evidence, explain the main strength or concern, and state what is missing if relevant. End with one practical next step. "
              "Weigh verified source content more strongly than anecdotes or search leads; community discussions are unverified experiences, never facts about fraud or representative ratings. "
-             "Use only a grade from the supplied allowed list; plus/minus distinguishes nuance within the approved evidence tier, never upgrades the tier. 'unrated' means insufficient evidence, not low reputation. "
-             "Do not claim a purchase is safe, a shop is a scam, or authenticate reviews. Do not quote prices or numerical scores; those appear separately. If a directly read possible product or a published business relationship is useful, name it as a lead, never a confirmed original listing or confirmed operator. "
-             "Do not use evidence IDs, URLs, markdown or raw citations in the prose; return one to four actual supporting evidence IDs separately. "
+             "The website grade rates actual shop reputation and the product grade rates only the identified original product quality/reputation, not evidence coverage. "
+             "Choose each permitted value independently. Plus/minus means nuance in reputation, never source quantity. No rating from absence of information, threat non-matches, registration alone, snippets or unrelated alternatives. "
+             "Never soften a verified threat or recall. Unrated means insufficient reputation information, not a poor grade. Do not claim a purchase is safe or a shop is a scam. "
+             "Do not quote prices or numerical scores, assert unconfirmed product identity, or claim reviews are authenticated. "
+             "End with one practical next step. Cite one to four actual supporting IDs separately; no IDs, URLs, markdown or raw citations in prose. "
              "Do not use prior knowledge as fact. If a direct source is unavailable, say so. "
-             "Return exactly a JSON object with summary, evidence_ids and grade. "
-             + ("Repair: shorten the summary and choose only actual supplied IDs and a permitted grade." if repair else "")},
+             "Return exactly a JSON object with summary, evidence_ids and the grade fields in assessment.allowed (website_grade and product_grade when applicable). "
+             + ("Repair: shorten the summary and choose only actual supplied IDs and permitted grades." if repair else "")},
             {"role":"user","content":json.dumps({"assessment":grade_context,"evidence":data,"allowed_ids":list(allowed_ids)})},
         ]
     return [

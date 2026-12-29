@@ -554,10 +554,11 @@ def _validated_explanation(content, evidence, grades=None):
         answer = json.loads(fenced.group(1) if fenced else content, object_pairs_hook=strict_object)
     except (ValueError, TypeError, RecursionError):
         return None
-    fields = {"summary","evidence_ids","grade"} if grades is not None else {"summary","evidence_ids"}
+    grade_fields = grades if isinstance(grades, dict) else {"grade": grades} if grades is not None else {}
+    fields = {"summary","evidence_ids",*grade_fields}
     if not isinstance(answer, dict) or set(answer) != fields:
         return None
-    if grades is not None and (not isinstance(answer.get("grade"),str) or answer["grade"] not in grades):
+    if any(not isinstance(answer.get(key),str) or answer[key] not in allowed for key,allowed in grade_fields.items()):
         return None
     references = answer.get("evidence_ids")
     summary = answer.get("summary")
@@ -576,7 +577,7 @@ def _validated_explanation(content, evidence, grades=None):
                 return None
             if re.search(r"\b\d+(?:\.\d+)?\s*%|\b(?:guaranteed|definitely|certainly)\s+(?:safe|legitimate|fraudulent|a scam)|\b(?:is|are)\s+(?:a scam|fraudulent|safe to (?:buy|shop))\b",summary,re.I):
                 return None
-            return {"summary":summary,"evidence_ids":references,"grade":answer["grade"]}
+            return {"summary":summary,"evidence_ids":references,**{key:answer[key] for key in grade_fields}}
         return {"summary": summary, "evidence_ids": references}
     return None
 
