@@ -30,6 +30,11 @@ class DeliveryTests(unittest.TestCase):
         self.assertIsNone(commerce.published_return_days(rule,"AU"))
         rule["hasMerchantReturnPolicy"]["validForMemberTier"]="member"
         self.assertIsNone(commerce.published_return_days(rule,"NZ"))
+    def test_seasonal_return_override_never_claims_base_window(self):
+        rule={"hasMerchantReturnPolicy":{"applicableCountry":"NZ","returnPolicyCategory":"MerchantReturnFiniteReturnWindow","merchantReturnDays":30,
+              "returnPolicySeasonalOverride":{"@type":"MerchantReturnPolicySeasonalOverride","merchantReturnDays":14}}}
+        self.assertIsNone(commerce.published_return_days(rule,"NZ"))
+
     def test_same_country_exact_totals_reverse_listed_saving(self):
         current=listing("100.00",{"NZ":"0.00"})
         other=listing("95.00",{"NZ":"10.00"})

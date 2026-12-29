@@ -65,7 +65,7 @@ def published_return_days(offer,region):
         countries=raw if isinstance(raw,list) else [raw]
         if region not in {regions.country_code(value) for value in countries[:16]}: continue
         if (row.get("returnPolicyCategory") not in ("https://schema.org/MerchantReturnFiniteReturnWindow","MerchantReturnFiniteReturnWindow")
-                or any(k in row for k in ("validForMemberTier","seasonalOverride","merchantReturnLink","itemCondition","customerRemorseReturnFees"))):
+                or any(k in row for k in ("validForMemberTier","seasonalOverride","returnPolicySeasonalOverride","merchantReturnLink","itemCondition","customerRemorseReturnFees"))):
             return None
         days=row.get("merchantReturnDays")
         if isinstance(days,bool) or not str(days).isdigit() or not 0<int(days)<=365: return None
