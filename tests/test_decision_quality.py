@@ -31,6 +31,50 @@ class ListingDecisionQuality(TestCase):
         context = merchant.listing_context(soup, {"name":"Example toaster", "offers":{"seller":{"name":"Other Retailer"}}})
         self.assertEqual(context, {"seller_conflict":True})
 
+    def test_recommendation_inside_product_wrapper_is_not_a_seller(self):
+        html = ("<main><div class='product-page'><div><h1>Example toaster</h1></div>"
+                "<aside><span>Sold by Other Shop</span></aside></div></main>")
+        soup = BeautifulSoup(html, "html.parser")
+        self.assertEqual(merchant.listing_context(soup, {"name":"Example toaster"}), {})
+        self.assertEqual(merchant.listing_context(soup, {"name":"Example toaster",
+            "offers":{"seller":{"name":"Selected Shop"}}}), {"seller":"Selected Shop"})
+
+    def test_recommendations_in_heading_parent_are_not_attributed(self):
+        html = ("<main><div><h1>Example toaster</h1><p>Sold by <a>Selected Shop</a></p>"
+                "<div class='related-products'><span>Sold by Other Shop</span>"
+                "<p>This product is sold by a marketplace seller.</p></div></div></main>")
+        soup = BeautifulSoup(html, "html.parser")
+        self.assertEqual(merchant.listing_context(soup, {"name":"Example toaster"}), {"seller":"Selected Shop"})
+
+    def test_selected_article_and_unmarked_nested_product_card(self):
+        html = ("<main><article><h1>Example toaster</h1><span>Sold by Selected Shop</span>"
+                "<article><h2>Other toaster</h2><span>Sold by Other Shop</span></article>"
+                "<div><h2>Another toaster</h2><span>Sold by Another Shop</span></div>"
+                "</article></main>")
+        soup = BeautifulSoup(html, "html.parser")
+        self.assertEqual(merchant.listing_context(soup, {"name":"Example toaster"}), {"seller":"Selected Shop"})
+
+    def test_refund_processing_deadline_is_not_return_window(self):
+        html = ("<h1>Example toaster</h1><section><h2>Returns Policy</h2>"
+                "<p>We refund cancelled orders within 14 days.</p>"
+                "<p>Refunds will be processed within 7 days after receiving your return.</p></section>")
+        soup = BeautifulSoup(html, "html.parser")
+        self.assertNotIn("return_days", merchant.listing_context(soup, {"name":"Example toaster"}))
+
+    def test_explicit_return_deadline_is_distinct_from_refund_processing(self):
+        for rule in (
+            "You can return your item within 30 days of delivery.",
+            "Items may be returned within 30 days of purchase.",
+            "You may request a return within 30 days.",
+            "You have 30 days to return your item.",
+            "We have a 30-day returns period.",
+        ):
+            with self.subTest(rule=rule):
+                html = ("<h1>Example toaster</h1><section><h2>Returns Policy</h2>"
+                        f"<p>{rule}</p><p>We refund cancelled orders within 14 days.</p></section>")
+                soup = BeautifulSoup(html, "html.parser")
+                self.assertEqual(merchant.listing_context(soup, {"name":"Example toaster"}), {"return_days":30})
+
     def test_retailer_policy_beats_third_party_claim(self):
         evidence=[
             {"id":"E1","source":"External merchant disclosure","url":"https://external.example/terms","signals":["merchant_policies"]},
