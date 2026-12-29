@@ -86,6 +86,9 @@ def run(browser, base, output):
     }
     # Missing evidence does not imply unsafe; historical evidence isn't current ownership.
     show(old)
+    expect(page.locator(".shopper-brief")).to_contain_text("Link safety was not checked")
+    expect(page.get_by_role("heading", name="Business identity")).to_be_hidden()
+    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_role("heading", name="Business identity")).to_be_visible()
     expect(page.get_by_text("Historical information only", exact=True)).to_be_visible()
     expect(page.get_by_text("Link check unavailable", exact=True)).to_be_visible()
@@ -96,9 +99,39 @@ def run(browser, base, output):
     rated["shopping"]["product"].update(score=None, sources=0)
     rated["shopping"]["product"]["listing"]["published_rating"]={"rating":4.3,"count":40}
     show(rated)
+    expect(page.locator(".shopper-brief")).to_contain_text("Product: 4.3/5 reported by the retailer")
+    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.locator(".review-card").get_by_text("Retailer-reported rating",exact=True)).to_be_visible()
     expect(page.locator(".review-card").get_by_text("4.3/5",exact=True)).to_be_visible()
     expect(page.locator(".review-card").get_by_text("40 shop ratings; not independently verified.",exact=True)).to_be_visible()
+    simple = copy.deepcopy(REPORT)
+    simple["decision"]={"label":"Check carefully","confidence":"Low"}
+    simple["shopping"]["trust"]=copy.deepcopy(merchant["shopping"]["trust"])
+    simple["shopping"]["trust"]["identity"].update(status="corroborated",label="Business identity supported")
+    simple["shopping"]["website"].update(score=None,sources=1)
+    simple["shopping"]["trust"]["customer_experience"]=simple["shopping"]["website"]
+    simple["shopping"]["reviews"]=[{"kind":"website","url":"https://reviews.example/shop","source_host":"reviews.example","rating":2.1,"count":292}]
+    simple["shopping"]["product"]["listing"].update(name="Example massage tool", listing_context={"return_days":60})
+    simple["shopping"].update(offers=[],listings=[],possible_matches=[],warnings=["Published information indicates a marketplace. Check the individual seller and its return policy."],
+                              advice="Read recent complaints about delivery and refunds. Check the seller's refund policy and use a payment method with buyer protection.")
+    for width in (320,390,1440):
+        for theme in ("light","dark"):
+            for palette in ("sage","blue","amber","plum","evergreen"):
+                page.set_viewport_size({"width":width,"height":844})
+                page.evaluate("([theme,palette]) => { document.documentElement.dataset.palette=palette; if(theme==='light') document.documentElement.dataset.theme='light'; else delete document.documentElement.dataset.theme; }",[theme,palette])
+                show(simple)
+                expect(page.locator(".shopper-brief")).to_contain_text("2.1/5 from 292 reviews on one site")
+                expect(page.locator(".shopper-brief")).to_contain_text("60 days")
+                expect(page.locator(".report-summary")).not_to_contain_text("marketplace")
+                expect(page.locator(".shopping-details")).not_to_have_attribute("open","")
+                expect(page.locator("#report")).to_have_attribute("data-tone","caution")
+                assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth"), (width,theme,palette)
+                if output:
+                    page.locator("#report").screenshot(path=str(output/f"plain-{width}-{theme}-{palette}.png"),animations="disabled")
+    marketplace=copy.deepcopy(simple)
+    marketplace["shopping"]["product"]["listing"]["listing_context"]={"seller":"Example Retailer","marketplace":True}
+    show(marketplace)
+    expect(page.locator(".shopper-brief")).to_contain_text("Example Retailer (named on the listing)")
     overseas = copy.deepcopy(candidate)
     overseas["shopping"]["listings"] = [overseas["shopping"]["listings"][1]]
     overseas["shopping"]["region"]="NZ"
@@ -120,17 +153,19 @@ def run(browser, base, output):
     single["ai_explanation"]={"summary":"One actionable explanation.","evidence_ids":["E1"]}
     single["ai_status"]="available"
     show(single)
-    expect(page.locator(".decision-summary")).to_have_text("One actionable explanation.")
-    expect(page.get_by_text("Evidence-based assessment: Evidence-based fallback summary.",exact=True)).to_be_hidden()
+    expect(page.locator(".shopper-brief")).to_be_visible()
+    expect(page.get_by_text("One actionable explanation.",exact=True)).to_be_hidden()
     expect(page.locator(".report-summary .trust-detail")).to_have_count(0)
     page.get_by_text("See all sources and checks",exact=True).click()
-    expect(page.get_by_text("Evidence-based assessment: Evidence-based fallback summary.",exact=True)).to_be_visible()
+    expect(page.get_by_text("One actionable explanation.",exact=True)).to_be_visible()
     # Positive identity evidence and threat findings remain independent.
     show(merchant)
+    expect(page.locator(".shopper-brief")).to_contain_text("2.6/5 across 2 sources")
+    page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("Business relationship reported",exact=True)).to_be_visible()
     expect(page.get_by_text("No threat reported",exact=True)).to_be_visible()
     expect(page.get_by_role("heading", name="Customer experience")).to_be_visible()
-    expect(page.get_by_text("2.6/5",exact=True)).to_be_visible()
+    expect(page.locator(".shopping-details .review-card").get_by_text("2.6/5",exact=True)).to_be_visible()
     expect(page.get_by_text("2 published rating sources", exact=False)).to_be_visible()
     assert page.get_by_text("51/100", exact=True).count() == 0
     threat = copy.deepcopy(merchant)
@@ -139,9 +174,10 @@ def run(browser, base, output):
     threat["shopping"]["trust"]["link_safety"].update(status="known_threat", label="Threat reported",detail="Do not visit.")
     show(threat)
     expect(page.get_by_role("heading",name="Avoid this link")).to_be_visible()
-    expect(page.get_by_text("Threat reported",exact=True)).to_be_visible()
+    expect(page.locator(".shopper-brief")).to_contain_text("flagged this exact link")
+    expect(page.get_by_text("Threat reported",exact=True)).to_be_hidden()
     expect(page.get_by_text("2.6/5",exact=True)).to_be_hidden()
-    expect(page.get_by_text("Do not open this link or pay.",exact=False)).to_be_visible()
+    expect(page.locator(".report-summary .shopping-next")).to_contain_text("Do not open this link or pay.")
     page.get_by_text("See all sources and checks",exact=True).click()
     expect(page.get_by_text("2.6/5",exact=True)).to_be_visible()
     assert page.locator("#report").get_attribute("data-outcome") == "avoid"
@@ -149,7 +185,7 @@ def run(browser, base, output):
     risky_product["recommendation"]="Avoid"
     risky_product["ai_explanation"]={"summary":"A shopping suggestion must not override the threat.", "evidence_ids":["E1"]}
     show(risky_product)
-    expect(page.get_by_text("Do not open this link or pay.",exact=False)).to_be_visible()
+    expect(page.locator(".report-summary .shopping-next")).to_contain_text("Do not open this link or pay.")
     expect(page.locator(".best-alternative")).to_be_hidden()
     expect(page.get_by_text("A shopping suggestion must not override the threat.",exact=True)).to_be_hidden()
     page.get_by_text("See all sources and checks",exact=True).click()
@@ -166,7 +202,7 @@ def run(browser, base, output):
                     else delete document.documentElement.dataset.theme;
                 }""",[mode,palette])
                 show(candidate)
-                expect(page.locator(".decision-summary")).to_contain_text("could not verify the original product or price")
+                expect(page.locator(".shopper-brief")).to_contain_text("Original listing could not be confirmed.")
                 expect(page.get_by_text("Listed by this retailer",exact=True)).to_be_visible()
                 expect(page.get_by_text(candidate["ai_explanation"]["summary"],exact=True)).to_have_count(0)
 

@@ -182,6 +182,20 @@ def site(url, blocked, *, settings=None, reserve=None, record_fetch=None, classi
         facts.append("Retailer-supplied product information: " + label)
         facts.append("Identification source: " + product["identity_basis"] + ".")
         facts.append("Listed prices and availability were not verified at checkout.")
+        if exact_listing and not rendered_by and research.safe_public_url(url):
+            context=merchant.listing_context(soup,row)
+            if context:
+                product["listing_context"]=context
+                if context.get("seller"):
+                    facts.append("The exact item listing names the seller: "+context["seller"]+".")
+                if context.get("seller_conflict"):
+                    facts.append("The exact item listing gives conflicting seller names.")
+                if context.get("marketplace"):
+                    facts.append("The exact item listing states that it is sold by a marketplace seller.")
+                if context.get("return_days"):
+                    facts.append(f'The product page advertises a {context["return_days"]}-day returns window; conditions and exceptions apply.')
+                    signals.append("merchant_policies")
+
     else:
         facts.append("No single product listing was identified on the submitted page.")
         product=None
@@ -647,8 +661,10 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                                 independent_merchant_sources=shopping["website"]["sources"])
     if merchant_details["identity"]["status"]=="conflicting":
         shopping["warnings"].append("Published organization names conflict. Verify the actual operator before paying.")
-    if merchant_details["marketplace"]["status"]=="reported":
-        shopping["warnings"].append("Published information indicates a marketplace. Check the individual seller and its return policy.")
+    if shopping["product"].get("listing",{}):
+        listing_context=shopping["product"]["listing"].get("listing_context",{})
+        if listing_context.get("marketplace"):
+            shopping["warnings"].append("This listing identifies a marketplace seller; check its own terms and delivery.")
     shopping["advice"]=trust.next_step(shopping,{signal for row in evidence for signal in row.get("signals",[])})
     if matched:
         summary = "The submitted URL matched a threat intelligence source."
@@ -660,7 +676,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         summary = ("We could not open the shop page, and did not find enough independent information to rate it."
                    if not page_read else "We found some information, but not enough to rate this shop.")
         if shopping["trust"]["identity"]["status"]=="corroborated":
-            summary="Cross-checked sources support the business identity. Shopping experience and the actual seller still need separate checks."
+            summary="The business behind this website is supported by independent records. Check customer reviews and the terms of your purchase."
         elif merchant_details["identity"]["status"]=="reported":
             summary="A source reports a relationship with the shop, but the operator and its reliability are not independently confirmed."
         elif merchant_details["history"]["status"]=="reported":
@@ -679,7 +695,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     conflict=merchant_details["identity"]["status"]=="conflicting"
     if matched:
         decision={"label":"Avoid this link","confidence":"High","detail":"A configured safety source reported this exact link."}
-    elif concern or conflict or registration_concern or decision_ids or (shopping["website"]["score"] is not None and shopping["website"]["score"]<75):
+    elif concern or conflict or registration_concern or decision_ids or trust.review_concern(shopping):
         decision={"label":"Check carefully","confidence":"Moderate" if concern or conflict or registration_concern else "Low",
                   "detail":("Published customer reviews suggest checking recent complaints and buyer protection. This is not evidence that a business is a scam."
                             if not (concern or conflict or registration_concern or decision_ids) else
