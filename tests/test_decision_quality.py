@@ -82,6 +82,36 @@ class ListingDecisionQuality(TestCase):
                 soup = BeautifulSoup(html, "html.parser")
                 self.assertNotIn("return_days", merchant.listing_context(soup, {"name":"Example toaster"}))
 
+    def test_imperative_return_deadlines(self):
+        for rule,days in (("Return your item within 30 days of delivery.",30),
+                          ("Please return the product within 14 days.",14),
+                          ("Contact us first. Return items within 21 days.",21),
+                          ("Request a return within 28 days.",28),
+                          ("Return within 30 days.",30),
+                          ("You can return within 30 days.",30),
+                          ("You have 14 days to return.",14),
+                          ("Products must be returned to us within 14 days.",14),
+                          ("Returns are accepted within 30 days.",30),
+                          ("Return your item to our store within 30 days.",30)):
+            with self.subTest(rule=rule):
+                html=(f"<h1>Example toaster</h1><section><h2>Returns Policy</h2><p>{rule}</p></section>")
+                soup=BeautifulSoup(html,"html.parser")
+                self.assertEqual(merchant.listing_context(soup,{"name":"Example toaster"}),{"return_days":days})
+
+    def test_policy_subheading_is_not_an_unrelated_product_heading(self):
+        html=("<h1>Example toaster</h1><section><h2>Returns Policy</h2>"
+              "<div><h3>Change of mind</h3><p>You can return your item within 30 days.</p>"
+              "<aside><p>You can return your item within 90 days.</p></aside></div></section>")
+        soup=BeautifulSoup(html,"html.parser")
+        self.assertEqual(merchant.listing_context(soup,{"name":"Example toaster"}),{"return_days":30})
+
+    def test_direct_main_heading_adjacent_item_marketplace(self):
+        html=("<main><h1>Example toaster</h1>"
+              "<p>This product is sold by a third-party marketplace seller.</p>"
+              "<aside><span>Sold by Unrelated Shop</span></aside></main>")
+        soup=BeautifulSoup(html,"html.parser")
+        self.assertEqual(merchant.listing_context(soup,{"name":"Example toaster"}),{"marketplace":True})
+
     def test_refund_processing_deadline_is_not_return_window(self):
         html = ("<h1>Example toaster</h1><section><h2>Returns Policy</h2>"
                 "<p>We refund cancelled orders within 14 days.</p>"

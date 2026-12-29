@@ -109,15 +109,23 @@ def _offer_text(tag, parent):
 
 # Positive, explicit return deadline wording. "Refund within N days" is
 # ordinarily a processing deadline, not an entitlement to return an item.
+_RETURN_ACTION = (r"(?:return(?:\s+(?:(?:your|the|an?|this|any|eligible)\s+)?"
+                  r"(?:items?|products?|purchases?|orders?))?"
+                  r"(?:\s+to\s+(?:us|(?:our|any)\s+(?:store|warehouse|returns?\s+cent(?:re|er))))?"
+                  r"|(?:request|initiate|submit)\s+(?:a\s+|the\s+)?return)")
 _RETURN_WINDOWS = (
     re.compile(r"\b([1-9][0-9]{0,2})[ -]days?\s+(?:money[ -]back guarantee|returns?\s+(?:period|policy|window)|"
                r"returns(?=\s*(?:$|[.,;!:]|(?:on|for|available|accepted|apply|subject to)\b)))\b", re.I),
-    re.compile(r"\b(?:you\s+(?:can|may|must|should)\s+(?:(?:request|initiate|submit)\s+(?:a\s+)?return|return\s+(?:your|the|an?|this)\s+(?:items?|products?|purchases?|orders?))|"
-               r"(?:items?|products?|purchases?|orders?)\s+(?:can|may|must|should)\s+be\s+returned|"
-               r"return\s+requests?\s+(?:must|may|can|should)\s+be\s+(?:made|submitted))\s+within\s+([1-9][0-9]{0,2})\s+days?\b", re.I),
-    re.compile(r"\byou\s+have\s+([1-9][0-9]{0,2})\s+days?\s+to\s+(?:return\s+(?:your|the|an?|this)\s+(?:items?|products?|purchases?|orders?)|(?:request|initiate|submit)\s+(?:a\s+)?return)\b", re.I),
+    re.compile(r"\b(?:you\s+(?:can|may|must|should)\s+"+_RETURN_ACTION+
+               r"|(?:items?|products?|purchases?|orders?)\s+(?:can|may|must|should)\s+be\s+returned"
+               r"(?:\s+to\s+(?:us|our\s+store))?"
+               r"|returns?\s+(?:are|can be|may be|must be|should be)\s+(?:accepted|requested|initiated|submitted)"
+               r"|return\s+requests?\s+(?:must|may|can|should)\s+be\s+(?:made|submitted))"
+               r"\s+within\s+([1-9][0-9]{0,2})\s+days?\b",re.I),
+    re.compile(r"\byou\s+have\s+([1-9][0-9]{0,2})\s+days?\s+to\s+"+_RETURN_ACTION+r"\b",re.I),
+    re.compile(r"(?:^|(?<=[.!?;]))\s*(?:please\s+)?"+_RETURN_ACTION+
+               r"\s+within\s+([1-9][0-9]{0,2})\s+days?\b",re.I),
 )
-
 
 def listing_context(soup, record):
     """Item-specific claims only; generic marketplace footer/policy is not seller evidence."""
@@ -156,6 +164,12 @@ def listing_context(soup, record):
             adjacent=parent.find_next_sibling()
             if adjacent and adjacent.name in ("p","li"):
                 item_claims.append(_item_text(adjacent))
+        elif parent.name=="main":
+            # A matching main-level heading may have its item's explicit
+            # declaration directly beside it; do not scan the whole main.
+            adjacent=headings[0].find_next_sibling()
+            if adjacent and adjacent.name in ("p","li"):
+                item_claims.append(_item_text(adjacent))
     if len({research.norm(n) for n in sellers})==1:
         context["seller"]=sorted(sellers)[0]
     elif sellers:
@@ -175,18 +189,22 @@ def listing_context(soup, record):
         for tag in h.find_next_siblings(limit=8):
             if tag.name in ("h1","h2","h3","h4","h5","h6"):
                 break
-            text=_item_text(tag)
-            if not text or len(text)>1800:
-                continue
-            for pattern in _RETURN_WINDOWS:
-                for m in pattern.finditer(text):
-                    # A negated claim is not an advertised entitlement.
-                    prefix=text[max(0,m.start()-40):m.start()]
-                    if re.search(r"\b(?:no|not|never|without)\b[^.,;:!?]{0,30}$",prefix,re.I):
-                        continue
-                    days=int(m[1])
-                    if days<=365:
-                        windows.add(days)
+            # A legitimate policy wrapper may have nested subheadings.
+            # Examine bounded paragraphs within it individually, rather than
+            # treating unrelated recommendation wrappers as evidence.
+            for part in (tag,*tag.find_all(("p","li","dd","div"),limit=40)):
+                text=_item_text(part)
+                if not text or len(text)>1800:
+                    continue
+                for pattern in _RETURN_WINDOWS:
+                    for m in pattern.finditer(text):
+                        # A negated claim is not an advertised entitlement.
+                        prefix=text[max(0,m.start()-40):m.start()]
+                        if re.search(r"\b(?:no|not|never|without)\b[^.,;:!?]{0,30}$",prefix,re.I):
+                            continue
+                        days=int(m[1])
+                        if days<=365:
+                            windows.add(days)
     if len(windows)==1:
         context["return_days"]=next(iter(windows))
     return context
