@@ -36,7 +36,7 @@ FEED_PROVIDERS = ("phishtank", "urlhaus")
 SHARED_ONLY = (*FEED_PROVIDERS, "nzbn", "companies_house", "abn")
 FEED_KEY_PATTERN = r"[A-Za-z0-9_-]{8,256}"
 ABN_GUID_PATTERN = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
-KEYLESS_CONTEXT = ("dns_context", "rdap_context", "gleif", "siren", "us_ny", "us_co", "us_tx")
+KEYLESS_CONTEXT = ("dns_context", "rdap_context", "archive_context", "gleif", "siren", "us_ny", "us_co", "us_tx")
 PROVIDER_NAMES = ("searxng", "ollama", *KEYS, *KEYLESS_CONTEXT)
 AI_PROVIDERS = {"ollama", "openrouter", "openai", "groq"}
 OPENROUTER_FIELDS = {
@@ -64,7 +64,7 @@ MONTHLY_DEFAULT = 20
 ACTIVE_SCAN_DEFAULTS = {"checkphish": 5, "urlscan_private": 3}
 # Application safeguards, not vendor plan limits. No automatic paid tier selection.
 SECURITY_CAPS = {"web_risk": ("month", 1000, 1000000), "urlscan": ("day",100,10000),
-                 "nzbn": ("day",100,10000), "gleif": ("day",100,10000),
+                 "archive_context": ("day",20,100), "nzbn": ("day",100,10000), "gleif": ("day",100,10000),
                  "companies_house": ("day",100,10000), "abn": ("day",100,10000),
                  "siren": ("day",100,10000), "us_ny": ("day",100,10000), "us_co": ("day",100,10000), "us_tx": ("day",100,10000), "phishtank": ("day",24,288), "urlhaus": ("day",24,288)}
 SCAN_MONTHLY_MAX = 775

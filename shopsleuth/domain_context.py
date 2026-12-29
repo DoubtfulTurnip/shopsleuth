@@ -12,7 +12,7 @@ import urllib3
 from .fetch import normalise, pinned_ip, HOST
 from .sources import provider_json
 
-NAMES = {"dns_context": "Public DNS context", "rdap_context": "Domain registration (RDAP)"}
+NAMES = {"dns_context": "Public DNS context", "rdap_context": "Domain registration (RDAP)", "archive_context":"Archived website observation"}
 # Versioned official snapshots, no runtime bootstrap URL supplied by a shopper.
 DATA = Path(__file__).parent / "data"
 
@@ -157,6 +157,39 @@ def dns(domain):
              "facts": facts}]
 
 
+def corporate_registrant(data):
+    """Only an explicit corporate registrant, never names of individuals or contacts."""
+    from . import business_registry
+    names=set()
+    entries=data.get("entities",[])
+    if not isinstance(entries,list):
+        return None
+    for entry in entries[:20]:
+        if not isinstance(entry,dict) or entry.get("roles")!=["registrant"]:
+            continue
+        vcard=entry.get("vcardArray")
+        if not isinstance(vcard,list) or len(vcard)!=2 or vcard[0]!="vcard" or not isinstance(vcard[1],list):
+            continue
+        props=[prop for prop in vcard[1][:32] if isinstance(prop,list) and len(prop)==4]
+        if not any(prop[0]=="kind" and prop[3]=="org" for prop in props):
+            continue
+        for prop in props:
+            value=prop[3]
+            if prop[0]=="org" and isinstance(value,str) and business_registry.corporate_name(value):
+                names.add(value.strip())
+    return next(iter(names)) if len(names)==1 else None
+
+
+def corporate_comparison(evidence,merchant):
+    """Compare explicit public company names, with no inference of fraud."""
+    from . import business_registry
+    own_names={business_registry.normal_name(name) for row in evidence
+               if row.get("source","").startswith(("Retailer website","Merchant website disclosure"))
+               for name in row.get("merchant_names",[]) if business_registry.corporate_name(name)}
+    for row in evidence:
+        org=row.pop("_corporate_registrant",None)
+        if org and len(own_names)==1 and business_registry.normal_name(org) not in own_names:
+            row["facts"].append("The registry publishes a corporate domain registrant different from the retailer's declared company. A parent company or domain service may own a domain; verify the actual seller.")
 def rdap(domain):
     base = registry_endpoints().get(domain.rsplit(".", 1)[-1])
     if not base:
@@ -165,6 +198,8 @@ def rdap(domain):
     data = registry_json(endpoint)
     if data.get("objectClassName") != "domain" or str(data.get("ldhName", "")).lower() != domain:
         return []
+    org=corporate_registrant(data)
+    metadata={"_corporate_registrant":org} if org else {}
     events = data.get("events")
     # Some registries confirm a domain exists but deliberately omit its
     # creation date (for example .au). Do not invent a date or age.
@@ -184,18 +219,66 @@ def rdap(domain):
         except ValueError:
             continue
     if len(dates) != 1:
-        return [{"source": NAMES["rdap_context"], "url": endpoint, "signals": [],
+        return [{"source": NAMES["rdap_context"], "url": endpoint, "signals": [], **metadata,
                  "facts": ["The domain registry returned a matching registration record for " + domain + ".",
                            "The registry did not provide a single usable registration date. Domain age and current ownership are not confirmed."]}]
     registered=dates.pop()
     signals=["recent_domain"] if (datetime.now(timezone.utc).date()-date.fromisoformat(registered)).days<90 else []
-    return [{"source": NAMES["rdap_context"], "url": endpoint, "signals":signals,
+    return [{"source": NAMES["rdap_context"], "url": endpoint, "signals":signals, **metadata,
              "facts": ["Registry-reported registration date for " + domain + ": " + registered + ".",
                        "Registration age does not verify current ownership, trading history, or retailer reliability."]}]
+
+
+def archive_observation(domain):
+    """One public existing homepage capture, never a new scan or oldest date."""
+    if not HOST.fullmatch(domain):
+        return []
+    year=max(1996,datetime.now(timezone.utc).year-5)
+    try:
+        data=provider_json("https://archive.org/wayback/available",
+                           params={"url":domain,"timestamp":f"{year}0101"},
+                           deadline=3,maximum=64*1024,strict_deadline=True)
+        closest=data.get("archived_snapshots",{}).get("closest",{})
+        if (closest.get("available") is not True or str(closest.get("status"))!="200"
+                or not isinstance(closest.get("timestamp"),str) or not re.fullmatch(r"\d{14}",closest["timestamp"])):
+            return []
+        stamp=closest["timestamp"]
+        observed=datetime.strptime(stamp,"%Y%m%d%H%M%S").date()
+        if not date(1996,1,1)<=observed<=datetime.now(timezone.utc).date():
+            return []
+        returned=closest.get("url")
+        if not isinstance(returned,str) or len(returned)>500:
+            return []
+        outer=urlsplit(returned)
+        prefix="/web/"+stamp+"/"
+        if (outer.scheme not in ("http","https") or outer.hostname!="web.archive.org"
+                or outer.username or outer.password or outer.port not in (None,80,443)
+                or outer.query or outer.fragment or not outer.path.startswith(prefix)):
+            return []
+        target=urlsplit(outer.path[len(prefix):])
+        if (target.scheme not in ("http","https") or target.hostname not in (domain,"www."+domain)
+                or target.username or target.password or target.query or target.fragment
+                or target.port not in (None,80 if target.scheme=="http" else 443) or target.path not in ("","/")):
+            return []
+        endpoint="https://web.archive.org"+outer.path
+        return [{"source":NAMES["archive_context"],"url":endpoint,
+                 "facts":[f"Internet Archive lists an existing homepage capture dated {observed.isoformat()} for this domain.",
+                          "This is an archive observation, not a registration date, proof of continuous operation, current ownership or shopping safety."]}]
+    except (ValueError,TypeError,AttributeError,OSError):
+        return []
+
+
+def manual_registration_reference(url,blocked):
+    domain=approved_domain(url,blocked)
+    if domain and domain.endswith(".nz") and not registry_endpoints().get("nz"):
+        return {"source":"Official domain lookup (manual)","url":"https://dnc.org.nz/",
+                "facts":["The .nz registry does not publish an RDAP endpoint in the official IANA registry. The Domain Name Commission provides an interactive lookup with a security step; this was not automated.",
+                         "Registration date and registrant remain unconfirmed."]}
+    return None
 
 
 def lookup(name, url, blocked):
     domain = approved_domain(url, blocked)
     if not domain:
         return []
-    return (dns if name == "dns_context" else rdap)(domain)
+    return {"dns_context":dns,"rdap_context":rdap,"archive_context":archive_observation}[name](domain)

@@ -1047,3 +1047,10 @@ body {
   .reputation-grades .grade-letter { font-size:2.2rem; }
 }
 \n.grade-observation { font-size:.8rem; font-weight:650; color:var(--ink); overflow-wrap:anywhere; }\n
+/* A single action precedes independent website/product reputation. */
+.buying-guidance { display:grid; gap:.32rem; padding:.72rem .9rem; border:1px solid var(--line); border-inline-start:4px solid var(--muted); border-radius:.75rem; background:var(--field); }
+.buying-guidance[data-level=normal] { border-inline-start-color:#20976f; }
+.buying-guidance[data-level=caution] { border-inline-start-color:#db9b20; }
+.buying-guidance[data-level=avoid] { border-inline-start-color:#d74952; }
+.report-summary .buying-guidance h2 { font-size:clamp(1.2rem,2.3vw,1.7rem); margin:0; line-height:1.2; }
+.buying-guidance p { margin:0; line-height:1.4; }

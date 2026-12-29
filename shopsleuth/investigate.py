@@ -319,6 +319,8 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         else:
             gaps.append(urlscan.LABEL + " is not enabled or has no configured key.")
         for name, label in domain_context.NAMES.items():
+            if name=="archive_context":
+                continue
             if (settings or {}).get(name) is True:
                 checks.append((label, pool.submit(domain_context.lookup, name, url, blocked)))
             else:
@@ -331,6 +333,9 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
                     gaps.append("Independent search returned no usable references.")
                 if label in (*domain_context.NAMES.values(), urlscan.LABEL) and not items:
                     gaps.append(label + " returned no usable records or was outside supported coverage.")
+                    if label==domain_context.NAMES["rdap_context"]:
+                        manual=domain_context.manual_registration_reference(url,blocked)
+                        if manual: evidence.append(manual)
             except SecurityAllowance:
                 gaps.append(label + ": ShopSleuth allowance used; no request was sent.")
             except FetchFailure as exc:
@@ -522,6 +527,17 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         except Exception:
             gaps.append("Public community discussions could not be checked.")
     if not matched and safe: report_phase("business")
+    if (settings or {}).get("archive_context") is True and not matched and safe and not private_intake and not hint and confirmed_or_public and not SENSITIVE.search(research.hostname(url)):
+        try:
+            domain=domain_context.approved_domain(url,blocked)
+            if domain and (reserve_security is None or reserve_security("archive_context")):
+                history=domain_context.archive_observation(domain)
+                evidence.extend(history)
+                if not history: gaps.append("The public archive returned no usable homepage observation.")
+            elif domain:
+                gaps.append("The public archive daily lookup allowance was used.")
+        except Exception:
+            gaps.append("The public archive could not be checked.")
     # Consumer regulator news is a dated, contextual finding, not a current
     # threat or a reason to penalise a shop for a corrected historic practice.
     if not matched and safe and not private_intake and not hint and confirmed_or_public and searx.enabled(settings):
@@ -642,6 +658,7 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     if recall_signals.intersection({"verified_product_recall","possible_product_recall"}):
         shopping["warnings"].append("An official product recall notice may apply. Check its exact batch, model and jurisdiction before buying or using the product.")
     shopping["merchant"]=merchant_details
+    domain_context.corporate_comparison(evidence,merchant_details)
     shopping["trust"]=trust.assessment(evidence,merchant_details,shopping["website"])
     shopping["coverage"].update(merchant_identity=merchant_details["identity"]["status"]=="reported",
                                 merchant_policies=merchant_details["policies"]["status"]=="reported",
@@ -702,7 +719,11 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
     decision["evidence_ids"]=list(dict.fromkeys(decision_ids+merchant_details["identity"]["evidence_ids"]+merchant_details["policies"]["evidence_ids"]+merchant_details["history"]["evidence_ids"]+review_ids))
     from . import comparison_media
     if not matched and not private_intake and not hint:
-        comparison_media.attach(shopping["listings"], blocked, settings)
+        origin_image={"url":listing_url,"_image_url":identified["_image_url"]} if ordinary and identified and listing_url and identified.get("_image_url") else None
+        similar=comparison_media.attach(shopping["listings"], blocked, settings,original=origin_image)
+        for row in evidence:
+            if similar and row.get("url") in similar:
+                row["facts"].append("A local comparison found visually similar public product images. This is a lead, not proof of identical products, authenticity or a counterfeit.")
     else:
         for row in shopping["listings"]: row.pop("_image_url",None)
     grade_base = grades.assess(shopping,evidence)
@@ -755,11 +776,13 @@ def investigate(url, blocked, *, settings=None, reserve=None, record_fetch=None,
         gaps.append("AI explanation not completed: "+reason_labels.get(ai_reason,"The configured AI did not return a usable response.")+" Evidence ratings remain independent.")
     report_phase("report")
     grade = grades.refine(grade_base,commentary)
+    from . import buying_guidance
+    buying=buying_guidance.assess(shopping,evidence,grade)
     return {
         "recommendation": "Avoid" if matched else "Caution" if concern or registration_concern or recall_signals.intersection({"verified_product_recall","possible_product_recall"}) else "Insufficient information",
         "confidence": "High" if matched else shopping["website"]["confidence"],
         "summary": summary,"research_summary":research_summary,
-        "decision":decision,"reputation_grades":grade,"warning_breakdown":grades.breakdown(shopping,evidence),"ai_explanation": commentary, "ai_status":ai_status,"ai_reason":ai_reason,"research_plan_status":"available" if ai_focus else "unavailable" if plan_attempted else "skipped" if matched else "not_needed" if sources.ai_configured(settings) else "not_configured",
+        "decision":decision,"buying_guidance":buying,"reputation_grades":grade,"warning_breakdown":grades.breakdown(shopping,evidence),"ai_explanation": commentary, "ai_status":ai_status,"ai_reason":ai_reason,"research_plan_status":"available" if ai_focus else "unavailable" if plan_attempted else "skipped" if matched else "not_needed" if sources.ai_configured(settings) else "not_configured",
         "research_actions_executed":sorted(set(a for a in actions_done if a in ("identity","policies","complaints","product_identity","reviews","alternatives"))), "shopping": shopping,
         "evidence": evidence, "limitations": gaps, "checked_at": int(time.time()),
     }

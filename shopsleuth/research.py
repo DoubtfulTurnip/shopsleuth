@@ -196,11 +196,20 @@ def product(soup, url=None, *, selected=None):
         p["published_rating"]=r
     # Only a positively ordinary unambiguous public listing can supply
     # an optional raster picture. Image links stay private and transient.
-    if url and row.get("image"):
+    if url:
         from .classification import ordinary_product
         from urllib.parse import urljoin
         if ordinary_product(soup,url,url):
             images=row.get("image",[])
+            # GiftGoblin's structured-first OpenGraph image fallback is useful
+            # for a selected product, but never accept a generic page image.
+            if not images:
+                og_type=soup.find("meta",property="og:type")
+                og_title=soup.find("meta",property="og:title")
+                og_image=soup.find_all("meta",property="og:image",limit=2)
+                if (og_type and og_type.get("content","").casefold()=="product" and og_title
+                        and norm(og_title.get("content",""))==norm(name) and len(og_image)==1):
+                    images=og_image[0].get("content","")
             images=images if isinstance(images,list) else [images]
             for image in images[:4]:
                 image=image.get("url") if isinstance(image,dict) else image
@@ -255,6 +264,27 @@ def norm(value):
     return re.sub(r"[^a-z0-9]","",value.casefold())
 
 
+def measurement_signature(name,variants):
+    """Explicit comparable variant quantities, without guessing from model codes."""
+    groups={
+        "volume":{"ml":1,"l":1000},
+        "storage":{"gb":1,"tb":1000},
+        "length":{"mm":1,"cm":10,"in":Decimal("25.4"),"inch":Decimal("25.4"),"inches":Decimal("25.4")},
+        "mass":{"g":1,"kg":1000},
+        "battery":{"mah":1},
+    }
+    # Only measured numbers separated from neighbouring model-code letters.
+    text=" ".join([name,*[str(variants.get(key,"")) for key in ("size","model")]])
+    result={}
+    for raw,unit in re.findall(r"(?<![A-Za-z0-9.])(\d{1,5}(?:\.\d{1,3})?)\s*[- ]?\s*(mah|inches|inch|ml|gb|tb|mm|cm|kg|in|l|g)(?![A-Za-z0-9])",text,re.I):
+        unit=unit.lower()
+        for family,units in groups.items():
+            if unit in units:
+                result.setdefault(family,set()).add(Decimal(raw)*units[unit])
+                break
+    return result
+
+
 def match(a,b):
     if not a or not b:
         return "unrelated"
@@ -266,6 +296,15 @@ def match(a,b):
     from .product_discovery import variant_signature
     variant_conflict=variant_conflict or any((one or two) and (one!=two or len(one)!=1)
         for one,two in zip(variant_signature(a["name"],a["variants"]),variant_signature(b["name"],b["variants"])))
+    # An explicit measurement or structured variant present on only one
+    # listing is not proved by a matching barcode; conservative possible lead.
+    measurements_a=measurement_signature(a["name"],a["variants"])
+    measurements_b=measurement_signature(b["name"],b["variants"])
+    variant_conflict=variant_conflict or measurements_a!=measurements_b
+    for key in ("size","material","model"):
+        one,two=a["variants"].get(key),b["variants"].get(key)
+        if bool(one)!=bool(two):
+            variant_conflict=True
     variants_complete=a["variants"]==b["variants"]
     brand_conflict=bool(a["brand"] and b["brand"] and norm(a["brand"])!=norm(b["brand"]))
     code_conflict=bool(a["gtin"] and b["gtin"] and not gtin)

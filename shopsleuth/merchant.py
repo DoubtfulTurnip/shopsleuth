@@ -156,7 +156,11 @@ def _safe_text(value):
         return ""
     value=CONTACT.sub("[contact omitted]",value)
     value=" ".join(value.split())
-    return value[:240] if len(value)>=25 else ""
+    if len(value)<25:
+        return ""
+    if len(value)>240:
+        return value[:237].rsplit(" ",1)[0].rstrip(".,;:")+"..."
+    return value
 
 
 # Recommendation and promotional sections cannot establish the selected

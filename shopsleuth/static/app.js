@@ -196,7 +196,7 @@ function merchantContext(parent, merchant, evidence, trustIdentity) {
   if (coverage.read_sources) {
     append(section, "small", coverage.read_sources + " source(s) read" +
       (coverage.external_sources ? " · " + coverage.external_sources + " external disclosure(s)" : "") +
-      (coverage.independent_sources ? " · " + coverage.independent_sources + " independent rating publisher(s)" : ""));
+      (coverage.independent_sources ? " · " + coverage.independent_sources + " published rating source(s)" : ""));
   }
   const registration = merchant.registration?.evidence_ids || [];
   const registryNote = append(section, "small", coverage.registry_verified ?
@@ -722,6 +722,7 @@ function betterValue(parent,shopping,threat,flags) {
       append(body,"span",row.retailer,"value-retailer");
       append(body,"strong",row.currency && Number(row.price)>0 ? money(row.currency,row.price) : "Price not confirmed",row.currency && Number(row.price)>0 ? "value-price":"value-unpriced");
       if(row.candidate) append(body,"small","Independently read candidate; exact original item not confirmed.","value-reputation");
+      if(row.similar_image) append(body,"small","Similar product image; not proof of an identical item.","value-reputation");
       if(Number(row.listed_saving)>0 && !row.candidate && row.currency===original?.currency) append(body,"span","Listed saving "+money(row.currency,row.listed_saving),"value-saving");
       else if(original && row.currency!==original.currency) append(body,"small","Different currency; saving not confirmed.");
       append(body,"small",row.seller_review_context?.supported?"Positive independent published ratings":
@@ -772,7 +773,18 @@ function showReport(result, context) {
     append(summary,"p",target,"grade-target");
   }
   if(oldGrade && !dualReport) append(summary,"p","This older report predates separate website and product ratings. Check again for the new ratings.","field-help");
-  const headline = dualReport ? reputationGrades(summary,result.reputation_grades,result.shopping) : append(summary, "h2", reviewHeadline ? "Check customer reviews first" : threat ? "Avoid this link" : generalHeadline ? generalHeadline : result.decision?.label || (result.shopping ? (result.recommendation === "Avoid" ? "Avoid this link" : result.recommendation === "Caution" ? "Be cautious about this link" : "Check before you buy") : result.recommendation));
+  const guidance = result.buying_guidance;
+  let recommendationHeading = null;
+  if(dualReport && guidance && ["avoid","caution","normal","unknown"].includes(guidance.level)) {
+    const card=append(summary,"section","","buying-guidance");
+    card.dataset.level=guidance.level;
+    append(card,"span","Buying recommendation","section-label");
+    recommendationHeading=append(card,"h2",guidance.label || "Not enough information");
+    append(card,"p",guidance.reason || "The available checks are inconclusive.");
+    report.dataset.tone=guidance.level==="avoid"?"danger":guidance.level==="caution"?"caution":"neutral";
+  }
+  const gradesHeading=dualReport ? reputationGrades(summary,result.reputation_grades,result.shopping) : null;
+  const headline = dualReport ? recommendationHeading || gradesHeading : append(summary, "h2", reviewHeadline ? "Check customer reviews first" : threat ? "Avoid this link" : generalHeadline ? generalHeadline : result.decision?.label || (result.shopping ? (result.recommendation === "Avoid" ? "Avoid this link" : result.recommendation === "Caution" ? "Be cautious about this link" : "Check before you buy") : result.recommendation));
   headline.id = "headline";
   headline.tabIndex = -1;
   const safetyConcern = threat || result.recommendation === "Caution" ||

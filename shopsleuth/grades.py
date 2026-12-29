@@ -127,7 +127,7 @@ def breakdown(shopping,evidence):
             "Known match reported" if matched else "No known match" if checked else "Not checked")
     if identity=="conflicting" or signals & {"merchant_identity_conflict","registry_registration_concern"}:
         add("Shop / scam indicators","high","Business details conflict")
-    elif signals & {"recent_domain","redirected_host","unencrypted_page","active_scan_concern"}:
+    elif signals & {"redirected_host","unencrypted_page","active_scan_concern"}:
         add("Shop / scam indicators","medium","Warning signs found")
     elif identity=="corroborated":
         add("Shop / scam indicators","low","Business details supported")
