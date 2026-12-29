@@ -677,7 +677,17 @@ def collect(url,p,blocked,settings,cache=None,region="NZ"):
             if verified:
                 cache.put(scope,key,verified)
     evidence=listing_leads; reviews=[]; offers=[]; possible=[]; listings=[]
-    for scope,row in leads[:8]:
+    # Reserve space for every verified result (at most six), then fill the
+    # remaining report slots with unverified references in discovery order.
+    verified_keys={(("website" if scope=="domain" else "product"),row["url"])
+                   for scope,row in leads
+                   if any(x["_requested_url"]==row["url"] and x["kind"]==("website" if scope=="domain" else "product") for x in checks)}
+    selected=set(verified_keys)
+    for scope,row in leads:
+        if len(selected)>=8:break
+        selected.add(("website" if scope=="domain" else "product",row["url"]))
+    for scope,row in leads:
+        if ("website" if scope=="domain" else "product",row["url"]) not in selected:continue
         check=next((x for x in checks if x["_requested_url"]==row["url"] and x["kind"]==("website" if scope=="domain" else "product")),None)
         facts=[row["title"] or hostname(row["url"])]
         if publisher(hostname(row["url"])) in MANUAL_REVIEW_PUBLISHERS:

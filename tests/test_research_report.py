@@ -91,6 +91,28 @@ class ConsumerResearchTests(unittest.TestCase):
         self.assertEqual(report["shopping"]["website"]["label"],"Not rated")
         self.assertEqual(report["shopping"]["product"]["label"],"Not rated")
 
+    def test_verified_leads_survive_report_cap_when_manual_source_skipped(self):
+        merchant=[{"url":f"https://{host}/shop.example","title":"shop.example reviews","snippet":"shop.example"}
+                  for host in ("reviews.io","sourcea.example","sourceb.example","sourcec.example","sourced.example")]
+        products=[{"url":f"https://{host}/review/coffee","title":"Acme Coffee Machine EX-5866 reviews","snippet":"9312432032506"}
+                  for host in ("trustpilot.com","producta.example","productb.example","productc.example")]
+        earlier={**PRODUCT,"offers":{**PRODUCT["offers"],"price":"49.99"}}
+        rating={"@type":"Organization","url":"https://shop.example/","aggregateRating":{"ratingValue":4.2,"reviewCount":18}}
+        def search(query,*args):
+            return merchant if "shop.example" in query else products
+        def fetch(url,*args,**kwargs):
+            return url,html(rating if url in [r["url"] for r in merchant] else earlier)
+        settings={"SHOPSLEUTH_SEARXNG_ENABLED":"1"}
+        with patch.object(research,"query_links",side_effect=search),patch.object(research,"fetch",side_effect=fetch) as reads:
+            evidence,votes,offers,possible,listings=research.collect(URL,extract(),(),settings)
+        final=products[-1]["url"]
+        self.assertIn(final,[r["url"] for r in evidence])
+        self.assertIn(final,[r["url"] for r in offers])
+        self.assertIn(final,[r["url"] for r in listings])
+        self.assertLessEqual(len(evidence),8)
+        self.assertEqual(reads.call_count,6)
+        self.assertFalse(any("trustpilot.com" in c.args[0] for c in reads.call_args_list))
+
     def test_catalogue_model_query_never_turns_wholesale_lead_into_cheaper_offer(self):
         recall_patch = patch('shopsleuth.recalls.lookup', return_value=[])
         recall_patch.start()
