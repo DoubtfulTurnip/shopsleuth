@@ -131,13 +131,6 @@
       </div>
       <a class="button" href="{{ url_for('login') }}">{% if login_icon_available %}<img class="login-icon" src="{{ url_for('login_icon') }}" alt="" width="28" height="28">{% endif %}{{ login_button_text }}</a>
     </section>
-    <section class="report sample-report" aria-labelledby="sample-title">
-      <p class="section-label">Illustrative example only</p><h2 id="sample-title">What a report can tell you</h2>
-      <p>A fictional shop selling a desk lamp. These are example findings, not a real check.</p>
-      <div class="shopping-cards"><section class="shopping-card"><h3>Shop reputation</h3><strong class="shopping-score">Mixed evidence</strong><p>Check independent reviews before paying.</p></section>
-      <section class="shopping-card"><h3>Product details</h3><strong class="shopping-score">Matching model</strong><p>Compare the model and final delivery cost.</p></section></div>
-      <p class="field-help">Real reports explain what was checked, what could not be confirmed and what you can do next.</p>
-    </section>
     {% endif %}
     <section id="report" class="report investigation-report" aria-labelledby="headline" hidden></section>
     <aside class="desk-guide" aria-labelledby="guide-title">

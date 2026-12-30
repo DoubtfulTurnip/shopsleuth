@@ -63,7 +63,8 @@ def exercise(browser, base, width, height, output, database):
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.goto(base)
     expect(page.get_by_role("link", name="Sign in with Authentik")).to_be_visible()
-    expect(page.locator("#sample-title")).to_be_visible()
+    expect(page.locator("#sample-title")).to_have_count(0)
+    expect(page.locator(".sample-report")).to_have_count(0)
     expect(page.get_by_role("link", name="Feedback", exact=True)).to_have_count(0)
     if width >= 912:
         expect(page.locator(".landing-editorial")).to_be_visible()
@@ -1069,7 +1070,7 @@ if __name__ == "__main__":
             output.mkdir(parents=True, exist_ok=True)
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch(channel="msedge")
+                browser = p.chromium.launch(**({"executable_path":os.environ["SHOP_UI_CHROMIUM"]} if os.environ.get("SHOP_UI_CHROMIUM") else {"channel":"msedge"}))
                 for viewport in [(390, 844), (1440, 900)]:
                     exercise(browser, f"https://127.0.0.1:{server.server_port}", *viewport, output, database)
                 member_preview(browser, f"https://127.0.0.1:{server.server_port}", output)

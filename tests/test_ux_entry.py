@@ -30,6 +30,20 @@ class ShopperEntryTests(unittest.TestCase):
         with self.assertRaises(UnsafeURL):
             normalise_shopper_url("shop.example.com", ("example.com",))
 
+    def test_signed_out_entry_has_no_example_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            app = create_app(dict(TESTING=True, DATABASE=str(Path(temp) / "db"),
+                APP_URL="https://shop.example", OIDC_ISSUER="https://auth.example/application/o/shop/",
+                OIDC_CLIENT_ID="fixture", OIDC_CLIENT_SECRET="fixture", SECRET_KEY="x"*40,
+                ALLOWED_GROUPS=("users",), OIDC_ADMIN_GROUPS=("admins",),
+                SHOPSLEUTH_SETTINGS_KEY=Fernet.generate_key().decode()))
+            response = app.test_client().get("/")
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("Sign in to check a link", response.get_data(as_text=True))
+            self.assertNotIn("sample-report", response.get_data(as_text=True))
+            self.assertNotIn("Illustrative example only", response.get_data(as_text=True))
+            self.assertEqual(app.test_client().get("/api/jobs").status_code,401)
+
     def test_authenticated_entry_uses_same_queue_boundary(self):
         with tempfile.TemporaryDirectory() as temp:
             db = str(Path(temp) / "db")
