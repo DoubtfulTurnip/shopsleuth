@@ -811,7 +811,6 @@ body {
 .inspection-desk[data-stage="report"] .community-stats:has(.stats-empty-state) { display: none; }
 .region-filter { display: block; margin-block: .5rem; }
 .region-filter input { width: 100%; }
-.sample-report { margin-top: 1rem; }
 .advanced-profile > summary, .profile-provider > summary { cursor: pointer; font-weight: 650; padding-block: .65rem; }
 .profile-provider { border-top: 1px solid var(--line, currentColor); padding-block: .4rem; }
 .notification-card { margin-bottom: 1rem; }
