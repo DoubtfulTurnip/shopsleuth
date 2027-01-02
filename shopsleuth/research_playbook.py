@@ -115,7 +115,7 @@ def summary_messages(data, *, repair=False, allowed_ids=(), grade_context=None):
              "Weigh verified source content more strongly than anecdotes or search leads; community discussions are unverified experiences, never facts about fraud or representative ratings. "
              "The website grade rates actual shop reputation and the product grade rates only the identified original product quality/reputation, not evidence coverage. "
              "Choose each permitted value independently. Plus/minus means nuance in reputation, never source quantity. No rating from absence of information, threat non-matches, registration alone, snippets or unrelated alternatives. "
-             "Never soften a verified threat or recall. Unrated means insufficient reputation information, not a poor grade. Do not claim a purchase is safe or a shop is a scam. "
+             "Never soften a verified threat or recall warning. A barcode match verifies an identifier only; never claim an individual unit is recalled without verified affected batch, serial, date and jurisdiction applicability. Unrated means insufficient reputation information, not a poor grade. Do not claim a purchase is safe or a shop is a scam. "
              "Do not quote prices or numerical scores, assert unconfirmed product identity, or claim reviews are authenticated. "
              "End with one practical next step. Cite one to four actual supporting IDs separately; no IDs, URLs, markdown or raw citations in prose. "
              "Do not use prior knowledge as fact. If a direct source is unavailable, say so. "

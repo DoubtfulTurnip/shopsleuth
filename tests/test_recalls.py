@@ -57,6 +57,7 @@ class OfficialRecalls(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["signals"], ["verified_product_recall"])
         self.assertIn("batch", " ".join(result[0]["facts"]))
+        self.assertIn("individual unit is affected is unknown", " ".join(result[0]["facts"]))
         self.assertNotIn("untrusted search", str(result))
         self.assertEqual(fetch.call_count, 2)
         self.assertEqual(search.call_count, 1)
@@ -95,6 +96,13 @@ class OfficialRecalls(unittest.TestCase):
         self.assertEqual(result[0]["signals"], ["recall_lookup_completed"])
         self.assertIn("does not rule out", " ".join(result[0]["facts"]))
 
+    @patch.object(recalls, "fetch")
+    def test_barcode_warning_discloses_us_scope_and_unit_uncertainty(self, fetch):
+        row={"URL":CPSC_URL,"Title":"Example recall","Products":[],"ProductUPCs":[{"UPC":"012345678905"}]}
+        fetch.side_effect=lambda url,*a,**k:(url,json.dumps([row]).encode())
+        fact=" ".join(recalls.lookup(PRODUCT,(),region="US")[0]["facts"])
+        self.assertIn("individual unit is affected is unknown",fact)
+        self.assertIn("may not apply to products sold in other countries",fact)
     @patch.object(recalls, "fetch")
     def test_us_model_match_is_not_exact_and_redirect_fails_closed(self, fetch):
         row = {"URL": CPSC_URL, "Title": "Example recall",

@@ -15,7 +15,7 @@ def assess(shopping,evidence,ratings):
     if risk=="known_threat" or "verified_threat" in signals:
         return _result("avoid","Avoid this link","A verified security source flagged the exact web address.")
     if listing and "verified_product_recall" in signals:
-        return _result("avoid","Avoid this product","An official recall matches the exact product; read the recall notice first.")
+        return _result("caution","Check recall before buying","An official recall names this barcode. Do not buy or use the item until you check the affected model, batch, serial, dates and country.")
     if risk=="possible_concern" or signals & {"active_scan_concern","unencrypted_page"}:
         return _result("caution","Check carefully","A security check raised a concern; verify the site before entering payment details.")
     if listing and "possible_product_recall" in signals:

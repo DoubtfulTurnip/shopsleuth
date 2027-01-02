@@ -68,7 +68,7 @@ def assess(shopping, evidence):
         if not listing:
             product = _result(None, "Product not confirmed", "We could not identify the original item; related products are not rated in its place.")
         elif "verified_product_recall" in signals:
-            product = _result("F", "Recall match", "An official recall matches this product; check the notice before buying or using it.", confidence="High")
+            product = _result("E", "Official recall warning", "The barcode appears in an official recall; batch or unit applicability is not established.", confidence="High")
         elif "possible_product_recall" in signals:
             product = _result("E", "Possible recall", "A possible recall needs checking against the exact model or batch.", confidence="Low")
         else:
@@ -145,7 +145,7 @@ def breakdown(shopping,evidence):
             add("Product reviews","unknown","Original product not confirmed")
         else:
             rating("Product reviews",product,"product")
-        if product.get("listing") and "verified_product_recall" in signals: add("Product safety","high","Recall match reported")
+        if product.get("listing") and "verified_product_recall" in signals: add("Product safety","high","Barcode match; unit unconfirmed")
         elif product.get("listing") and "possible_product_recall" in signals: add("Product safety","medium","Possible recall")
         elif "recall_lookup_completed" in signals: add("Product safety","low","No matching recall found")
         else: add("Product safety","unknown","Not checked")

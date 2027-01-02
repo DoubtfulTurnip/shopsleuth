@@ -65,9 +65,18 @@ class GradeTests(unittest.TestCase):
         data["product"]={"applicable":True,"listing":{"name":"Test lamp"},"score":90,"sources":2}
         result=grades.assess(data,[{"signals":["verified_product_recall"]}])
         self.assertEqual(result["website"]["grade"],"A")
-        self.assertEqual(result["product"]["grade"],"F")
-        self.assertEqual(result["product"]["allowed"],["F"])
+        self.assertEqual(result["product"]["grade"],"E")
+        self.assertEqual(result["product"]["allowed"],["E"])
+        self.assertIn("applicability is not established", result["product"]["meaning"])
 
+    def test_barcode_warning_is_fixed_and_does_not_implicate_website(self):
+        data=report("corroborated","no_known_threat",92,3,True)
+        data["product"]={"applicable":True,"listing":{"name":"Test lamp"}}
+        evidence=[{"signals":["verified_product_recall"]}]
+        base=grades.assess(data,evidence)
+        refined=grades.refine(base,{"product_grade":"F"})
+        self.assertEqual(refined["product"]["grade"],"E")
+        self.assertEqual(refined["website"]["grade"],"A")
     def test_unknown_product_cannot_borrow_candidate_reputation_or_recall(self):
         data=report()
         data["product"]={"applicable":True,"listing":None,"score":95,"sources":2}
