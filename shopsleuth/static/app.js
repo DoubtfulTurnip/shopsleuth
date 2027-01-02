@@ -806,14 +806,15 @@ function showReport(result, context) {
   if(oldGrade && !dualReport) append(summary,"p","This older report predates separate website and product ratings. Check again for the new ratings.","field-help");
   // Saved reports before this fix could conflate a barcode match with unit applicability.
   const barcodeRecall = flags.has("verified_product_recall") && Boolean(result.shopping?.product?.listing);
+  const websiteSecurityConcern = threat || result.reputation_grades?.website?.label === "Serious security warning" || (result.shopping && trustDimensions(result.shopping,result.evidence).link.status === "possible_concern");
   if (barcodeRecall && result.reputation_grades?.product?.label === "Recall match") {
     result = {...result, reputation_grades: {...result.reputation_grades, product: {
       ...result.reputation_grades.product, grade:"E", label:"Official recall warning",
       meaning:"The barcode appears in an official recall; batch or unit applicability is not established."
-    }}, research_summary:"An official recall names this product barcode, but affected units are not confirmed. Check the official notice before buying or using it.",
+    }}, research_summary:websiteSecurityConcern ? result.research_summary : "An official recall names this product barcode, but affected units are not confirmed. Check the official notice before buying or using it.",
       warning_breakdown: (result.warning_breakdown || []).map(row => row.label === "Recall match reported" ? {...row,label:"Barcode match; unit unconfirmed"} : row)};
   }
-  const guidance = barcodeRecall && !threat ? {level:"caution", label:"Check recall before buying",
+  const guidance = barcodeRecall && !threat && websiteSecurityConcern ? {level:"caution", label:"Check carefully", reason:"A website security concern needs checking before payment. An official product recall also names this barcode; check whether your unit is affected."} : barcodeRecall && !threat ? {level:"caution", label:"Check recall before buying",
     reason:"An official recall names this barcode. Do not buy or use the item until you check the affected model, batch, serial, dates and country."} : result.buying_guidance;
   let recommendationHeading = null;
   if(dualReport && guidance && ["avoid","caution","normal","unknown"].includes(guidance.level)) {
@@ -879,7 +880,7 @@ function showReport(result, context) {
       const action=append(summary,"div","","shopping-next");
       append(action,"h3","What to do");
       append(action,"p",threat?"Do not open this link or pay. If you already paid, contact your payment provider.":
-        barcodeRecall || flags.has("possible_product_recall") ? "Check the affected model, batch, serial, dates and country in the official notice before buying or using the item." : result.shopping.advice || "Check the actual seller, delivery and refund terms before paying.");
+        websiteSecurityConcern ? "Verify the shop independently before entering payment or login details." : barcodeRecall || flags.has("possible_product_recall") ? "Check the affected model, batch, serial, dates and country in the official notice before buying or using the item." : result.shopping.advice || "Check the actual seller, delivery and refund terms before paying.");
     }
     warningBreakdown(summary,result.warning_breakdown);
     betterValue(summary,result.shopping,threat,flags);

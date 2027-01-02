@@ -243,6 +243,13 @@ def run():
                 expect(page.locator(".grade-letter")).to_have_text(["B","E"])
                 expect(page.locator(".buying-guidance")).to_have_attribute("data-level","caution")
                 expect(page.locator(".grade-review")).to_contain_text("affected units are not confirmed")
+                legacy["shopping"]["trust"]["link_safety"]["status"]="possible_concern"
+                legacy["reputation_grades"]["website"].update(grade="E",label="Serious security warning")
+                legacy["research_summary"]="A security check raised a serious concern about this website. Verify the shop independently before entering payment or login details."
+                page.evaluate("data=>showReport(data,null)",legacy)
+                expect(page.locator(".grade-review")).to_contain_text("Verify the shop independently before entering payment or login details")
+                expect(page.locator(".buying-guidance")).to_contain_text("website security concern")
+                expect(page.locator(".buying-guidance a")).to_have_attribute("href",legacy["evidence"][-1]["url"])
                 historical=copy.deepcopy(report)
                 historical.pop("reputation_grades")
                 historical["buying_grade"]={"grade":"A","label":"Old evidence grade"}

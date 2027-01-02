@@ -24,6 +24,9 @@ class GuidanceTests(unittest.TestCase):
     def test_recall_caution_never_overrides_verified_website_threat(self):
         item={"applicable":True,"listing":{"name":"Fixture kettle"}}
         self.assertEqual(advice(shopping(product=item),[{"signals":["verified_product_recall","verified_threat"]}])["label"],"Avoid this link")
+    def test_recall_does_not_supplant_security_concern(self):
+        item={"applicable":True,"listing":{"name":"Fixture kettle"}}
+        self.assertIn("security check",advice(shopping(product=item,risk="possible_concern"),[{"signals":["verified_product_recall"]}])["reason"])
     def test_normal_requires_actual_reputation_and_completed_check(self):
         self.assertEqual(advice(shopping())["level"],"normal")
         self.assertEqual(advice(shopping(risk="unavailable"))["level"],"unknown")
