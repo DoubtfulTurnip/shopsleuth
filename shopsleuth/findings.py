@@ -90,8 +90,8 @@ def summary(shopping,evidence,assessment):
         return "A verified threat source flagged this exact address. Do not open it or pay."
     if website.get("label")=="Serious security warning":
         return "A security check raised a serious concern about this website. Verify the shop independently before entering payment or login details."
-    if product and product.get("label") in ("Recall match","Possible recall"):
-        return "An official product recall matches this item. Read the recall notice before buying or using it." if product["label"]=="Recall match" else "A possible official recall needs checking against this item's exact model or batch."
+    if product and product.get("label") in ("Recall match","Official recall warning","Possible recall"):
+        return "An official recall names this product barcode, but affected units are not confirmed. Check the official notice before buying or using it." if product["label"] in ("Recall match","Official recall warning") else "A possible official recall needs checking against this item's exact model or batch."
     messages=[]
     review=_review_sentence(shopping,"website")
     if review:

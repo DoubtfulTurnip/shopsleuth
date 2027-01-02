@@ -84,7 +84,7 @@ def _notice(source, url, match, title):
     # fields, raw response records, and screenshots are never retained.
     headline = " ".join(title.split())[:180] if isinstance(title, str) else ""
     facts = [headline or "Official product recall notice.",
-             "The notice names a matching product barcode." if match == "exact" else
+             "The notice names a matching product barcode; whether this individual unit is affected is unknown." if match == "exact" else
              "The notice names the same brand and model; exact product and variant are not established.",
              "Check the regulator's notice for the affected model, variant, batch, serial or sale dates and country. Do not buy or use the product until applicability is clarified."]
     if source == US:

@@ -467,10 +467,10 @@ function shoppingOverview(parent, detailsParent, shopping, evidence) {
       const verified = recallSignals.some(item => item.signals.includes("verified_product_recall"));
       const caution = append(parent, "section", "", "research-context recall-warning");
       caution.dataset.verified = String(verified);
-      append(caution, "h3", verified ? "Product recall match reported" : "Possible product recall");
-      append(caution, "p", verified ? "Check the official recall instructions and exact affected model or batch before buying or using the item." :
+      append(caution, "h3", verified ? "Official recall warning" : "Possible product recall");
+      append(caution, "p", verified ? "The barcode appears in an official recall notice; this individual unit is not confirmed affected. Check the model, batch, serial, dates and country before buying or using it." :
         "A similar product or model appears in a recall notice. Confirm the exact item and variant with the official source.");
-      evidenceCitations(caution, recallSignals.map(item => item.id), evidence);
+      for (const item of recallSignals) safeEvidenceLink(caution, "Read official recall notice: " + item.source, item.url);
       append(caution, "small", "No recall found is not a guarantee of safety.");
       parent.insertBefore(caution, parent.querySelector(".trust-overview") || null);
     }
@@ -674,7 +674,7 @@ function reputationGrades(parent, assessment, shopping) {
     if(review) append(copy,"small",review,"grade-observation");
     const confidence=rating.confidence==="High"?"Strong":rating.confidence==="Moderate"?"Moderate":"Limited";
     const sources=rating.sources===1?"1 review source":rating.sources>1?rating.sources+" review sources":null;
-    append(copy,"small","Confidence: "+confidence+(sources?" • "+sources:""),"grade-meta");
+    append(copy,"small",(rating.label==="Official recall warning" ? "Confidence: Strong barcode match; unit unknown" : "Confidence: "+confidence)+(sources?" • "+sources:""),"grade-meta");
     if(kind==="website" && shopping.product?.listing?.listing_context?.marketplace)
       append(copy,"small","This rates the website, not every marketplace seller.","grade-meta");
   }
@@ -804,7 +804,18 @@ function showReport(result, context) {
     append(summary,"p",target,"grade-target");
   }
   if(oldGrade && !dualReport) append(summary,"p","This older report predates separate website and product ratings. Check again for the new ratings.","field-help");
-  const guidance = result.buying_guidance;
+  // Saved reports before this fix could conflate a barcode match with unit applicability.
+  const barcodeRecall = flags.has("verified_product_recall") && Boolean(result.shopping?.product?.listing);
+  const websiteSecurityConcern = threat || result.reputation_grades?.website?.label === "Serious security warning" || (result.shopping && trustDimensions(result.shopping,result.evidence).link.status === "possible_concern");
+  if (barcodeRecall && result.reputation_grades?.product?.label === "Recall match") {
+    result = {...result, reputation_grades: {...result.reputation_grades, product: {
+      ...result.reputation_grades.product, grade:"E", label:"Official recall warning",
+      meaning:"The barcode appears in an official recall; batch or unit applicability is not established."
+    }}, research_summary:websiteSecurityConcern ? result.research_summary : "An official recall names this product barcode, but affected units are not confirmed. Check the official notice before buying or using it.",
+      warning_breakdown: (result.warning_breakdown || []).map(row => row.label === "Recall match reported" ? {...row,label:"Barcode match; unit unconfirmed"} : row)};
+  }
+  const guidance = barcodeRecall && !threat && websiteSecurityConcern ? {level:"caution", label:"Check carefully", reason:"A website security concern needs checking before payment. An official product recall also names this barcode; check whether your unit is affected."} : barcodeRecall && !threat ? {level:"caution", label:"Check recall before buying",
+    reason:"An official recall names this barcode. Do not buy or use the item until you check the affected model, batch, serial, dates and country."} : result.buying_guidance;
   let recommendationHeading = null;
   if(dualReport && guidance && ["avoid","caution","normal","unknown"].includes(guidance.level)) {
     const card=append(summary,"section","","buying-guidance");
@@ -812,6 +823,11 @@ function showReport(result, context) {
     append(card,"span","Buying recommendation","section-label");
     recommendationHeading=append(card,"h2",guidance.label || "Not enough information");
     append(card,"p",guidance.reason || "The available checks are inconclusive.");
+    if (barcodeRecall || flags.has("possible_product_recall")) {
+      for (const item of result.evidence.filter(row => row.signals?.some(s => s==="verified_product_recall" || s==="possible_product_recall"))) {
+        safeEvidenceLink(card, "Read official recall notice: " + item.source, item.url);
+      }
+    }
     report.dataset.tone=guidance.level==="avoid"?"danger":guidance.level==="caution"?"caution":"neutral";
   }
   const gradesHeading=dualReport ? reputationGrades(summary,result.reputation_grades,result.shopping) : null;
@@ -864,7 +880,7 @@ function showReport(result, context) {
       const action=append(summary,"div","","shopping-next");
       append(action,"h3","What to do");
       append(action,"p",threat?"Do not open this link or pay. If you already paid, contact your payment provider.":
-        result.shopping.advice || "Check the actual seller, delivery and refund terms before paying.");
+        websiteSecurityConcern ? "Verify the shop independently before entering payment or login details." : barcodeRecall || flags.has("possible_product_recall") ? "Check the affected model, batch, serial, dates and country in the official notice before buying or using the item." : result.shopping.advice || "Check the actual seller, delivery and refund terms before paying.");
     }
     warningBreakdown(summary,result.warning_breakdown);
     betterValue(summary,result.shopping,threat,flags);
